@@ -1,14 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { QuotaWindowBars } from '@/components/quota-window-bars';
 import { cn } from '@/lib/utils';
 import type { PortalSeriesQuota } from './data';
-import { toQuotaBarWindows } from './portal-helpers';
+import {
+  deriveSeriesCapabilities,
+  extractSeriesContextBadge,
+  groupModelSeries,
+  toQuotaBarWindows,
+  type ModelCapabilityTag,
+  type ModelGroupMode,
+} from './portal-helpers';
 
 interface PoolQuotaLedgerProps {
   series: PortalSeriesQuota[];
+  groupMode?: ModelGroupMode;
+  showSpecChips?: boolean;
   className?: string;
 }
 
@@ -45,11 +54,30 @@ const AVAILABILITY_META: Record<string, { labelKey: string; dotClass: string; te
   },
 };
 
-function SeriesRow({ item, nowMs }: { item: PortalSeriesQuota; nowMs: number }) {
+const CAPABILITY_LABEL_KEY: Record<ModelCapabilityTag, string> = {
+  daily: 'portal.capabilityDaily',
+  multimodal: 'portal.capabilityMultimodal',
+  reasoning: 'portal.capabilityReasoning',
+  coding: 'portal.capabilityCoding',
+  long_context: 'portal.capabilityLongContext',
+  fast: 'portal.capabilityFast',
+};
+
+function SeriesRow({
+  item,
+  nowMs,
+  showSpecChips,
+}: {
+  item: PortalSeriesQuota;
+  nowMs: number;
+  showSpecChips: boolean;
+}) {
   const { t } = useTranslation();
   const [copiedID, setCopiedID] = useState<string | null>(null);
   const statusMeta = AVAILABILITY_META[item.availability] || AVAILABILITY_META.unknown;
   const barWindows = toQuotaBarWindows(item.windows, nowMs);
+  const contextSpec = showSpecChips ? extractSeriesContextBadge(item) : null;
+  const caps = showSpecChips ? deriveSeriesCapabilities(item).slice(0, 3) : [];
 
   async function copyModelID(modelID: string) {
     try {
@@ -67,7 +95,7 @@ function SeriesRow({ item, nowMs }: { item: PortalSeriesQuota; nowMs: number }) 
       data-testid={`series-row-${item.slug}`}
       className='grid gap-4 py-4 transition-colors md:grid-cols-[minmax(0,1fr)_minmax(240px,310px)] md:items-start md:gap-8'
     >
-      {/* Left / Main: Series Identity, Model IDs, Concise Usage Guide */}
+      {/* Left / Main: Series Identity, Model IDs, Concise Usage Guide & Spec Chips */}
       <div className='min-w-0 space-y-2'>
         <div className='flex flex-wrap items-baseline gap-x-2.5 gap-y-1'>
           <h3 className='text-foreground text-[15px] leading-[1.35] font-semibold'>{item.title}</h3>
@@ -79,29 +107,37 @@ function SeriesRow({ item, nowMs }: { item: PortalSeriesQuota; nowMs: number }) 
           {item.subtitle && <span className='text-muted-foreground text-xs'>{item.subtitle}</span>}
         </div>
 
-        {item.models.length > 0 && (
-          <div className='flex flex-wrap items-center gap-1.5'>
-            {item.models.map((mid) => {
-              const isCopied = copiedID === mid;
-              return (
-                <button
-                  key={mid}
-                  type='button'
-                  onClick={() => void copyModelID(mid)}
-                  title={t('portal.clickToCopyModel')}
-                  className='bg-secondary/70 text-foreground hover:bg-accent inline-flex min-h-7 items-center gap-1 rounded px-2 py-0.5 font-mono text-xs transition-colors'
-                >
-                  <span>{mid}</span>
-                  {isCopied ? (
-                    <Check className='text-primary size-3 shrink-0' aria-hidden='true' />
-                  ) : (
-                    <Copy className='text-muted-foreground size-3 shrink-0' aria-hidden='true' />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        <div className='flex flex-wrap items-center gap-1.5'>
+          {item.models.map((mid) => {
+            const isCopied = copiedID === mid;
+            return (
+              <button
+                key={mid}
+                type='button'
+                onClick={() => void copyModelID(mid)}
+                title={t('portal.clickToCopyModel')}
+                className='bg-secondary/70 text-foreground hover:bg-accent inline-flex min-h-7 items-center gap-1 rounded px-2 py-0.5 font-mono text-xs transition-colors'
+              >
+                <span>{mid}</span>
+                {isCopied ? (
+                  <Check className='text-primary size-3 shrink-0' aria-hidden='true' />
+                ) : (
+                  <Copy className='text-muted-foreground size-3 shrink-0' aria-hidden='true' />
+                )}
+              </button>
+            );
+          })}
+          {contextSpec && (
+            <span className='border-border/70 text-muted-foreground rounded border px-1.5 py-0.5 font-mono text-[11px] tabular-nums'>
+              {contextSpec}
+            </span>
+          )}
+          {caps.map((cap) => (
+            <span key={cap} className='text-muted-foreground text-[11px]'>
+              · {t(CAPABILITY_LABEL_KEY[cap])}
+            </span>
+          ))}
+        </div>
 
         {item.whenToUse && (
           <p className='text-muted-foreground line-clamp-2 max-w-[38ic] text-sm leading-[1.6]'>{item.whenToUse}</p>
@@ -132,7 +168,7 @@ function SeriesRow({ item, nowMs }: { item: PortalSeriesQuota; nowMs: number }) 
   );
 }
 
-export function PoolQuotaLedger({ series, className }: PoolQuotaLedgerProps) {
+export function PoolQuotaLedger({ series, groupMode = 'flat', showSpecChips = false, className }: PoolQuotaLedgerProps) {
   const { t } = useTranslation();
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -141,8 +177,7 @@ export function PoolQuotaLedger({ series, className }: PoolQuotaLedgerProps) {
     return () => clearInterval(timer);
   }, []);
 
-  const curated = series.filter((s) => !s.autoDiscovered);
-  const discovered = series.filter((s) => s.autoDiscovered);
+  const groups = useMemo(() => groupModelSeries(series, groupMode), [series, groupMode]);
 
   if (!series.length) {
     return (
@@ -153,25 +188,24 @@ export function PoolQuotaLedger({ series, className }: PoolQuotaLedgerProps) {
   }
 
   return (
-    <div className={cn('space-y-6', className)}>
-      {curated.length > 0 && (
-        <div className='border-border/70 divide-border/60 divide-y border-y'>
-          {curated.map((item) => (
-            <SeriesRow key={item.slug} item={item} nowMs={nowMs} />
-          ))}
-        </div>
-      )}
-
-      {discovered.length > 0 && (
-        <div className='space-y-2'>
-          <h3 className='text-muted-foreground text-xs font-medium'>{t('portal.autoDiscoveredHeading')}</h3>
+    <div className={cn('space-y-8', className)}>
+      {groups.map((grp) => (
+        <section key={grp.key} data-testid={`model-group-${grp.key}`} className='space-y-2.5'>
+          {grp.labelKey && (
+            <div className='flex items-center gap-2'>
+              <h2 className='text-foreground text-xs font-semibold tracking-wide uppercase'>{t(grp.labelKey)}</h2>
+              <span className='bg-secondary text-muted-foreground rounded-full px-2 py-0.5 font-mono text-[11px] tabular-nums'>
+                {grp.items.length}
+              </span>
+            </div>
+          )}
           <div className='border-border/70 divide-border/60 divide-y border-y'>
-            {discovered.map((item) => (
-              <SeriesRow key={item.slug} item={item} nowMs={nowMs} />
+            {grp.items.map((item) => (
+              <SeriesRow key={item.slug} item={item} nowMs={nowMs} showSpecChips={showSpecChips} />
             ))}
           </div>
-        </div>
-      )}
+        </section>
+      ))}
     </div>
   );
 }

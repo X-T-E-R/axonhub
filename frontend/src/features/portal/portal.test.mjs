@@ -357,10 +357,15 @@ const {
   maskSubscriptionURL,
   interpolateSubscriptionCommand,
   isSubscriptionDependentCommand,
+  buildKikiSubscribeSchemeURL,
   buildOSInstallCommand,
   filterDownloadsByOS,
   resolveGatewayDataOrigin,
   toQuotaBarWindows,
+  deriveSeriesCapabilities,
+  extractSeriesContextBadge,
+  groupModelSeries,
+  buildBatchSkillInstallPrompt,
   formatSkillSize,
 } = load('features/portal/portal-helpers.ts');
 
@@ -372,7 +377,7 @@ test('subscription URL masking preserves origin and trailing 8 hex chars while h
   assert.equal(masked.includes(token), false);
 });
 
-test('OS install command, gateway data origin split, and template interpolation handle live and missing subscriptions cleanly', () => {
+test('OS install command, kiki://subscribe deep-link, gateway data origin split, and desktop zero-CLI flow', () => {
   const sub = 'https://kiki.zjuam.art/api/sub/' + 'b'.repeat(64) + '.tgz';
   assert.equal(
     interpolateSubscriptionCommand('kiki space subscribe "https://kiki.zjuam.art/api/sub/<your_sub_token>.tgz"', sub),
@@ -385,12 +390,18 @@ test('OS install command, gateway data origin split, and template interpolation 
   assert.equal(interpolateSubscriptionCommand('kiki space subscribe "<sub_url>"', ''), '');
   assert.equal(isSubscriptionDependentCommand('kiki space subscribe "https://api.zjuam.art/api/sub/<your_sub_token>.tgz"'), true);
   assert.equal(isSubscriptionDependentCommand('kiki --version'), false);
-  assert.match(buildOSInstallCommand('linux', sub, ''), new RegExp(`https://kiki\\.zjuam\\.art/install\\.sh.*--apply "${sub}"`));
-  assert.equal(
-    buildOSInstallCommand('windows', sub, `kiki space subscribe "${sub}"`),
-    `kiki space subscribe "${sub}"`
-  );
-  assert.equal(buildOSInstallCommand('windows', '', ''), '');
+
+  // Desktop Windows/macOS are zero-CLI GUI; only Linux returns terminal install command
+  assert.equal(buildOSInstallCommand('windows', sub), '');
+  assert.equal(buildOSInstallCommand('macos', sub), '');
+  assert.match(buildOSInstallCommand('linux', sub), new RegExp(`https://kiki\\.zjuam\\.art/install\\.sh.*--apply "${sub}"`));
+  assert.equal(buildOSInstallCommand('linux', ''), '');
+
+  // Official Kiki desktop deep-link contract (`mode=auto|once`)
+  const autoScheme = buildKikiSubscribeSchemeURL(sub, 'auto');
+  const onceScheme = buildKikiSubscribeSchemeURL(sub, 'once');
+  assert.match(autoScheme, /^kiki:\/\/subscribe\?url=https%3A%2F%2Fkiki\.zjuam\.art%2Fapi%2Fsub%2F.*&name=.*&mode=auto$/);
+  assert.match(onceScheme, /&mode=once$/);
 
   const dataOrigin = resolveGatewayDataOrigin('https://kiki.zjuam.art');
   assert.equal(dataOrigin, 'https://api.zjuam.art');
@@ -401,6 +412,45 @@ test('OS install command, gateway data origin split, and template interpolation 
     apiFormats: ['openai/responses'],
   });
   assert.match(responsesTemplates[0].code(dataOrigin, 'gpt-6.2-sol', 'sk-test'), /https:\/\/api\.zjuam\.art\/v1\/responses/);
+});
+
+test('model capability derivation and tier/family grouping stay data-driven', () => {
+  const sample = [
+    { slug: 'gemini-4-neon', title: 'Gemini 4 Neon', subtitle: '主力默认 · 700k 全模态', badge: '主力推荐', models: ['gemini-4-neon'], whenToUse: '日常开发与多模态看图', expectedQuota: '', availability: 'abundant', windows: [], autoDiscovered: false },
+    { slug: 'gpt-6-2-sol', title: 'GPT-6.2 Sol', subtitle: '深度严密推理 · 600k xhigh', badge: '长期稳定', models: ['gpt-6.2-sol'], whenToUse: '硬核算法与代码审查', expectedQuota: '', availability: 'healthy', windows: [], autoDiscovered: false },
+    { slug: 'kimi-k3-1-pro', title: 'Kimi K3.1 Pro', subtitle: '1M 超长上下文长文综述', badge: '1M 长文', models: ['k3.1-pro'], whenToUse: '超长中文综述精读', expectedQuota: '', availability: 'healthy', windows: [], autoDiscovered: false },
+    { slug: 'qwen-auto', title: 'qwen-3.5-coder', subtitle: 'Other', badge: '自动发现', models: ['qwen-3.5-coder'], whenToUse: '', expectedQuota: '', availability: 'unknown', windows: [], autoDiscovered: true },
+  ];
+  assert.equal(extractSeriesContextBadge(sample[0]), '700k');
+  assert.equal(extractSeriesContextBadge(sample[2]), '1M');
+  assert.ok(deriveSeriesCapabilities(sample[0]).includes('daily'));
+  assert.ok(deriveSeriesCapabilities(sample[0]).includes('multimodal'));
+  assert.ok(deriveSeriesCapabilities(sample[1]).includes('reasoning'));
+  assert.ok(deriveSeriesCapabilities(sample[1]).includes('coding'));
+  assert.ok(deriveSeriesCapabilities(sample[2]).includes('long_context'));
+
+  assert.deepEqual(
+    groupModelSeries(sample, 'tier').map((g) => g.key),
+    ['flagship_daily', 'reasoning_coding', 'editorial_long', 'auto_discovered']
+  );
+  assert.deepEqual(
+    groupModelSeries(sample, 'family').map((g) => g.key),
+    ['google', 'openai', 'open_coding']
+  );
+});
+
+test('batch skill install prompt lists every selected archive URL and SHA256 in one pasteable instruction', () => {
+  const skills = [
+    { slug: 'paper-search', name: 'Paper Search', summary: '', category: '文献', tags: [], version: '1.0.0', sizeBytes: 5300, sha256: 'aaaa1111bbbb2222', downloadURL: '/api/skills/paper-search.tgz', aiInstallPrompt: 'single-1' },
+    { slug: 'cloud-media', name: 'Cloud Media', summary: '', category: '媒体', tags: [], version: '1.0.0', sizeBytes: 9100, sha256: 'cccc3333dddd4444', downloadURL: '/api/skills/cloud-media.tgz', aiInstallPrompt: 'single-2' },
+  ];
+  assert.equal(buildBatchSkillInstallPrompt([skills[0]], 'https://kiki.zjuam.art'), 'single-1');
+  const batch = buildBatchSkillInstallPrompt(skills, 'https://kiki.zjuam.art');
+  assert.match(batch, /2 个/);
+  assert.match(batch, /https:\/\/kiki\.zjuam\.art\/api\/skills\/paper-search\.tgz/);
+  assert.match(batch, /aaaa1111bbbb2222/);
+  assert.match(batch, /https:\/\/kiki\.zjuam\.art\/api\/skills\/cloud-media\.tgz/);
+  assert.match(batch, /cccc3333dddd4444/);
 });
 
 test('download link filtering strictly matches normalized platform tokens and never misclassifies labels or darwin', () => {
@@ -462,6 +512,19 @@ test('root branding, auth portal-path isolation, command menu, signup reminder, 
   const layoutSource = readFileSync(join(sourceRoot, 'features/portal/layout.tsx'), 'utf8');
   assert.match(layoutSource, /to='\/portal\/profile'/, 'portal sidebar account settings must stay inside /portal/profile');
   assert.doesNotMatch(layoutSource, /to='\/settings\/profile'/);
+  assert.match(layoutSource, /PortalBrandMark/, 'portal layout must render bespoke optical vector brand mark');
+  assert.doesNotMatch(layoutSource, /logo\.jpg/, 'portal layout must not fall back to legacy AxonHub logo.jpg');
+
+  const authShellSource = readFileSync(join(sourceRoot, 'features/auth/components/editorial-auth-shell.tsx'), 'utf8');
+  assert.match(authShellSource, /PortalBrandMark/);
+  assert.doesNotMatch(authShellSource, /logo\.jpg/);
+
+  const publicSkillsSource = readFileSync(join(sourceRoot, 'features/portal/public-skills.tsx'), 'utf8');
+  assert.match(publicSkillsSource, /PortalBrandMark/);
+  assert.doesNotMatch(publicSkillsSource, /logo\.jpg/);
+
+  const indexHtml = readFileSync(join(frontendRoot, 'index.html'), 'utf8');
+  assert.match(indexHtml, /portal-favicon\.svg/);
 
   const commandMenuSource = readFileSync(join(sourceRoot, 'components/command-menu.tsx'), 'utf8');
   assert.match(commandMenuSource, /accessMode === 'portal'/);

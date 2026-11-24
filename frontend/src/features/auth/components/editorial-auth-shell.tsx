@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { LanguageSwitch } from '@/components/language-switch';
 import { ThemeSwitch } from '@/components/theme-switch';
 import { useSystemStatus } from '@/features/auth/data/initialization';
+import { PortalBrandMark } from '@/features/portal/brand-mark';
 
 interface EditorialAuthShellProps {
   children: React.ReactNode;
@@ -22,14 +23,7 @@ export function EditorialAuthShell({ children, title, subtitle, footer }: Editor
       <header className='border-border/60 border-b'>
         <div className='mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6'>
           <Link to='/sign-in' className='flex items-center gap-2.5 text-sm font-semibold tracking-tight'>
-            <img
-              src={systemStatus?.brandLogo || '/logo.jpg'}
-              alt=''
-              className='size-7 rounded-md object-cover'
-              onError={(e) => {
-                e.currentTarget.src = '/logo.jpg';
-              }}
-            />
+            <PortalBrandMark customLogoUrl={systemStatus?.brandLogo} />
             <span>{brandName}</span>
           </Link>
           <div className='flex items-center gap-2'>

@@ -11,9 +11,9 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Link2,
   MessageSquare,
   RefreshCw,
-  Terminal,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -33,6 +33,7 @@ import {
   type PortalSubscriptionView,
 } from './data';
 import {
+  buildKikiSubscribeSchemeURL,
   buildOSInstallCommand,
   filterDownloadsByOS,
   interpolateSubscriptionCommand,
@@ -117,12 +118,28 @@ export function OnboardingSpine({
   const subURL = subscription?.subscriptionURL || '';
   const hasLiveSubscription = Boolean(callable && subURL);
   const displaySubURL = revealSubURL ? subURL : maskSubscriptionURL(subURL);
-  const osCommand = hasLiveSubscription ? buildOSInstallCommand(osTab, subURL, subscription?.cliCommand || '') : '';
-  const displayOsCommand = hasLiveSubscription
-    ? revealSubURL
-      ? osCommand
-      : buildOSInstallCommand(osTab, displaySubURL, displaySubURL ? `kiki space subscribe "${displaySubURL}"` : '')
-    : '';
+
+  // Official Kiki desktop deep-link protocol (`mode=auto` default, `mode=once` optional one-time import)
+  const autoSchemeURL = hasLiveSubscription ? buildKikiSubscribeSchemeURL(subURL, 'auto') : '';
+  const onceSchemeURL = hasLiveSubscription ? buildKikiSubscribeSchemeURL(subURL, 'once') : '';
+
+  // Terminal install/subscribe commands are strictly scoped to headless Linux GPU servers.
+  const isLinuxHeadless = osTab === 'linux';
+  const linuxInstallCmd = hasLiveSubscription && isLinuxHeadless ? buildOSInstallCommand('linux', subURL) : '';
+  const displayLinuxInstallCmd =
+    hasLiveSubscription && isLinuxHeadless
+      ? revealSubURL
+        ? linuxInstallCmd
+        : buildOSInstallCommand('linux', displaySubURL)
+      : '';
+  const linuxCliSubscribeCmd = hasLiveSubscription && isLinuxHeadless ? subscription?.cliCommand || `kiki space subscribe "${subURL}"` : '';
+  const displayLinuxCliSubscribeCmd =
+    hasLiveSubscription && isLinuxHeadless
+      ? revealSubURL
+        ? linuxCliSubscribeCmd
+        : `kiki space subscribe "${displaySubURL}"`
+      : '';
+
   const wechatGuide = guides.find((g) => g.slug.includes('wechat'));
 
   const osTipKey: Record<PortalOSTarget, string> = {
@@ -144,7 +161,7 @@ export function OnboardingSpine({
         )}
       </header>
 
-      {/* Focal Live Subscription Panel (Resend precedent: positioned cleanly above the numbered timeline) */}
+      {/* Focal Live Subscription Panel: Desktop-first GUI actions (zero terminal jargon) */}
       {subscriptionLoading ? (
         <div className='max-w-3xl space-y-3'>
           <Skeleton className='h-11 w-52' />
@@ -163,7 +180,7 @@ export function OnboardingSpine({
           <div className='flex flex-wrap items-center justify-between gap-3'>
             <div className='flex flex-wrap items-center gap-2.5'>
               <Button asChild className='h-11 px-5 text-sm font-medium'>
-                <a href={subscription.kikiSchemeURL} data-testid='kiki-one-click-import'>
+                <a href={autoSchemeURL} data-testid='kiki-one-click-import'>
                   <ExternalLink className='mr-2 size-4' aria-hidden='true' />
                   {t('portal.oneClickImportKiki')}
                 </a>
@@ -172,14 +189,20 @@ export function OnboardingSpine({
                 type='button'
                 variant='outline'
                 className='h-11 px-4 text-sm'
-                onClick={() => void copyValue('cli', subscription.cliCommand)}
+                data-testid='copy-subscription-link-btn'
+                onClick={() => void copyValue('subUrlBtn', subscription.subscriptionURL)}
               >
-                {copiedField === 'cli' ? (
+                {copiedField === 'subUrlBtn' ? (
                   <Check className='mr-1.5 size-4' aria-hidden='true' />
                 ) : (
-                  <Terminal className='mr-1.5 size-4' aria-hidden='true' />
+                  <Link2 className='mr-1.5 size-4' aria-hidden='true' />
                 )}
-                {t('portal.copyCliCommand')}
+                {copiedField === 'subUrlBtn' ? t('portal.copied') : t('portal.copySubscriptionLinkBtn')}
+              </Button>
+              <Button asChild variant='ghost' className='text-muted-foreground hover:text-foreground h-11 px-3 text-sm'>
+                <a href={onceSchemeURL} data-testid='kiki-one-time-import'>
+                  {t('portal.oneTimeImportKiki')}
+                </a>
               </Button>
               <Button
                 type='button'
@@ -197,6 +220,8 @@ export function OnboardingSpine({
               </span>
             )}
           </div>
+
+          <p className='text-muted-foreground max-w-[44ic] text-xs leading-relaxed'>{t('portal.subscriptionModesHint')}</p>
 
           <div className='space-y-1.5'>
             <div className='flex flex-wrap items-center justify-between gap-2 text-xs'>
@@ -244,12 +269,13 @@ export function OnboardingSpine({
         </div>
       ) : null}
 
-      {/* Dynamic Numbered Timeline Spine (LangSmith + Resend precedent: exact saved admin order 1..N) */}
+      {/* Dynamic Numbered Timeline Spine (LangSmith precedent: GUI desktop steps, CLI scoped strictly to Linux) */}
       {configuredSteps.length > 0 && (
         <ol className='relative max-w-3xl space-y-8 before:bg-border/80 before:absolute before:top-4 before:bottom-4 before:left-[13px] before:w-px'>
           {configuredSteps.map((step, idx) => {
             const requiresSub = isSubscriptionDependentCommand(step.code);
-            const showStepCode = Boolean(step.code && (!requiresSub || hasLiveSubscription));
+            // Hide subscription CLI snippets on Windows/macOS desktop tabs so desktop onboarding stays zero-CLI
+            const showStepCode = Boolean(step.code && (!requiresSub || (hasLiveSubscription && isLinuxHeadless)));
             const stepCopyCmd = showStepCode
               ? requiresSub
                 ? interpolateSubscriptionCommand(step.code, subURL)
@@ -262,125 +288,148 @@ export function OnboardingSpine({
               : '';
             const stepFieldKey = `step-cmd-${idx}`;
 
-          return (
-            <li key={`${idx}-${step.title}`} className='relative pl-10'>
-              <span
-                aria-hidden='true'
-                className={cn(
-                  'bg-background absolute top-0.5 left-0 flex size-7 items-center justify-center rounded-full border text-xs font-semibold tabular-nums',
-                  idx === 0 ? 'border-primary text-primary' : 'border-border text-foreground'
-                )}
-              >
-                {idx + 1}
-              </span>
+            return (
+              <li key={`${idx}-${step.title}`} className='relative pl-10'>
+                <span
+                  aria-hidden='true'
+                  className={cn(
+                    'bg-background absolute top-0.5 left-0 flex size-7 items-center justify-center rounded-full border text-xs font-semibold tabular-nums',
+                    idx === 0 ? 'border-primary text-primary' : 'border-border text-foreground'
+                  )}
+                >
+                  {idx + 1}
+                </span>
 
-              <div className='space-y-3'>
-                <div className='space-y-1'>
-                  <h2 className='text-foreground text-base leading-[1.35] font-semibold'>{step.title}</h2>
-                  {step.description && (
-                    <p className='text-muted-foreground max-w-[38ic] text-sm leading-relaxed'>{step.description}</p>
+                <div className='space-y-3'>
+                  <div className='space-y-1'>
+                    <h2 className='text-foreground text-base leading-[1.35] font-semibold'>{step.title}</h2>
+                    {step.description && (
+                      <p className='text-muted-foreground max-w-[38ic] text-sm leading-relaxed'>{step.description}</p>
+                    )}
+                  </div>
+
+                  {/* Step 1 OS selector: Windows/macOS show GUI downloads + tip only; Linux shows terminal commands */}
+                  {idx === 0 && (
+                    <div className='space-y-3 pt-0.5'>
+                      <div
+                        role='tablist'
+                        aria-label={t('portal.selectPlatform')}
+                        className='bg-secondary/80 inline-flex flex-wrap items-center gap-1 rounded-lg p-1'
+                      >
+                        {OS_TABS.map((tab) => {
+                          const active = osTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type='button'
+                              role='tab'
+                              aria-selected={active}
+                              onClick={() => setOsTab(tab.id)}
+                              className={cn(
+                                'min-h-9 rounded-md px-3 text-xs font-medium transition-colors sm:text-sm',
+                                active ? 'bg-background text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground'
+                              )}
+                            >
+                              {t(tab.labelKey)}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {downloads.length > 0 && (
+                        <div className='flex flex-wrap gap-2'>
+                          {downloads.map((dl, dlIdx) => (
+                            <a
+                              key={`${dl.platform}-${dlIdx}`}
+                              href={dl.url}
+                              target='_blank'
+                              rel='noopener noreferrer'
+                              className='border-border/80 bg-background hover:bg-secondary/70 inline-flex min-h-10 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors'
+                            >
+                              <Download className='text-primary size-4 shrink-0' aria-hidden='true' />
+                              <span>{dl.label}</span>
+                              {dl.note && <span className='text-muted-foreground text-xs font-normal'>· {dl.note}</span>}
+                            </a>
+                          ))}
+                        </div>
+                      )}
+
+                      <p className='text-muted-foreground max-w-[40ic] text-xs leading-relaxed'>{t(osTipKey[osTab])}</p>
+
+                      {isLinuxHeadless && displayLinuxInstallCmd && (
+                        <div className='space-y-2.5' data-testid='linux-cli-commands'>
+                          <div className='overflow-hidden rounded-lg bg-[#211d1a] text-[#f5f0e8] dark:bg-[#191614]'>
+                            <div className='flex items-center justify-between border-b border-white/10 px-3.5 py-2 text-xs text-[#c7beb2]'>
+                              <span className='font-mono'>bash · install &amp; subscribe</span>
+                              <button
+                                type='button'
+                                onClick={() => void copyValue('linuxInstall', linuxInstallCmd)}
+                                className='inline-flex min-h-7 items-center gap-1.5 rounded px-2 text-xs text-[#ebe3d7] transition-colors hover:bg-white/10'
+                              >
+                                {copiedField === 'linuxInstall' ? (
+                                  <Check className='size-3.5' aria-hidden='true' />
+                                ) : (
+                                  <Copy className='size-3.5' aria-hidden='true' />
+                                )}
+                                <span>{copiedField === 'linuxInstall' ? t('portal.copied') : t('portal.copyCode')}</span>
+                              </button>
+                            </div>
+                            <pre className='px-3.5 py-3 font-mono text-xs leading-relaxed sm:text-[13px]'>
+                              <code className='break-all whitespace-pre-wrap'>{displayLinuxInstallCmd}</code>
+                            </pre>
+                          </div>
+
+                          {displayLinuxCliSubscribeCmd && (
+                            <div className='bg-secondary/75 flex items-start justify-between gap-2 rounded-lg px-3.5 py-2.5'>
+                              <pre className='text-foreground min-w-0 flex-1 font-mono text-xs leading-relaxed'>
+                                <code className='break-all whitespace-pre-wrap'>{displayLinuxCliSubscribeCmd}</code>
+                              </pre>
+                              <Button
+                                type='button'
+                                variant='ghost'
+                                size='icon'
+                                className='size-8 shrink-0'
+                                aria-label={t('portal.copyCliCommand')}
+                                onClick={() => void copyValue('linuxCli', linuxCliSubscribeCmd)}
+                              >
+                                {copiedField === 'linuxCli' ? (
+                                  <Check className='text-primary size-3.5' aria-hidden='true' />
+                                ) : (
+                                  <Copy className='size-3.5' aria-hidden='true' />
+                                )}
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {showStepCode && (
+                    <div className='bg-secondary/70 flex items-start justify-between gap-2 rounded-lg px-3.5 py-2.5'>
+                      <pre className='text-foreground min-w-0 flex-1 font-mono text-xs leading-relaxed'>
+                        <code className='break-all whitespace-pre-wrap'>{stepDisplayCmd}</code>
+                      </pre>
+                      <Button
+                        type='button'
+                        variant='ghost'
+                        size='icon'
+                        className='size-8 shrink-0'
+                        aria-label={t('portal.copyCode')}
+                        onClick={() => void copyValue(stepFieldKey, stepCopyCmd)}
+                      >
+                        {copiedField === stepFieldKey ? (
+                          <Check className='text-primary size-3.5' aria-hidden='true' />
+                        ) : (
+                          <Copy className='size-3.5' aria-hidden='true' />
+                        )}
+                      </Button>
+                    </div>
                   )}
                 </div>
-
-                {/* Attach OS-segmented Client Downloads & Apply Bar cleanly to Step 1 */}
-                {idx === 0 && (
-                  <div className='space-y-3 pt-0.5'>
-                    <div
-                      role='tablist'
-                      aria-label={t('portal.selectPlatform')}
-                      className='bg-secondary/80 inline-flex flex-wrap items-center gap-1 rounded-lg p-1'
-                    >
-                      {OS_TABS.map((tab) => {
-                        const active = osTab === tab.id;
-                        return (
-                          <button
-                            key={tab.id}
-                            type='button'
-                            role='tab'
-                            aria-selected={active}
-                            onClick={() => setOsTab(tab.id)}
-                            className={cn(
-                              'min-h-9 rounded-md px-3 text-xs font-medium transition-colors sm:text-sm',
-                              active ? 'bg-background text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground'
-                            )}
-                          >
-                            {t(tab.labelKey)}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {downloads.length > 0 && (
-                      <div className='flex flex-wrap gap-2'>
-                        {downloads.map((dl, dlIdx) => (
-                          <a
-                            key={`${dl.platform}-${dlIdx}`}
-                            href={dl.url}
-                            target='_blank'
-                            rel='noopener noreferrer'
-                            className='border-border/80 bg-background hover:bg-secondary/70 inline-flex min-h-10 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors'
-                          >
-                            <Download className='text-primary size-4 shrink-0' aria-hidden='true' />
-                            <span>{dl.label}</span>
-                            {dl.note && <span className='text-muted-foreground text-xs font-normal'>· {dl.note}</span>}
-                          </a>
-                        ))}
-                      </div>
-                    )}
-
-                    {displayOsCommand && (
-                      <div className='overflow-hidden rounded-lg bg-[#211d1a] text-[#f5f0e8] dark:bg-[#191614]'>
-                        <div className='flex items-center justify-between border-b border-white/10 px-3.5 py-2 text-xs text-[#c7beb2]'>
-                          <span className='font-mono'>{osTab === 'linux' ? 'bash' : 'kiki cli'}</span>
-                          <button
-                            type='button'
-                            onClick={() => void copyValue('osCmd', osCommand)}
-                            className='inline-flex min-h-7 items-center gap-1.5 rounded px-2 text-xs text-[#ebe3d7] transition-colors hover:bg-white/10'
-                          >
-                            {copiedField === 'osCmd' ? (
-                              <Check className='size-3.5' aria-hidden='true' />
-                            ) : (
-                              <Copy className='size-3.5' aria-hidden='true' />
-                            )}
-                            <span>{copiedField === 'osCmd' ? t('portal.copied') : t('portal.copyCode')}</span>
-                          </button>
-                        </div>
-                        <pre className='px-3.5 py-3 font-mono text-xs leading-relaxed sm:text-[13px]'>
-                          <code className='break-all whitespace-pre-wrap'>{displayOsCommand}</code>
-                        </pre>
-                      </div>
-                    )}
-
-                    <p className='text-muted-foreground max-w-[38ic] text-xs leading-relaxed'>{t(osTipKey[osTab])}</p>
-                  </div>
-                )}
-
-                {/* Render any admin-configured command snippet for this step (masked in display, unmasked on Copy; hidden if subscription-dependent without a live URL) */}
-                {showStepCode && (
-                  <div className='bg-secondary/70 flex items-start justify-between gap-2 rounded-lg px-3.5 py-2.5'>
-                    <pre className='min-w-0 flex-1 font-mono text-xs leading-relaxed text-foreground'>
-                      <code className='break-all whitespace-pre-wrap'>{stepDisplayCmd}</code>
-                    </pre>
-                    <Button
-                      type='button'
-                      variant='ghost'
-                      size='icon'
-                      className='size-8 shrink-0'
-                      aria-label={t('portal.copyCode')}
-                      onClick={() => void copyValue(stepFieldKey, stepCopyCmd)}
-                    >
-                      {copiedField === stepFieldKey ? (
-                        <Check className='text-primary size-3.5' aria-hidden='true' />
-                      ) : (
-                        <Copy className='size-3.5' aria-hidden='true' />
-                      )}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </li>
-          );
-        })}
+              </li>
+            );
+          })}
         </ol>
       )}
 

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { LanguageSwitch } from '@/components/language-switch';
 import { ThemeSwitch } from '@/components/theme-switch';
 import { useSystemStatus } from '@/features/auth/data/initialization';
+import { PortalBrandMark } from './brand-mark';
 import { fetchPublicSkillsIndex } from './data';
 import { SkillsCatalogueView } from './skills-catalogue';
 
@@ -28,14 +29,7 @@ export default function PublicSkillsPage() {
       <header className='border-border/60 bg-background/95 sticky top-0 z-30 border-b backdrop-blur-sm'>
         <div className='mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6'>
           <Link to={hasToken ? '/portal' : '/sign-in'} className='flex items-center gap-2.5 text-sm font-semibold'>
-            <img
-              src={systemStatus?.brandLogo || '/logo.jpg'}
-              alt=''
-              className='size-7 rounded-md object-cover'
-              onError={(e) => {
-                e.currentTarget.src = '/logo.jpg';
-              }}
-            />
+            <PortalBrandMark customLogoUrl={systemStatus?.brandLogo} />
             <span>{brandName}</span>
           </Link>
 

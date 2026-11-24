@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils';
 import { useSignOut } from '@/features/auth/data/auth';
 import { useSystemStatus } from '@/features/auth/data/initialization';
 import { GROUPS_QUERY, usePortalQuery, type PortalGroup } from './data';
+import { PortalBrandMark } from './brand-mark';
 import { managementLandingPath } from './entry';
 
 const GroupContext = createContext<PortalGroup | undefined>(undefined);
@@ -163,14 +164,7 @@ export function PortalLayout({ children }: { children?: React.ReactNode }) {
             </Button>
 
             <Link to='/portal' className='flex items-center gap-2.5 text-sm font-semibold'>
-              <img
-                src={systemStatus?.brandLogo || '/logo.jpg'}
-                alt=''
-                className='size-7 rounded-md object-cover'
-                onError={(e) => {
-                  e.currentTarget.src = '/logo.jpg';
-                }}
-              />
+              <PortalBrandMark customLogoUrl={systemStatus?.brandLogo} />
               <span className='truncate'>{brandName}</span>
             </Link>
 
