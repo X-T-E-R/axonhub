@@ -25,7 +25,8 @@ import (
 )
 
 const (
-	DefaultPortalPublicOrigin     = "https://api.zjuam.art"
+	DefaultPortalPublicOrigin     = "https://kiki.zjuam.art"
+	DefaultPortalDataOrigin       = "https://api.zjuam.art"
 	DefaultSubscriptionSecretVer  = 1
 	DefaultSubscriptionAPIKeyName = "Kiki Subscription"
 )
@@ -39,6 +40,7 @@ var (
 type PortalLabConfig struct {
 	SubscriptionSecret string
 	PublicOrigin       string
+	DataOrigin         string
 	BasePackPath       string
 	SkillsDir          string
 }
@@ -55,6 +57,20 @@ func (c PortalLabConfig) EffectivePublicOrigin() string {
 		}
 	}
 	return DefaultPortalPublicOrigin
+}
+
+func (c PortalLabConfig) EffectiveDataOrigin() string {
+	for _, candidate := range []string{
+		c.DataOrigin,
+		os.Getenv("AXONHUB_PORTAL_DATA_ORIGIN"),
+	} {
+		if trimmed := strings.TrimRight(strings.TrimSpace(candidate), "/"); trimmed != "" {
+			if u, err := url.Parse(trimmed); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
+				return trimmed
+			}
+		}
+	}
+	return DefaultPortalDataOrigin
 }
 
 func (c PortalLabConfig) EffectiveSubscriptionSecret() string {

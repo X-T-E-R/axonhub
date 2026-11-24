@@ -362,7 +362,13 @@ func (s *PortalService) loadSkillShelfSnapshot() (*skillShelfSnapshot, error) {
 		aiPrompt := strings.TrimSpace(e.AIInstallPrompt)
 		if aiPrompt == "" {
 			aiPrompt = strings.TrimSpace(e.InstallPrompt)
-			if aiPrompt != "" && origin != DefaultPortalPublicOrigin {
+		}
+		if aiPrompt != "" {
+			if origin != DefaultPortalDataOrigin {
+				aiPrompt = strings.ReplaceAll(aiPrompt, DefaultPortalDataOrigin+"/api/skills/", origin+"/api/skills/")
+				aiPrompt = strings.ReplaceAll(aiPrompt, DefaultPortalDataOrigin+"/skills", origin+"/skills")
+			}
+			if origin != DefaultPortalPublicOrigin {
 				aiPrompt = strings.ReplaceAll(aiPrompt, DefaultPortalPublicOrigin, origin)
 			}
 		}

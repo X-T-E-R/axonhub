@@ -169,6 +169,7 @@ type IPAccessControl struct {
 // sanitized skill shelf directory, and public portal origin.
 type PortalLab struct {
 	PublicOrigin string `conf:"public_origin" yaml:"public_origin" json:"public_origin"`
+	DataOrigin   string `conf:"data_origin" yaml:"data_origin" json:"data_origin"`
 	BasePackPath string `conf:"base_pack_path" yaml:"base_pack_path" json:"base_pack_path"`
 	SkillsDir    string `conf:"skills_dir" yaml:"skills_dir" json:"skills_dir"`
 }

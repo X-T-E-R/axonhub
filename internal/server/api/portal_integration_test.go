@@ -204,10 +204,11 @@ func TestPortalJWTGraphQLPipelineIsolationAndRevocation(t *testing.T) {
 		match := re.FindSubmatch(frontend)
 		require.Len(t, match, 2, name)
 		query := string(match[1])
-		for _, field := range []string{"KEY_FIELDS", "MODEL_FIELDS", "DOCUMENT_FIELDS"} {
-			m := regexp.MustCompile("export const " + field + " = `([^`]+)`").FindSubmatch(frontend)
-			require.Len(t, m, 2)
-			query = strings.ReplaceAll(query, "${"+field+"}", string(m[1]))
+		fieldDefs := regexp.MustCompile("(?s)export const ([A-Z0-9_]+_FIELDS) = `([^`]+)`").FindAllSubmatch(frontend, -1)
+		for pass := 0; pass < 3; pass++ {
+			for _, m := range fieldDefs {
+				query = strings.ReplaceAll(query, "${"+string(m[1])+"}", string(m[2]))
+			}
 		}
 		return query
 	}

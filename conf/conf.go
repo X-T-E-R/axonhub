@@ -99,6 +99,7 @@ func loadConfig(configFile string) (Config, string, error) {
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	_ = v.BindEnv("server.subscription_secret", "AXONHUB_SUBSCRIPTION_HMAC_SECRET", "AXONHUB_SERVER_SUBSCRIPTION_SECRET")
 	_ = v.BindEnv("server.portal_lab.public_origin", "AXONHUB_PORTAL_PUBLIC_ORIGIN", "AXONHUB_SERVER_PORTAL_LAB_PUBLIC_ORIGIN")
+	_ = v.BindEnv("server.portal_lab.data_origin", "AXONHUB_PORTAL_DATA_ORIGIN", "AXONHUB_SERVER_PORTAL_LAB_DATA_ORIGIN")
 	_ = v.BindEnv("server.portal_lab.base_pack_path", "AXONHUB_LAB_BASE_PACK_PATH", "AXONHUB_SERVER_PORTAL_LAB_BASE_PACK_PATH")
 	_ = v.BindEnv("server.portal_lab.skills_dir", "AXONHUB_LAB_SKILLS_DIR", "AXONHUB_SERVER_PORTAL_LAB_SKILLS_DIR")
 	_ = v.BindEnv("cluster.peer_mesh_urls", "AXONHUB_CLUSTER_PEER_MESH_URLS_JSON", "AXONHUB_CLUSTER_PEER_MESH_URLS")

@@ -97,16 +97,17 @@ func (s *PortalService) RenderSubscriptionPack(resolved *ResolvedPortalSubscript
 	if resolved == nil || resolved.APIKey == nil {
 		return nil, ErrSubscriptionNotFound
 	}
-	origin := s.portalLab.EffectivePublicOrigin()
+	publicOrigin := s.portalLab.EffectivePublicOrigin()
+	dataOrigin := s.portalLab.EffectiveDataOrigin()
 
-	entries, baseKey, err := s.loadBasePackEntries(origin)
+	entries, baseKey, err := s.loadBasePackEntries(dataOrigin)
 	if err != nil {
 		return nil, err
 	}
 
 	renderKey := renderedPackCacheKey{
 		baseKey:       baseKey,
-		origin:        origin,
+		origin:        publicOrigin + "|" + dataOrigin,
 		apiKeyID:      resolved.APIKey.ID,
 		authStateHash: subscriptionKeyAuthStateHash(resolved.APIKey),
 	}
@@ -126,24 +127,30 @@ func (s *PortalService) RenderSubscriptionPack(resolved *ResolvedPortalSubscript
 		switch entry.path {
 		case "config.toml", "config/config.toml":
 			text := string(content)
-			if origin != DefaultPortalPublicOrigin {
-				text = strings.ReplaceAll(text, DefaultPortalPublicOrigin, origin)
+			if dataOrigin != DefaultPortalDataOrigin {
+				text = strings.ReplaceAll(text, DefaultPortalDataOrigin, dataOrigin)
 			}
-			filtered, slots, err := filterConfigTomlAndExtractSearchSlots(text, origin, resolved.APIKey)
+			filtered, slots, err := filterConfigTomlAndExtractSearchSlots(text, dataOrigin, resolved.APIKey)
 			if err != nil {
 				return nil, fmt.Errorf("filter %s: %w", entry.path, err)
 			}
 			content = []byte(filtered)
 			searchSlots = append(searchSlots, slots...)
 		case "AGENTS.md":
-			if origin != DefaultPortalPublicOrigin {
-				content = []byte(strings.ReplaceAll(string(content), DefaultPortalPublicOrigin, origin))
+			text := string(content)
+			if publicOrigin != DefaultPortalDataOrigin {
+				text = strings.ReplaceAll(text, DefaultPortalDataOrigin+"/skills", publicOrigin+"/skills")
+				text = strings.ReplaceAll(text, DefaultPortalDataOrigin+"/api/skills/", publicOrigin+"/api/skills/")
 			}
+			if publicOrigin != DefaultPortalPublicOrigin {
+				text = strings.ReplaceAll(text, DefaultPortalPublicOrigin, publicOrigin)
+			}
+			content = []byte(text)
 		}
 		files[entry.path] = content
 	}
 
-	files["credentials/credentials.toml"] = []byte(renderCredentialsToml(origin, resolved.APIKey.Key, searchSlots))
+	files["credentials/credentials.toml"] = []byte(renderCredentialsToml(dataOrigin, resolved.APIKey.Key, searchSlots))
 
 	tgzBytes, err := packDeterministicTGZ(files)
 	if err != nil {

@@ -151,7 +151,7 @@ func DefaultPortalOnboarding() *objects.PortalOnboardingSettings {
 			{
 				Title:       "一键导入你的专属课题组订阅",
 				Description: "点击上方「一键唤起 Kiki 导入」按钮，或在终端执行复制的订阅命令。",
-				Code:        `kiki space subscribe "https://api.zjuam.art/api/sub/<your_sub_token>.tgz"`,
+				Code:        `kiki space subscribe "https://kiki.zjuam.art/api/sub/<your_sub_token>.tgz"`,
 			},
 			{
 				Title:       "开始使用并保持自动同步",

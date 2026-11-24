@@ -117,6 +117,7 @@ func Run(opts ...fx.Option) {
 				return biz.PortalLabConfig{
 					SubscriptionSecret: cfg.SubscriptionSecret,
 					PublicOrigin:       origin,
+					DataOrigin:         cfg.PortalLab.DataOrigin,
 					BasePackPath:       cfg.PortalLab.BasePackPath,
 					SkillsDir:          cfg.PortalLab.SkillsDir,
 				}
