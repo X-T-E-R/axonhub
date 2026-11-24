@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"reflect"
 	"testing"
 
@@ -226,5 +227,36 @@ func TestIsAllowedRemoteIP(t *testing.T) {
 				t.Fatalf("isAllowedRemoteIP() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestTrustedMeshClientIPOverridesPeerForAllowlistAndBlocklist(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "10.77.48.2:54321"
+	c.Request = req
+
+	if isAllowedRemoteIP(c, []string{"198.51.100.77"}) {
+		t.Fatalf("expected direct mesh node IP to be denied without trusted mesh context")
+	}
+
+	c.Request = c.Request.WithContext(WithTrustedMeshClientIP(c.Request.Context(), netip.MustParseAddr("198.51.100.77")))
+	if !isAllowedRemoteIP(c, []string{"198.51.100.77"}) {
+		t.Fatalf("expected trusted mesh original client IP to satisfy key allowlist")
+	}
+	if isAllowedRemoteIP(c, []string{"10.77.48.2"}) {
+		t.Fatalf("expected peer mesh node IP not to match when trusted original client IP is set")
+	}
+	if got := EffectiveClientIP(c); got != "198.51.100.77" {
+		t.Fatalf("EffectiveClientIP() = %q, want 198.51.100.77", got)
+	}
+	candidates := clientIPCandidates(c)
+	if !isBlockedIP(candidates, []string{"198.51.100.77"}) {
+		t.Fatalf("expected blocklist candidates %v to include trusted mesh original client IP", candidates)
+	}
+	if isBlockedIP(candidates, []string{"10.77.48.2"}) {
+		t.Fatalf("expected blocklist candidates %v not to include mesh peer node IP", candidates)
 	}
 }

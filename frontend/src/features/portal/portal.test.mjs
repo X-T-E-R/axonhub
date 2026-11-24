@@ -457,6 +457,7 @@ test('live apiFormats badges, access policy, template safety enforcement, and fa
   assert.equal(deriveModelAccessPolicy('gemini-4-hydrogen', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
   assert.equal(deriveModelAccessPolicy('claude-opus-5-5', ['anthropic/messages'], 'chat').accessTier, 'harness_only');
   assert.equal(deriveModelAccessPolicy('k3.1-pro', ['anthropic/messages'], 'chat').accessTier, 'harness_only');
+  assert.equal(deriveModelAccessPolicy('swe-2', ['anthropic/messages'], 'chat').accessTier, 'harness_only');
   assert.equal(deriveModelAccessPolicy('swe-2.1', ['anthropic/messages'], 'chat').accessTier, 'harness_only');
   assert.equal(deriveModelAccessPolicy('typesafe/jev', ['typesafe/systemone'], 'chat').accessTier, 'internal_auto');
   assert.equal(deriveModelAccessPolicy('cloud-media', ['http/raw'], 'image_generation').accessTier, 'cloud_media');
@@ -742,12 +743,26 @@ test('live AxonHub type="unknown" and generic OpenAI 10-format channels classify
   assert.equal(deriveModelAccessPolicy('cloud-media', ['http/raw'], 'unknown').accessTier, 'cloud_media');
 });
 
-test('Cognition / SWE family classifies SWE-2.1 purely with its concrete 2026-12-19 cutoff badge', () => {
+test('Cognition / SWE family classifies both SWE-2 and SWE-2.1, applying 2026-12-19 cutoff badge only to SWE-2.1', () => {
   const promo = '限时提供至 2026-12-19';
   const series = annotatePortalSeries(
     [
       {
-        slug: 'swe-2.1',
+        slug: 'swe-2',
+        title: 'SWE-2',
+        subtitle: '高速代码库定位与多文件检索底座',
+        badge: '高速检索',
+        models: ['swe-2'],
+        whenToUse: '原版高速代码定位与多文件检索底座',
+        expectedQuota: '共享工程池',
+        availability: 'healthy',
+        autoDiscovered: false,
+        windows: [],
+        nextResetAt: null,
+        updatedAt: null,
+      },
+      {
+        slug: 'swe-2-1',
         title: 'SWE-2.1',
         subtitle: '多文件代码库定位与快速修补',
         badge: '工程专精',
@@ -765,7 +780,9 @@ test('Cognition / SWE family classifies SWE-2.1 purely with its concrete 2026-12
   );
 
   assert.equal(classifySeriesFamily(series[0]), 'cognition_swe');
-  assert.equal(series[0].badge, promo);
+  assert.equal(series[0].badge, '高速检索');
+  assert.equal(classifySeriesFamily(series[1]), 'cognition_swe');
+  assert.equal(series[1].badge, promo);
 
   const grouped = groupModelSeries(series, 'family');
   assert.equal(grouped.length, 1);
@@ -773,6 +790,6 @@ test('Cognition / SWE family classifies SWE-2.1 purely with its concrete 2026-12
   assert.equal(grouped[0].labelKey, 'portal.modelGroups.familyCognitionSwe');
   assert.deepEqual(
     grouped[0].items.map((i) => i.slug),
-    ['swe-2.1']
+    ['swe-2', 'swe-2-1']
   );
 });

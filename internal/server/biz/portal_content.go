@@ -90,13 +90,24 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 			Order:         50,
 		},
 		{
-			Slug:          "swe",
+			Slug:          "swe-2",
 			Title:         "SWE-2",
-			Subtitle:      "多文件代码库定位与快速修补",
-			Badge:         "工程专精",
+			Subtitle:      "高速代码库定位与多文件检索底座",
+			Badge:         "高速检索",
 			ModelPatterns: []string{"swe-2", "devin/swe-2"},
-			WhenToUse:     "多文件代码库定位、补丁编写、重构与端到端单测修复。",
-			ExpectedQuota: "共享工程池，按需用于代码定位与补丁编写",
+			WhenToUse:     "原版高速代码定位与多文件检索底座，适合仓库结构探索、调用链追踪与快速文件定位。",
+			ExpectedQuota: "共享工程池，适合日常代码定位与多文件检索",
+			Published:     true,
+			Order:         58,
+		},
+		{
+			Slug:          "swe-2-1",
+			Title:         "SWE-2.1",
+			Subtitle:      "编码与终端主力模型 · 限时提供至 2026-12-19",
+			Badge:         "限时至 12-19",
+			ModelPatterns: []string{"swe-2.1", "swe-2-1", "devin/swe-2.1", "devin/swe-2-1"},
+			WhenToUse:     "编码与终端主力模型，适合多文件代码库定位、补丁编写、重构与端到端单测修复（限时提供至 2026-12-19）。",
+			ExpectedQuota: "限时提供至 2026-12-19 · 共享工程池，按需用于编码与终端开发",
 			Published:     true,
 			Order:         60,
 		},
@@ -169,7 +180,7 @@ func DefaultPortalOnboarding() *objects.PortalOnboardingSettings {
 				Description: "Kiki 弹出「收到一条消息」卡片后，目标选「角色：Kiki」并勾上「同时设为日常会话」，点击「绑定」即可随时在手机微信查文献、跑代码与收通知。",
 			},
 		},
-		SkillsHint: "无需手动解压搬运，在技能架复制安装口令直接发给 Kiki 即可校验 SHA256 自动装入个人目录；云控多模态媒体生成（CPR GPT Image 2.6 / 阿里云百炼作图、ElevenLabs / 百炼语音 TTS、Tripo 三维模型）复用同一把网关密钥，调用前自动拉取最新在线模型目录。",
+		SkillsHint: "无需手动解压搬运，在技能架复制安装口令直接发给 Kiki 即可校验 SHA256 自动装入个人目录；云控多模态媒体生成（GPT Image 2.6 / 阿里云百炼作图、ElevenLabs / 百炼语音 TTS、三维模型）复用同一把网关密钥，调用前自动拉取最新在线模型目录。",
 	}
 }
 
@@ -184,11 +195,42 @@ func DefaultPortalGuides() []*objects.PortalDocument {
 			Markdown: strings.TrimSpace(`
 ## 3 步完成课题组 Kiki 配置
 
-1. **安装 Kiki 客户端**：在门户首页下载对应系统安装包并启动（Windows 需安装 Git for Windows；macOS 若遇拦截执行 ` + "`xattr -dr com.apple.quarantine /Applications/Kiki.app`" + `）。
-2. **导入专属动态订阅**：在门户点击「一键唤起 Kiki」或执行复制的订阅命令，单把网关密钥自动激活全部授权模型、原生双路学术搜索（Exa + Tavily）、云控多模态媒体通道与官方 ` + "`kiki-office`" + ` 插件。
-3. **自动同步与云控媒体热更**：Kiki 通过 ` + "`ETag`" + ` 自动同步后台模型与配置更新（保留你本地修改的默认模型与字号）；需要生图（CPR GPT Image 2.6 / 阿里云百炼）、语音合成（ElevenLabs / 百炼 TTS）或三维 ` + "`.glb`" + ` 模型生成时，安装对应云控媒体插件/技能即可在调用前实时发现最新在线模型。
+1. **安装最新版 Kiki 客户端**：在门户首页下载对应系统桌面安装包（GitHub 最新版自动同步；Windows 需安装 Git for Windows；macOS 首次启动若遇未公证提示，在「应用程序」中按住 Control 键点击 Kiki 选择「打开」确认即可）。
+2. **GUI 一键导入专属动态订阅**：打开 Kiki 桌面版后点击门户上的「一键导入到 Kiki」唤起订阅弹窗（支持多订阅并存、按需勾选模块或选仅一次性导入），单把网关密钥自动激活全部授权模型、双路学术搜索（Exa + Tavily）、云控多模态媒体通道与官方 ` + "`kiki-office`" + ` 插件。
+3. **自动同步与云控媒体热更**：Kiki 自动同步后台新增模型与配置且保留个人偏好；需要 AIGC 检测、SCI 文献检索或生图 / TTS / 三维 ` + "`.glb`" + ` 生成时，在技能架一键复制口令发给 Kiki 即可自动安装。
 
-> **安全提示**：你的专属订阅链接内含个人 API 凭证，请勿转发给他人。如不慎泄露，可在门户随时点击「重置订阅链接」一键吊销旧链接。
+> **安全提示**：专属订阅链接与 API Key 仅限本人使用，请勿外传；如不慎泄露，可在门户随时点击「重置订阅链接」一键吊销。
+`),
+		},
+		{
+			Slug:      "external-harness-and-safety",
+			Title:     "Codex 外接、协议格式与防封号红线（必读）",
+			Published: true,
+			Pinned:    true,
+			Order:     15,
+			Markdown: strings.TrimSpace(`
+## 1. 在其他工具中使用网关（` + "`https://api.zjuam.art`" + `）
+
+除 Kiki 客户端外，数据面网关 **` + "`https://api.zjuam.art/v1`" + `** 依然对合规工具开放服务，但不同模型家族的**原生协议**与**上游风控策略**差异很大，请严格按以下矩阵接入：
+
+- **GPT 系列（` + "`gpt-6.2-sol`" + ` / ` + "`gpt-6-luna`" + `）· 原生 ` + "`OpenAI Responses`" + ` 格式**：
+  可在 **OpenAI Codex CLI** 等原生支持 ` + "`/v1/responses`" + ` 协议的 Agent Harness 中外接使用（` + "`~/.codex/config.toml`" + ` 示例）：
+  ` + "```toml\n  model = \"gpt-6.2-sol\"\n  model_provider = \"zju_lab\"\n\n  [model_providers.zju_lab]\n  name = \"ZJU Lab Gateway\"\n  base_url = \"https://api.zjuam.art/v1\"\n  env_key = \"AXONHUB_API_KEY\"\n  wire_api = \"responses\"\n  ```" + `
+- **Gemini 全系（` + "`gemini-4-neon / carbon / hydrogen`" + `）· 强风控保护**：
+  上游对客户端请求指纹、系统提示词包裹与工具定义顺序有极强风控校验，**强烈建议仅在 Kiki 客户端内使用**；切勿接入其他第三方客户端或改写请求头，否则极易报错或触发账号风控。
+- **DeepSeek / Kimi / SWE / Claude · 原生 ` + "`Chat / Messages`" + ` 格式**：
+  ` + "`deepseek-v4.1-flash`" + `（` + "`/v1/chat/completions`" + ` & ` + "`/v1/messages`" + `）以及 ` + "`k3.1-pro`" + `、` + "`swe-2`" + `、` + "`swe-2.1`" + `、` + "`claude-opus-5-5`" + `（` + "`/v1/messages`" + `）并非 OpenAI ` + "`Responses`" + ` 推理流格式，直接填进仅支持 ` + "`Responses`" + ` 的 Codex CLI 等专有 Harness 会出现协议不适配。
+
+---
+
+## 2. 三条硬性防封号红线（全组共享号池，请共同守护）
+
+1. **严禁裸调 API 跑批（所有主力模型仅限 Agent Harness 内使用）**：
+   **严禁编写 Python / Node / ` + "`curl`" + ` 脚本直接裸调 ` + "`gpt-6.2-sol`" + `、` + "`gpt-6-luna`" + `、` + "`gemini-4-*`" + `、` + "`claude-opus-5-5`" + `、` + "`k3.1-pro`" + `、` + "`swe-2`" + `、` + "`swe-2.1`" + `**（包括禁止用于批量刷数据集、爬虫清洗、评测跑分或网页翻译插件）！脱离受管 Agent Harness 的裸请求缺乏完整上下文指纹，会直接触发上游风控导致账号封禁。
+2. **轻量 API 外接 / 脚本测试 / 沉浸式翻译：唯一开放 ` + "`deepseek-v4.1-flash`" + `**：
+   当前 10 个模型中，**仅有 ` + "`deepseek-v4.1-flash`" + ` 走纯商业无状态 API 通道**。如果你需要接沉浸式翻译、Zotero PDF 翻译、小模型连通性测试或轻量文本处理，**请且仅请选用 ` + "`deepseek-v4.1-flash`" + `**（接口地址 ` + "`https://api.zjuam.art/v1/chat/completions`" + `）。
+3. **严禁用于破解软件、逆向绕过与违规安全载荷（零容忍）**：
+   **严禁在任何客户端或模型中发起软件破解、注册机/序列号绕过、商业DRM脱壳、恶意漏洞利用或免杀木马等请求**。此类高危内容会触发上游安全审计并直接封停整个共享账号池！
 `),
 		},
 		{

@@ -356,3 +356,226 @@ func TestClusterMeshForward_OneHopInferenceSSEAndRawHTTP(t *testing.T) {
 	require.NoError(t, json.Unmarshal(trustedRec.Body.Bytes(), &trustedOut))
 	require.Equal(t, "1", trustedOut["hop"], "configured WireGuard peer IP keeps X-Axon-Mesh-Hop")
 }
+
+type closeNotifyRecorder struct {
+	*httptest.ResponseRecorder
+}
+
+func (r *closeNotifyRecorder) CloseNotify() <-chan bool {
+	return make(chan bool)
+}
+
+func newCloseNotifyRecorder() *closeNotifyRecorder {
+	return &closeNotifyRecorder{ResponseRecorder: httptest.NewRecorder()}
+}
+
+func TestClusterMeshForward_PreservesOriginalClientIPAcrossPeerAuthAndBlocklist(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := enttest.NewEntClient(t, "sqlite3", "file:mesh-ip-"+uuid.NewString()+"?mode=memory&_fk=1")
+	defer db.Close()
+	ctx := ent.NewContext(authz.WithTestBypass(t.Context()), db)
+	cache := xcache.Config{Mode: xcache.ModeMemory}
+
+	db.DataStorage.Create().
+		SetName("primary").
+		SetDescription("mesh ip primary").
+		SetType(datastorage.TypeDatabase).
+		SetPrimary(true).
+		SetSettings(&objects.DataStorageSettings{}).
+		SaveX(ctx)
+
+	anthropicUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Empty(t, r.Header.Get(MeshClientIPHeader))
+		require.Empty(t, r.Header.Get(MeshClientIPSigHeader))
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"msg_ip_1","type":"message","role":"assistant","model":"gemini-4-neon","content":[{"type":"text","text":"ip-preserved-ok"}],"stop_reason":"end_turn","usage":{"input_tokens":4,"output_tokens":3}}`)
+	}))
+	defer anthropicUpstream.Close()
+
+	rawUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Empty(t, r.Header.Get(MeshClientIPHeader))
+		require.Empty(t, r.Header.Get(MeshClientIPSigHeader))
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"ok":true}`)
+	}))
+	defer rawUpstream.Close()
+
+	chNailong := db.Channel.Create().
+		SetName("nailong-gem").
+		SetType(channel.TypeAnthropic).
+		SetStatus(channel.StatusEnabled).
+		SetBaseURL(anthropicUpstream.URL).
+		SetCredentials(objects.ChannelCredentials{APIKey: "k"}).
+		SetSupportedModels([]string{"gemini-4-neon"}).
+		SetDefaultTestModel("gemini-4-neon").
+		SaveX(ctx)
+	chRaw := db.Channel.Create().
+		SetName("nailong-raw").
+		SetType(channel.TypeOpenai).
+		SetStatus(channel.StatusEnabled).
+		SetBaseURL(rawUpstream.URL).
+		SetCredentials(objects.ChannelCredentials{APIKey: "k"}).
+		SetSupportedModels([]string{"raw/exa"}).
+		SetDefaultTestModel("raw/exa").
+		SetSettings(&objects.ChannelSettings{
+			RawHTTP: &objects.ChannelRawHTTP{Enabled: true, Resource: "raw/exa", AuthType: "bearer"},
+		}).
+		SaveX(ctx)
+	db.Model.Create().
+		SetModelID("gemini-4-neon").
+		SetName("gemini-4-neon").
+		SetType(entmodel.TypeChat).
+		SetStatus(entmodel.StatusEnabled).
+		SetDeveloper("google").
+		SetIcon("Google").
+		SetGroup("google").
+		SetModelCard(&objects.ModelCard{}).
+		SetSettings(&objects.ModelSettings{
+			Associations: []*objects.ModelAssociation{
+				{Type: "channel_model", ChannelModel: &objects.ChannelModelAssociation{ChannelID: chNailong.ID, ModelID: "gemini-4-neon"}},
+			},
+		}).
+		SaveX(ctx)
+
+	proj := db.Project.Create().SetName("IP Project").SaveX(ctx)
+	// Restrict key strictly to 198.51.100.77 — NOT loopback 127.0.0.1!
+	apiKey := db.APIKey.Create().
+		SetName("ip-restricted-key").
+		SetKey("ah-mesh-ip-restricted-key").
+		SetType(apikey.TypeUser).
+		SetProjectID(proj.ID).
+		SetAllowedIps([]string{"198.51.100.77"}).
+		SetScopes([]string{"read_channels", "write_requests"}).
+		SaveX(ctx)
+
+	anthropicOut, err := anthropic.NewOutboundTransformer(anthropicUpstream.URL, "k")
+	require.NoError(t, err)
+
+	sharedSecret := "cluster-mesh-test-secret-012345"
+
+	buildEngine := func(nodeID string, peerMeshURLs map[string]string) (*gin.Engine, *biz.SystemService) {
+		clusterCfg := cluster.Config{
+			Enabled:     true,
+			NodeID:      nodeID,
+			ControlNode: "lag",
+			Nodes: map[string]string{
+				"lag":              "http://127.0.0.1:18091",
+				"gcp-nailong-usw1": "http://127.0.0.1:18093",
+			},
+			PeerMeshURLs: peerMeshURLs,
+			Channels: map[int]cluster.ChannelBinding{
+				chNailong.ID: {Owner: "gcp-nailong-usw1", Identity: "id-gem"},
+				chRaw.ID:     {Owner: "gcp-nailong-usw1", Identity: "id-raw"},
+			},
+			CompactAccounting: cluster.CompactAccountingConfig{
+				SharedSecret: sharedSecret,
+			},
+		}
+
+		system := biz.NewSystemService(biz.SystemServiceParams{Ent: db, CacheConfig: cache})
+		users := biz.NewUserService(biz.UserServiceParams{Ent: db, CacheConfig: cache})
+		projects := biz.NewProjectService(biz.ProjectServiceParams{Ent: db, CacheConfig: cache})
+		keysSvc := biz.NewAPIKeyService(biz.APIKeyServiceParams{Ent: db, CacheConfig: cache, ProjectService: projects, KeyPrefix: "ah"})
+		t.Cleanup(keysSvc.Stop)
+		authSvc := biz.NewAuthService(biz.AuthServiceParams{Ent: db, SystemService: system, UserService: users, APIKeyService: keysSvc})
+		chSvc := biz.NewChannelService(biz.ChannelServiceParams{Ent: db, CacheConfig: cache, SystemService: system, HttpClient: httpclient.NewHttpClient(), Node: clusterCfg})
+		t.Cleanup(chSvc.Stop)
+
+		gemEntry := &biz.Channel{Channel: chNailong, Outbound: anthropicOut, Outbounds: map[string]transformer.Outbound{}}
+		if nodeID != "gcp-nailong-usw1" {
+			gemEntry.RemoteOwner = "gcp-nailong-usw1"
+			gemEntry.Outbound = nil
+		}
+		chSvc.SetEnabledChannelsForTest([]*biz.Channel{gemEntry})
+
+		modelSvc := biz.NewModelService(biz.ModelServiceParams{Ent: db, SystemService: system, ChannelService: chSvc})
+		quotaSvc := biz.NewQuotaService(db, system)
+		usageSvc := biz.NewUsageLogService(db, system, chSvc)
+		storageSvc := &biz.DataStorageService{AbstractService: &biz.AbstractService{}, SystemService: system, Cache: xcache.NewFromConfig[ent.DataStorage](cache)}
+		reqSvc := biz.NewRequestService(db, system, usageSvc, storageSvc, biz.NewLiveStreamRegistry())
+		selector := orchestrator.NewDefaultSelector(chSvc, modelSvc, system)
+		orch := orchestrator.NewChatCompletionOrchestrator(chSvc, selector, reqSvc, httpclient.NewHttpClient(), anthropic.NewInboundTransformer(), system, usageSvc, nil, quotaSvc, nil, nil, orchestrator.NewChannelLimiterManager(), nil)
+		orch.PromptProtecter = nil
+		orch.PromptProvider = wsPromptProvider{}
+		anthHandler := &ChatCompletionHandlers{ChatCompletionOrchestrator: orch}
+		rawHandler := NewRawHTTPHandlers(RawHTTPHandlersParams{ChannelService: chSvc, Ent: db, SystemService: system, Node: clusterCfg})
+
+		router := gin.New()
+		router.Use(WithMeshHopGuard(clusterCfg, system))
+		router.Use(middleware.WithEntClient(db))
+		apiGroup := router.Group("/",
+			middleware.WithIPBlocklist(system),
+			middleware.WithAPIKeyConfig(authSvc, nil),
+			WithClusterMeshForward(clusterCfg, modelSvc, system),
+		)
+		apiGroup.POST("/v1/messages", anthHandler.ChatCompletion)
+		rawGroup := router.Group("/raw",
+			middleware.WithIPBlocklist(system),
+			middleware.WithAPIKeyConfig(authSvc, nil),
+		)
+		rawGroup.POST("/:channelID/*path", rawHandler.Proxy)
+		return router, system
+	}
+
+	peerEngine, peerSys := buildEngine("gcp-nailong-usw1", map[string]string{"lag": "http://127.0.0.1:18091"})
+	peerSrv := httptest.NewServer(peerEngine)
+	defer peerSrv.Close()
+
+	lagEngine, _ := buildEngine("lag", map[string]string{"gcp-nailong-usw1": peerSrv.URL})
+
+	// 1. Authorized caller (198.51.100.77) hits lag -> forwarded over loopback (127.0.0.1) to peer -> 200 OK for both /v1/messages and /raw!
+	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"gemini-4-neon","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`))
+	req.RemoteAddr = "198.51.100.77:54321"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+apiKey.Key)
+	rec := newCloseNotifyRecorder()
+	lagEngine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "ip-preserved-ok")
+
+	rawReq := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/raw/%d/search", chRaw.ID), strings.NewReader(`{"q":"hi"}`))
+	rawReq.RemoteAddr = "198.51.100.77:54321"
+	rawReq.Header.Set("Content-Type", "application/json")
+	rawReq.Header.Set("Authorization", "Bearer "+apiKey.Key)
+	rawRec := newCloseNotifyRecorder()
+	lagEngine.ServeHTTP(rawRec, rawReq)
+	require.Equal(t, http.StatusOK, rawRec.Code, rawRec.Body.String())
+
+	// 2. Spoofed X-Axon-Mesh-Client-IP without valid cluster shared secret signature is strictly ignored -> 403!
+	for _, tc := range []struct {
+		name       string
+		remoteAddr string
+		sig        string
+	}{
+		{"untrusted external IP without sig", "203.0.113.9:1111", ""},
+		{"untrusted external IP with bad sig", "203.0.113.9:1111", "1700000000.deadbeef"},
+		{"peer IP without sig", "127.0.0.1:1111", ""},
+		{"peer IP with wrong secret sig", "127.0.0.1:1111", "1795550000.0000000000000000000000000000000000000000000000000000000000000000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spoof := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"gemini-4-neon","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`))
+			spoof.RemoteAddr = tc.remoteAddr
+			spoof.Header.Set("Content-Type", "application/json")
+			spoof.Header.Set("Authorization", "Bearer "+apiKey.Key)
+			spoof.Header.Set(MeshClientIPHeader, "198.51.100.77")
+			if tc.sig != "" {
+				spoof.Header.Set(MeshClientIPSigHeader, tc.sig)
+			}
+			sRec := newCloseNotifyRecorder()
+			peerEngine.ServeHTTP(sRec, spoof)
+			require.Equal(t, http.StatusForbidden, sRec.Code, sRec.Body.String())
+		})
+	}
+
+	// 3. Peer's IP blocklist still evaluates the preserved original client IP (198.51.100.77) and blocks with 403!
+	sec := *peerSys.SecuritySettingsOrDefault(ctx)
+	sec.BlockedIPs = []string{"198.51.100.77"}
+	require.NoError(t, peerSys.SetSecuritySettings(ctx, sec))
+	blockedReq := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"gemini-4-neon","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`))
+	blockedReq.RemoteAddr = "198.51.100.77:54321"
+	blockedReq.Header.Set("Content-Type", "application/json")
+	blockedReq.Header.Set("Authorization", "Bearer "+apiKey.Key)
+	blockedRec := newCloseNotifyRecorder()
+	lagEngine.ServeHTTP(blockedRec, blockedReq)
+	require.Equal(t, http.StatusForbidden, blockedRec.Code, blockedRec.Body.String())
+}

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,6 +18,7 @@ import (
 	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/contexts"
 	"github.com/looplj/axonhub/internal/ent"
+	"github.com/looplj/axonhub/internal/ent/project"
 	"github.com/looplj/axonhub/internal/ent/registrationinvite"
 	"github.com/looplj/axonhub/internal/ent/system"
 	"github.com/looplj/axonhub/internal/ent/user"
@@ -30,6 +33,7 @@ var (
 	ErrRegistrationInvite = errors.New("invitation is invalid, expired or exhausted")
 	ErrRegistrationInput  = errors.New("check your email, name and matching password (at least 8 characters, at most 72 bytes)")
 	ErrRegistrationEmail  = errors.New("email is already registered")
+	cohortSlugRe          = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 )
 
 // This global user-admission capability requires the existing system-level scope,
@@ -214,9 +218,102 @@ func (s *AuthService) RevokeRegistrationInvite(ctx context.Context, id int) (*ob
 	return inviteDTO(row), nil
 }
 
+func normalizeRegistrationNames(firstName, lastName, fullName string) (string, string) {
+	first, last, full := strings.TrimSpace(firstName), strings.TrimSpace(lastName), strings.TrimSpace(fullName)
+	if full != "" && (first == "" || last == "") {
+		if parts := strings.Fields(full); len(parts) >= 2 {
+			return strings.Join(parts[:len(parts)-1], " "), parts[len(parts)-1]
+		}
+		runes := []rune(full)
+		if len(runes) >= 2 {
+			return string(runes[1:]), string(runes[:1])
+		}
+		return full, full
+	}
+	return first, last
+}
+
+func resolveRegistrationCohort(inviteCohort, labGroup string) (string, bool) {
+	raw := strings.TrimSpace(labGroup)
+	if raw == "" {
+		return inviteCohort, true
+	}
+	switch strings.ToLower(raw) {
+	case "ren-group", "ren":
+		return "ren-group", true
+	case "cao-group", "cao":
+		return "cao-group", true
+	}
+	switch raw {
+	case "任老师组":
+		return "ren-group", true
+	case "曹老师组":
+		return "cao-group", true
+	}
+	if cohortSlugRe.MatchString(raw) {
+		return raw, true
+	}
+	return "", false
+}
+
+func resolveTargetRegistrationProject(ctx context.Context, client *ent.Client, row *ent.RegistrationInvite, chosenCohort string) (*ent.Project, string, error) {
+	inviteCohort := strings.TrimSpace(row.Cohort)
+	if (inviteCohort == "ren-group" || inviteCohort == "cao-group") && chosenCohort != "" && chosenCohort != inviteCohort {
+		return nil, "", ErrRegistrationInput
+	}
+	finalCohort := inviteCohort
+	if chosenCohort != "" {
+		finalCohort = chosenCohort
+	}
+
+	var requiredTag string
+	switch finalCohort {
+	case "ren-group":
+		requiredTag = "我们组"
+	case "cao-group":
+		requiredTag = "共享曹"
+	}
+	if requiredTag == "" {
+		return row.Edges.Project, finalCohort, nil
+	}
+
+	if row.Edges.Project != nil && ValidatePortalGroup(row.Edges.Project) == nil {
+		if p := row.Edges.Project.GetActiveProfile(); p != nil && slices.Contains(p.ChannelTags, requiredTag) {
+			return row.Edges.Project, finalCohort, nil
+		}
+	}
+
+	candidates, err := client.Project.Query().Where(project.StatusEQ(project.StatusActive)).Order(ent.Asc(project.FieldID)).All(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, cand := range candidates {
+		if ValidatePortalGroup(cand) != nil {
+			continue
+		}
+		if p := cand.GetActiveProfile(); p != nil && slices.Contains(p.ChannelTags, requiredTag) {
+			return cand, finalCohort, nil
+		}
+	}
+
+	// Fail closed if the invite's default project explicitly belongs to the opposite group tag.
+	if row.Edges.Project != nil {
+		if p := row.Edges.Project.GetActiveProfile(); p != nil {
+			if slices.Contains(p.ChannelTags, "我们组") || slices.Contains(p.ChannelTags, "共享曹") {
+				return nil, "", ErrRegistrationInvite
+			}
+		}
+	}
+	return row.Edges.Project, finalCohort, nil
+}
+
 func (s *AuthService) RegisterWithInvite(ctx context.Context, input objects.RegistrationInput) error {
 	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
-	input.FirstName, input.LastName = strings.TrimSpace(input.FirstName), strings.TrimSpace(input.LastName)
+	input.FirstName, input.LastName = normalizeRegistrationNames(input.FirstName, input.LastName, input.FullName)
+	chosenCohort, okCohort := resolveRegistrationCohort("", input.LabGroup)
+	if !okCohort {
+		return ErrRegistrationInput
+	}
 	email, err := mail.ParseAddress(input.Email)
 	if err != nil || email.Address != input.Email || len(input.Email) > 254 || input.FirstName == "" || input.LastName == "" || len(input.FirstName) > 128 || len(input.LastName) > 128 || utf8.RuneCountInString(input.Password) < 8 || len(input.Password) > 72 || input.Password != input.ConfirmPassword || input.Password == OIDC_ONLY_PLACEHOLDER {
 		return ErrRegistrationInput
@@ -284,13 +381,21 @@ func (s *AuthService) RegisterWithInvite(ctx context.Context, input objects.Regi
 		if exists {
 			return ErrRegistrationEmail
 		}
+		targetProj, finalCohort, err := resolveTargetRegistrationProject(ctx, client, row, chosenCohort)
+		if err != nil {
+			return err
+		}
+		if targetProj == nil || ValidatePortalGroup(targetProj) != nil {
+			return ErrRegistrationInvite
+		}
 		u, err := client.User.Create().
 			SetEmail(input.Email).
 			SetPassword(hash).
 			SetFirstName(input.FirstName).
 			SetLastName(input.LastName).
+			SetPreferLanguage("zh-CN").
 			SetAccessMode(user.AccessModePortal).
-			SetCohort(row.Cohort).
+			SetCohort(finalCohort).
 			SetIsOwner(false).
 			SetScopes([]string{}).
 			Save(ctx)
@@ -300,18 +405,18 @@ func (s *AuthService) RegisterWithInvite(ctx context.Context, input objects.Regi
 		if err != nil {
 			return err
 		}
-		if err := client.UserProject.Create().SetUserID(u.ID).SetProjectID(row.ProjectID).SetIsOwner(false).SetScopes([]string{}).Exec(ctx); err != nil {
+		if err := client.UserProject.Create().SetUserID(u.ID).SetProjectID(targetProj.ID).SetIsOwner(false).SetScopes([]string{}).Exec(ctx); err != nil {
 			return err
 		}
 		keyPrefix := "ah"
 		if s.APIKeyService != nil && strings.TrimSpace(s.APIKeyService.keyPrefix) != "" {
 			keyPrefix = s.APIKeyService.keyPrefix
 		}
-		subKey, err := createPortalSubscriptionKeyInTx(ctx, client, u.ID, row.ProjectID, keyPrefix)
+		subKey, err := createPortalSubscriptionKeyInTx(ctx, client, u.ID, targetProj.ID, keyPrefix)
 		if err != nil {
 			return err
 		}
-		if _, _, err := createPortalSubscriptionRowInTx(ctx, client, s.SystemService, s.PortalLab, u.ID, row.ProjectID, subKey.ID); err != nil {
+		if _, _, err := createPortalSubscriptionRowInTx(ctx, client, s.SystemService, s.PortalLab, u.ID, targetProj.ID, subKey.ID); err != nil {
 			return err
 		}
 		return nil

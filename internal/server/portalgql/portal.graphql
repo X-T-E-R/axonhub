@@ -41,7 +41,7 @@ type PortalSettings { announcements: [PortalDocument!]!, guides: [PortalDocument
 type PortalDocument { slug: String!, title: String!, markdown: String!, published: Boolean!, pinned: Boolean!, order: Int! }
 type PortalSubscriptionView { subscriptionURL: String!, kikiSchemeURL: String!, cliCommand: String!, maskedKey: String!, keyID: Int!, cohort: String!, updatedAt: Time! }
 type PortalQuotaWindow { key: String!, label: String!, usageRatio: Float!, remainingPercent: Float!, resetAt: Time }
-type PortalSeriesQuota { slug: String!, title: String!, subtitle: String!, badge: String!, models: [String!]!, whenToUse: String!, expectedQuota: String!, availability: String!, autoDiscovered: Boolean!, windows: [PortalQuotaWindow!]!, nextResetAt: Time, updatedAt: Time }
+type PortalSeriesQuota { slug: String!, title: String!, subtitle: String!, badge: String!, models: [String!]!, apiFormats: [String!]!, whenToUse: String!, expectedQuota: String!, availability: String!, autoDiscovered: Boolean!, windows: [PortalQuotaWindow!]!, nextResetAt: Time, updatedAt: Time }
 type PortalSkillItem { slug: String!, name: String!, category: String!, summary: String!, tags: [String!]!, version: String!, sha256: String!, sizeBytes: Int64!, downloadURL: String!, aiInstallPrompt: String! }
 type PortalDashboard { requests: Int!, successfulRequests: Int!, usageCount: Int!, inputTokens: Int64!, outputTokens: Int64!, cachedTokens: Int64!, totalTokens: Int64!, pricedCount: Int!, cost: Float, models: [PortalModelUsage!]!, days: [PortalDayUsage!]!, recentRequests: [PortalRequest!]! }
 type PortalModelUsage { modelID: String!, usageCount: Int!, inputTokens: Int64!, outputTokens: Int64!, cachedTokens: Int64!, totalTokens: Int64!, pricedCount: Int!, cost: Float }

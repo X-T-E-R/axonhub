@@ -157,6 +157,7 @@ type ChannelRawHTTP {
   resource: String!
   authType: String!
   authHeader: String
+  forwardSubject: Boolean
 }
 
 input ChannelRawHTTPInput {
@@ -164,6 +165,7 @@ input ChannelRawHTTPInput {
   resource: String!
   authType: String!
   authHeader: String
+  forwardSubject: Boolean
 }
 
 enum CredentialEgressMode {

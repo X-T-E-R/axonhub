@@ -49,6 +49,7 @@ type Handlers struct {
 	PortalSub      *api.PortalSubHandlers     `optional:"true"`
 	PortalSkills   *api.PortalSkillsHandlers  `optional:"true"`
 	KikiTelemetry  *api.KikiTelemetryHandlers `optional:"true"`
+	KikiQuota      *api.KikiQuotaHandlers     `optional:"true"`
 }
 
 type Services struct {
@@ -72,9 +73,7 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 	if services.Node.Enabled {
 		server.Use(api.DataNodeRoutes(services.Node), api.WithClusterCallerAuthorization())
 	}
-	if len(services.Node.PeerMeshURLs) > 0 {
-		server.Use(api.WithMeshHopGuard(services.Node))
-	}
+	server.Use(api.WithMeshHopGuard(services.Node, services.SystemService))
 
 	// Serve static frontend files
 	server.NoRoute(static.Handler())
@@ -304,6 +303,15 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 			handlers.KikiTelemetry.Ingest,
 		)
 	}
+	if handlers.KikiQuota != nil {
+		// Kiki desktop quota panel endpoint: strictly authenticates active Bearer
+		// API keys via RefreshAPIKeyAuthorization (never AllowNoAuth).
+		server.GET("/v1/kiki/quota",
+			middleware.WithTimeout(server.Config.RequestTimeout),
+			middleware.WithIPBlocklist(services.SystemService),
+			handlers.KikiQuota.Quota,
+		)
+	}
 
 	responsesWebSocketGroup := server.Group("/",
 		middleware.WithIPBlocklist(services.SystemService),
@@ -311,7 +319,7 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		middleware.WithSource(request.SourceAPI),
 		middleware.WithThread(server.Config.Trace, services.ThreadService),
 		middleware.WithTrace(server.Config.Trace, services.TraceService),
-		api.WithClusterMeshForward(services.Node, services.ModelService),
+		api.WithClusterMeshForward(services.Node, services.ModelService, services.SystemService),
 	)
 	responsesWebSocketGroup.GET("/v1/responses", handlers.OpenAI.ResponsesWebSocketWithLimits(server.Config.LLMRequestTimeout, server.Config.ResponsesWebSocketMaxFrameBytes, services.Maintenance))
 
@@ -323,7 +331,7 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		middleware.WithThread(server.Config.Trace, services.ThreadService),
 		middleware.WithDecodedRequestBody(requestBodyTransport),
 		middleware.WithTrace(server.Config.Trace, services.TraceService),
-		api.WithClusterMeshForward(services.Node, services.ModelService),
+		api.WithClusterMeshForward(services.Node, services.ModelService, services.SystemService),
 	)
 
 	{

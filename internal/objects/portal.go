@@ -95,6 +95,7 @@ type PortalSeriesQuota struct {
 	Subtitle       string               `json:"subtitle"`
 	Badge          string               `json:"badge"`
 	Models         []string             `json:"models"`
+	APIFormats     []string             `json:"apiFormats"`
 	WhenToUse      string               `json:"whenToUse"`
 	ExpectedQuota  string               `json:"expectedQuota"`
 	Availability   string               `json:"availability"`

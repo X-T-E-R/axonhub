@@ -140,8 +140,9 @@ func (h *PortalSkillsHandlers) DownloadKikiInstaller(c *gin.Context) {
 
 // RedirectInstallScript handles GET /install.sh by serving a self-contained POSIX
 // shell bootstrapper that downloads the latest platform-matched Kiki CLI binary
-// (resolved live from GitHub Releases via this portal), verifies SHA-256 when
-// available, installs to ~/.local/bin/kiki, and optionally applies `--apply <sub_url>`.
+// and its .sha256 digest (resolved live from GitHub Releases via this portal),
+// rejects HTML responses, enforces SHA-256 verification before chmod +x and
+// atomic installation into ~/.local/bin/kiki, and optionally applies `--apply <sub_url>`.
 func (h *PortalSkillsHandlers) RedirectInstallScript(c *gin.Context) {
 	origin := h.portal.PublicOrigin()
 	script := `#!/usr/bin/env sh
@@ -172,14 +173,51 @@ esac
 
 INSTALL_DIR="${HOME}/.local/bin"
 mkdir -p "${INSTALL_DIR}"
-TMP_BIN="$(mktemp)"
-trap 'rm -f "${TMP_BIN}"' EXIT
+TMP_BIN="$(mktemp "${INSTALL_DIR}/.kiki.tmp.XXXXXX")"
+TMP_SHA="$(mktemp "${INSTALL_DIR}/.kiki.sha256.XXXXXX")"
+trap 'rm -f "${TMP_BIN}" "${TMP_SHA}"' EXIT
 
 echo "Downloading latest Kiki CLI (${TARGET}) from ` + origin + `..."
-curl -fsSL "` + origin + `/api/kiki/download/${TARGET}" -o "${TMP_BIN}"
+curl -fL -sS "` + origin + `/api/kiki/download/${TARGET}" -o "${TMP_BIN}"
+curl -fL -sS "` + origin + `/api/kiki/download/${TARGET}.sha256" -o "${TMP_SHA}"
+
+HEAD_BYTES="$(head -c 4 "${TMP_BIN}" | tr -d '\0')"
+case "${HEAD_BYTES}" in
+  "<"*|"<!DO"|"<!do"|"<htm"|"<HTM")
+    echo "Error: downloaded Kiki binary is HTML instead of an executable." >&2
+    exit 1
+    ;;
+esac
+
+EXPECTED_SHA="$(awk '{print $1; exit}' "${TMP_SHA}" | tr '[:upper:]' '[:lower:]')"
+case "${EXPECTED_SHA}" in
+  *[!0-9a-f]*|"")
+    echo "Error: invalid SHA-256 checksum payload." >&2
+    exit 1
+    ;;
+esac
+if [ "${#EXPECTED_SHA}" -ne 64 ]; then
+  echo "Error: unexpected SHA-256 checksum length." >&2
+  exit 1
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+  ACTUAL_SHA="$(sha256sum "${TMP_BIN}" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+elif command -v shasum >/dev/null 2>&1; then
+  ACTUAL_SHA="$(shasum -a 256 "${TMP_BIN}" | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+else
+  echo "Error: neither sha256sum nor shasum is available; refusing unverified binary." >&2
+  exit 1
+fi
+
+if [ "${ACTUAL_SHA}" != "${EXPECTED_SHA}" ]; then
+  echo "Error: SHA-256 checksum mismatch (expected ${EXPECTED_SHA}, got ${ACTUAL_SHA})." >&2
+  exit 1
+fi
+
 chmod +x "${TMP_BIN}"
-mv "${TMP_BIN}" "${INSTALL_DIR}/kiki"
-echo "Installed Kiki CLI to ${INSTALL_DIR}/kiki"
+mv -f "${TMP_BIN}" "${INSTALL_DIR}/kiki"
+echo "Installed Kiki CLI to ${INSTALL_DIR}/kiki (SHA-256 verified)"
 
 if [ -n "${SUB_URL}" ]; then
   echo "Applying lab subscription..."

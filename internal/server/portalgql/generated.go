@@ -227,6 +227,7 @@ type ComplexityRoot struct {
 	}
 
 	PortalSeriesQuota struct {
+		APIFormats     func(childComplexity int) int
 		AutoDiscovered func(childComplexity int) int
 		Availability   func(childComplexity int) int
 		Badge          func(childComplexity int) int
@@ -1138,6 +1139,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.PortalRequest.UsageReported(childComplexity), true
 
+	case "PortalSeriesQuota.apiFormats":
+		if e.complexity.PortalSeriesQuota.APIFormats == nil {
+			break
+		}
+
+		return e.complexity.PortalSeriesQuota.APIFormats(childComplexity), true
 	case "PortalSeriesQuota.autoDiscovered":
 		if e.complexity.PortalSeriesQuota.AutoDiscovered == nil {
 			break
@@ -5984,6 +5991,35 @@ func (ec *executionContext) fieldContext_PortalSeriesQuota_models(_ context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _PortalSeriesQuota_apiFormats(ctx context.Context, field graphql.CollectedField, obj *objects.PortalSeriesQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalSeriesQuota_apiFormats,
+		func(ctx context.Context) (any, error) {
+			return obj.APIFormats, nil
+		},
+		nil,
+		ec.marshalNString2ᚕstringᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalSeriesQuota_apiFormats(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalSeriesQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _PortalSeriesQuota_whenToUse(ctx context.Context, field graphql.CollectedField, obj *objects.PortalSeriesQuota) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -7387,6 +7423,8 @@ func (ec *executionContext) fieldContext_Query_poolQuotas(ctx context.Context, f
 				return ec.fieldContext_PortalSeriesQuota_badge(ctx, field)
 			case "models":
 				return ec.fieldContext_PortalSeriesQuota_models(ctx, field)
+			case "apiFormats":
+				return ec.fieldContext_PortalSeriesQuota_apiFormats(ctx, field)
 			case "whenToUse":
 				return ec.fieldContext_PortalSeriesQuota_whenToUse(ctx, field)
 			case "expectedQuota":
@@ -10323,6 +10361,11 @@ func (ec *executionContext) _PortalSeriesQuota(ctx context.Context, sel ast.Sele
 			}
 		case "models":
 			out.Values[i] = ec._PortalSeriesQuota_models(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "apiFormats":
+			out.Values[i] = ec._PortalSeriesQuota_apiFormats(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

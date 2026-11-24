@@ -15,6 +15,42 @@ import (
 )
 
 type ipBlocklistPolicyKey struct{}
+type trustedMeshClientIPKey struct{}
+
+// WithTrustedMeshClientIP records a verified original client IP authenticated
+// over a trusted cluster mesh hop (peer TCP IP + cluster shared-secret HMAC).
+// Untrusted external requests must never populate this context value.
+func WithTrustedMeshClientIP(ctx context.Context, addr netip.Addr) context.Context {
+	if !addr.IsValid() {
+		return ctx
+	}
+	return context.WithValue(ctx, trustedMeshClientIPKey{}, addr.Unmap())
+}
+
+// TrustedMeshClientIP returns the verified original client IP propagated across
+// a trusted cluster mesh hop, if present.
+func TrustedMeshClientIP(ctx context.Context) (netip.Addr, bool) {
+	if ctx == nil {
+		return netip.Addr{}, false
+	}
+	addr, ok := ctx.Value(trustedMeshClientIPKey{}).(netip.Addr)
+	if !ok || !addr.IsValid() {
+		return netip.Addr{}, false
+	}
+	return addr.Unmap(), true
+}
+
+// EffectiveClientIP returns the verified mesh-forwarded original client IP when
+// present, falling back to Gin's ClientIP.
+func EffectiveClientIP(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if trusted, ok := TrustedMeshClientIP(c.Request.Context()); ok {
+		return trusted.String()
+	}
+	return c.ClientIP()
+}
 
 // WithIPBlocklist blocks external API requests from configured IP addresses or CIDR ranges.
 func WithIPBlocklist(systemService *biz.SystemService) gin.HandlerFunc {
@@ -68,7 +104,11 @@ func clientIPCandidates(c *gin.Context) []string {
 		candidates = append(candidates, value)
 	}
 
-	add(c.ClientIP())
+	if trusted, ok := TrustedMeshClientIP(c.Request.Context()); ok {
+		add(trusted.String())
+	} else {
+		add(c.ClientIP())
+	}
 
 	if xff := c.Request.Header.Get("X-Forwarded-For"); xff != "" {
 		before, _, _ := strings.Cut(xff, ",")
@@ -146,6 +186,10 @@ func IsAllowedAPIKeyIP(c *gin.Context, allowedIPs []string) bool {
 }
 
 func isAllowedRemoteIP(c *gin.Context, allowedIPs []string) bool {
+	if trusted, ok := TrustedMeshClientIP(c.Request.Context()); ok {
+		return isBlockedAddr(trusted, allowedIPs)
+	}
+
 	peer := c.RemoteIP()
 	if peer == "" {
 		return false

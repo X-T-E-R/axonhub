@@ -38,12 +38,25 @@ func TestRawHTTPConfigurationBoundary(t *testing.T) {
 }
 
 func TestRawHTTPSettingsEditorsPreserveProtocol(t *testing.T) {
-	raw := &objects.ChannelRawHTTP{Enabled: true, Resource: "search", AuthType: "bearer"}
+	fwdTrue := true
+	fwdFalse := false
+	raw := &objects.ChannelRawHTTP{Enabled: true, Resource: "search", AuthType: "bearer", ForwardSubject: &fwdTrue}
 	current := &objects.ChannelSettings{RawHTTP: raw}
 	next := mergeChannelSettingsForUpdate(current, &objects.ChannelSettings{DisableRetries: true})
 	require.Equal(t, raw, next.RawHTTP)
+	require.True(t, next.RawHTTP.ShouldForwardSubject())
 	next.RawHTTP.Resource = "changed"
 	require.Equal(t, "search", raw.Resource, "settings updates must not mutate cached data")
+
+	// Omitting forwardSubject (nil) when saving rawHTTP from an older UI must preserve existing true.
+	next = mergeChannelSettingsForUpdate(current, &objects.ChannelSettings{RawHTTP: &objects.ChannelRawHTTP{Enabled: true, Resource: "search", AuthType: "bearer"}})
+	require.True(t, next.RawHTTP.ShouldForwardSubject(), "nil forwardSubject in update must preserve existing setting")
+
+	// Explicit false must disable forwardSubject.
+	next = mergeChannelSettingsForUpdate(current, &objects.ChannelSettings{RawHTTP: &objects.ChannelRawHTTP{Enabled: true, Resource: "search", AuthType: "bearer", ForwardSubject: &fwdFalse}})
+	require.NotNil(t, next.RawHTTP.ForwardSubject)
+	require.False(t, next.RawHTTP.ShouldForwardSubject(), "explicit false must disable forwardSubject")
+
 	next = mergeChannelSettingsForUpdate(current, &objects.ChannelSettings{RawHTTP: &objects.ChannelRawHTTP{Enabled: false}})
 	require.False(t, next.RawHTTP.Enabled)
 }

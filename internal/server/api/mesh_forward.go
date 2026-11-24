@@ -2,6 +2,10 @@ package api
 
 import (
 	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -10,20 +14,27 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 
+	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/contexts"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/server/biz"
 	"github.com/looplj/axonhub/internal/server/cluster"
+	"github.com/looplj/axonhub/internal/server/middleware"
 )
 
 const (
 	MeshHopHeader         = "X-Axon-Mesh-Hop"
+	MeshClientIPHeader    = "X-Axon-Mesh-Client-IP"
+	MeshClientIPSigHeader = "X-Axon-Mesh-Client-Sig"
+	meshClientIPKeyDomain = "axonhub-cluster-mesh-client-ip-v1"
+	meshClientIPMaxSkew   = 5 * time.Minute
 	maxMeshPeekBodyBytes  = 32 << 20 // 32 MiB cap for model inspection
 	meshHopHeaderLoopFlag = "1"
 )
@@ -42,18 +53,115 @@ var meshDirectTransport = &http.Transport{
 	ExpectContinueTimeout: 1 * time.Second,
 }
 
-// WithMeshHopGuard strips untrusted external X-Axon-Mesh-Hop headers at ingress
-// unless the direct TCP peer IP matches a configured PeerMeshURLs peer IP.
-func WithMeshHopGuard(node cluster.Config) gin.HandlerFunc {
+// WithMeshHopGuard strips untrusted external cluster mesh headers at ingress.
+// Only direct TCP connections from a configured PeerMeshURLs peer IP retain
+// X-Axon-Mesh-Hop, and X-Axon-Mesh-Client-IP is promoted into the request
+// context ONLY when authenticated with a valid cluster shared-secret HMAC
+// signature in X-Axon-Mesh-Client-Sig. Wire client-IP headers are always
+// stripped before downstream handlers run.
+func WithMeshHopGuard(node cluster.Config, system ...*biz.SystemService) gin.HandlerFunc {
+	var sys *biz.SystemService
+	if len(system) > 0 {
+		sys = system[0]
+	}
 	trustedIPs := trustedMeshPeerIPs(node)
 	return func(c *gin.Context) {
-		if c.GetHeader(MeshHopHeader) != "" {
-			if !isTrustedMeshPeerRemote(c.Request.RemoteAddr, trustedIPs) {
-				c.Request.Header.Del(MeshHopHeader)
+		trustedPeer := isTrustedMeshPeerRemote(c.Request.RemoteAddr, trustedIPs)
+		if !trustedPeer {
+			c.Request.Header.Del(MeshHopHeader)
+			c.Request.Header.Del(MeshClientIPHeader)
+			c.Request.Header.Del(MeshClientIPSigHeader)
+			c.Next()
+			return
+		}
+
+		rawClientIP := strings.TrimSpace(c.GetHeader(MeshClientIPHeader))
+		rawClientSig := strings.TrimSpace(c.GetHeader(MeshClientIPSigHeader))
+		c.Request.Header.Del(MeshClientIPHeader)
+		c.Request.Header.Del(MeshClientIPSigHeader)
+
+		if rawClientIP != "" && rawClientSig != "" {
+			if addr, err := netip.ParseAddr(rawClientIP); err == nil {
+				unmapped := addr.Unmap()
+				if signingKey := deriveMeshSigningKey(c.Request.Context(), node, sys); len(signingKey) > 0 &&
+					verifyMeshClientIPSignature(signingKey, unmapped.String(), rawClientSig, time.Now().UTC()) {
+					ctx := middleware.WithTrustedMeshClientIP(c.Request.Context(), unmapped)
+					c.Request = c.Request.WithContext(ctx)
+				}
 			}
 		}
 		c.Next()
 	}
+}
+
+func deriveMeshSigningKey(ctx context.Context, node cluster.Config, system *biz.SystemService) []byte {
+	secret := strings.TrimSpace(node.CompactAccounting.SharedSecret)
+	if secret == "" && system != nil {
+		bypassCtx := authz.WithSystemBypass(ctx, "cluster-mesh-signing-key")
+		if s, err := system.SecretKey(bypassCtx); err == nil {
+			secret = strings.TrimSpace(s)
+		}
+	}
+	if secret == "" {
+		return nil
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(meshClientIPKeyDomain))
+	return mac.Sum(nil)
+}
+
+func signMeshClientIP(signingKey []byte, clientIP string, now time.Time) string {
+	ts := strconv.FormatInt(now.Unix(), 10)
+	mac := hmac.New(sha256.New, signingKey)
+	_, _ = mac.Write([]byte(clientIP))
+	_, _ = mac.Write([]byte{'\n'})
+	_, _ = mac.Write([]byte(ts))
+	return ts + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+func verifyMeshClientIPSignature(signingKey []byte, clientIP, sig string, now time.Time) bool {
+	tsStr, sigHex, ok := strings.Cut(strings.TrimSpace(sig), ".")
+	if !ok || tsStr == "" || sigHex == "" {
+		return false
+	}
+	ts, err := strconv.ParseInt(tsStr, 10, 64)
+	if err != nil {
+		return false
+	}
+	skew := now.Unix() - ts
+	if skew < 0 {
+		skew = -skew
+	}
+	if skew > int64(meshClientIPMaxSkew.Seconds()) {
+		return false
+	}
+	gotBytes, err := hex.DecodeString(sigHex)
+	if err != nil || len(gotBytes) != sha256.Size {
+		return false
+	}
+	mac := hmac.New(sha256.New, signingKey)
+	_, _ = mac.Write([]byte(clientIP))
+	_, _ = mac.Write([]byte{'\n'})
+	_, _ = mac.Write([]byte(tsStr))
+	return hmac.Equal(gotBytes, mac.Sum(nil))
+}
+
+func originalClientIPForMesh(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if trusted, ok := middleware.TrustedMeshClientIP(c.Request.Context()); ok {
+		return trusted.String()
+	}
+	peer := strings.TrimSpace(c.RemoteIP())
+	if peer == "" {
+		return ""
+	}
+	addr, err := netip.ParseAddr(peer)
+	if err != nil {
+		return ""
+	}
+	return addr.Unmap().String()
 }
 
 func trustedMeshPeerIPs(node cluster.Config) map[netip.Addr]struct{} {
@@ -97,7 +205,11 @@ func isTrustedMeshPeerRemote(remoteAddr string, trustedIPs map[netip.Addr]struct
 // not already "1" and the authenticated API key has zero local-owned matching
 // channels for the requested model, it stream-forwards the request 1 hop to
 // PeerMeshURLs[remoteOwner].
-func WithClusterMeshForward(node cluster.Config, models *biz.ModelService) gin.HandlerFunc {
+func WithClusterMeshForward(node cluster.Config, models *biz.ModelService, system ...*biz.SystemService) gin.HandlerFunc {
+	var sys *biz.SystemService
+	if len(system) > 0 {
+		sys = system[0]
+	}
 	return func(c *gin.Context) {
 		if len(node.PeerMeshURLs) == 0 || models == nil {
 			c.Next()
@@ -139,7 +251,7 @@ func WithClusterMeshForward(node cluster.Config, models *biz.ModelService) gin.H
 			log.String("model", modelID),
 			log.String("remote_owner", owner),
 		)
-		forwardMeshHTTPRequest(c, peerURL)
+		forwardMeshHTTPRequest(c, peerURL, node, sys)
 		c.Abort()
 	}
 }
@@ -222,15 +334,19 @@ func peekInferenceModelID(req *http.Request) (string, error) {
 }
 
 // forwardMeshHTTPRequest stream-forwards the current HTTP/SSE request
-// directly to a configured mesh peer with X-Axon-Mesh-Hop: 1 and FlushInterval: -1.
+// directly to a configured mesh peer with X-Axon-Mesh-Hop: 1, a cluster
+// shared-secret signed original client IP header, and FlushInterval: -1.
 // It uses ReverseProxy.Rewrite (not Director) so Connection-nominated hop-by-hop
-// headers are stripped before X-Axon-Mesh-Hop is stamped.
-func forwardMeshHTTPRequest(c *gin.Context, peerBaseURL string) {
+// headers are stripped before mesh headers are stamped.
+func forwardMeshHTTPRequest(c *gin.Context, peerBaseURL string, node cluster.Config, system *biz.SystemService) {
 	target, err := url.Parse(strings.TrimRight(strings.TrimSpace(peerBaseURL), "/"))
 	if err != nil || target.Host == "" {
 		JSONError(c, http.StatusBadGateway, err)
 		return
 	}
+
+	clientIP := originalClientIPForMesh(c)
+	signingKey := deriveMeshSigningKey(c.Request.Context(), node, system)
 
 	proxy := &httputil.ReverseProxy{
 		Transport:     meshDirectTransport,
@@ -239,6 +355,12 @@ func forwardMeshHTTPRequest(c *gin.Context, peerBaseURL string) {
 			pr.SetURL(target)
 			pr.Out.Host = target.Host
 			pr.Out.Header.Set(MeshHopHeader, meshHopHeaderLoopFlag)
+			pr.Out.Header.Del(MeshClientIPHeader)
+			pr.Out.Header.Del(MeshClientIPSigHeader)
+			if clientIP != "" && len(signingKey) > 0 {
+				pr.Out.Header.Set(MeshClientIPHeader, clientIP)
+				pr.Out.Header.Set(MeshClientIPSigHeader, signMeshClientIP(signingKey, clientIP, time.Now().UTC()))
+			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, proxyErr error) {
 			log.Warn(r.Context(), "cluster mesh 1-hop forward failed",

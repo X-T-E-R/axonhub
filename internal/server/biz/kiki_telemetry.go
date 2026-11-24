@@ -40,15 +40,27 @@ var (
 		"uncaught": {},
 	}
 
-	telemetryKeyRe      = regexp.MustCompile(`\b(?:sk|ah|tvly|exa)[-_][A-Za-z0-9._-]{6,}\b|\baxinv_[A-Za-z0-9_-]{8,}\b|\b[A-Za-z][A-Za-z0-9]{1,11}[-_][A-Za-z0-9]{24,}\b`)
-	telemetryHex64Re    = regexp.MustCompile(`\b[0-9a-fA-F]{64}\b`)
-	telemetryBearerRe   = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{6,}`)
-	telemetryEmailRe    = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
-	telemetrySubURLRe   = regexp.MustCompile(`(?i)https?://[^\s"'<>]*/api/sub/[^\s"'<>]+`)
-	telemetryTokenURLRe = regexp.MustCompile(`(?i)https?://[^\s"'<>]*[?&](?:token|key|api_key|apikey|secret|auth|sig|signature|password)=[^\s"'<>]+`)
-	telemetryWinHomeRe  = regexp.MustCompile(`(?i)[A-Z]:[\\/]Users[\\/][^\\/\s"'<>]+(?:[\\/][^\s"'<>]*)?`)
-	telemetryPosixHome  = regexp.MustCompile(`(?:/Users/|/home/)[^/\s"'<>]+(?:/[^\s"'<>]*)?`)
-	telemetryIdentRe = regexp.MustCompile(`^[A-Za-z0-9._:/+-]+$`)
+	telemetryKeyRe             = regexp.MustCompile(`\b(?:sk|ah|tvly|exa)[-_][A-Za-z0-9._-]{6,}\b|\baxinv_[A-Za-z0-9_-]{8,}\b|\b[A-Za-z][A-Za-z0-9]{1,11}[-_][A-Za-z0-9]{24,}\b`)
+	telemetryHex64Re           = regexp.MustCompile(`\b[0-9a-fA-F]{64}\b`)
+	telemetryBearerRe          = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{6,}`)
+	telemetryEmailRe           = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+	telemetrySubURLRe          = regexp.MustCompile(`(?i)https?://[^\s"'<>]*/api/sub/[^\s"'<>]+`)
+	telemetryTokenURLRe        = regexp.MustCompile(`(?i)https?://[^\s"'<>]*[?&](?:token|key|api_key|apikey|secret|auth|sig|signature|password)=[^\s"'<>]+`)
+	telemetryDQuotedWinPathRe   = regexp.MustCompile(`(?i)"[A-Z]:[\\/][^"\r\n]+"`)
+	telemetrySQuotedWinPathRe   = regexp.MustCompile(`(?i)'[A-Z]:[\\/][^'\r\n]+'`)
+	telemetryDQuotedPosixPathRe = regexp.MustCompile(`"/(?:Users|home|mnt|opt|var|tmp|etc|root|Volumes|private|proc|srv|run|Library|Applications|System|data|workspace)(?:/[^"\r\n]*)?"`)
+	telemetrySQuotedPosixPathRe = regexp.MustCompile(`'/(?:Users|home|mnt|opt|var|tmp|etc|root|Volumes|private|proc|srv|run|Library|Applications|System|data|workspace)(?:/[^'\r\n]*)?'`)
+	// Unquoted Windows paths (both backslash and forward-slash forms), including
+	// multi-word directory/user segments (e.g. `C:\Users\Alex Smith\Documents\notes.txt`,
+	// `D:/My Files/secret.pdf`) and bare home dirs (`C:\Users\Alex Smith`) without
+	// leaving trailing personal names.
+	telemetryWinBackslashPathRe = regexp.MustCompile(`(?i)\b[A-Z]:\\(?:(?:[^\s\\/:*?"<>|=;,()\[\]]+|[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,4})\\)*(?:[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,3}\.[A-Za-z0-9]{1,8}|[^\s.\\/:*?"<>|=;,()\[\]]+ (?-i:[A-Z])[A-Za-z0-9._-]+|[^\s\\/:*?"<>|=;,()\[\]]+)?`)
+	telemetryWinSlashPathRe     = regexp.MustCompile(`(?i)\b[A-Z]:/(?:(?:[^\s\\/:*?"<>|=;,()\[\]]+|[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,4})/)*(?:[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,3}\.[A-Za-z0-9]{1,8}|[^\s.\\/:*?"<>|=;,()\[\]]+ (?-i:[A-Z])[A-Za-z0-9._-]+|[^\s\\/:*?"<>|=;,()\[\]]+)?`)
+	// Unquoted POSIX filesystem paths starting at token boundary (so HTTP URLs are unaffected),
+	// covering /Users, /home, /mnt, /opt, /var, /tmp, /etc, /root, etc., including
+	// space-containing user/folder segments.
+	telemetryPosixPathRe = regexp.MustCompile(`(^|[\s(\[=,:])/(?:Users|home|mnt|opt|var|tmp|etc|root|Volumes|private|proc|srv|run|Library|Applications|System|data|workspace)(?:/(?:(?:[^\s\\/:*?"<>|=;,()\[\]]+|[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,4})/)*(?:[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,3}\.[A-Za-z0-9]{1,8}|[^\s.\\/:*?"<>|=;,()\[\]]+ [A-Z][A-Za-z0-9._-]+|[^\s\\/:*?"<>|=;,()\[\]]+)?)?`)
+	telemetryIdentRe     = regexp.MustCompile(`^[A-Za-z0-9._:/+-]+$`)
 
 	allowedTelemetryOS = map[string]string{
 		"windows": "windows",
@@ -117,7 +129,8 @@ func (s *KikiTelemetryService) SetRetentionForTest(maxRows int, _ int64) {
 }
 
 // ScrubTelemetryMessage strips keys, invite codes, bearer headers, emails,
-// tokenized URLs, 64-hex tokens, and Windows/POSIX home paths, truncating to <= 240 runes.
+// tokenized URLs, 64-hex tokens, and Windows/POSIX filesystem paths (including
+// paths with spaces), truncating to <= 240 runes.
 func ScrubTelemetryMessage(raw string) string {
 	msg := strings.TrimSpace(raw)
 	if msg == "" {
@@ -132,8 +145,13 @@ func ScrubTelemetryMessage(raw string) string {
 	msg = telemetryKeyRe.ReplaceAllString(msg, "[REDACTED_KEY]")
 	msg = telemetryHex64Re.ReplaceAllString(msg, "[REDACTED_TOKEN]")
 	msg = telemetryEmailRe.ReplaceAllString(msg, "[REDACTED_EMAIL]")
-	msg = telemetryWinHomeRe.ReplaceAllString(msg, "[REDACTED_PATH]")
-	msg = telemetryPosixHome.ReplaceAllString(msg, "[REDACTED_PATH]")
+	msg = telemetryDQuotedWinPathRe.ReplaceAllString(msg, `"<path>"`)
+	msg = telemetrySQuotedWinPathRe.ReplaceAllString(msg, `'<path>'`)
+	msg = telemetryDQuotedPosixPathRe.ReplaceAllString(msg, `"<path>"`)
+	msg = telemetrySQuotedPosixPathRe.ReplaceAllString(msg, `'<path>'`)
+	msg = telemetryWinBackslashPathRe.ReplaceAllString(msg, "<path>")
+	msg = telemetryWinSlashPathRe.ReplaceAllString(msg, "<path>")
+	msg = telemetryPosixPathRe.ReplaceAllString(msg, "${1}<path>")
 	return truncateRunes(msg, KikiTelemetryMaxMessageRunes)
 }
 
@@ -145,11 +163,13 @@ func sanitizeTelemetryIdentifier(raw string, maxRunes int) string {
 	// Reject URLs, filesystem paths (POSIX absolute or Windows drive/home paths),
 	// traversal segments, emails, API keys, and 64-hex tokens.
 	if strings.HasPrefix(val, "/") ||
+		strings.Contains(val, `\`) ||
 		strings.Contains(val, "://") ||
 		strings.Contains(val, ":/") ||
 		strings.Contains(val, "..") ||
-		telemetryWinHomeRe.MatchString(val) ||
-		telemetryPosixHome.MatchString(val) ||
+		telemetryWinBackslashPathRe.MatchString(val) ||
+		telemetryWinSlashPathRe.MatchString(val) ||
+		telemetryPosixPathRe.MatchString(val) ||
 		telemetryKeyRe.MatchString(val) ||
 		telemetryHex64Re.MatchString(val) ||
 		telemetryEmailRe.MatchString(val) {

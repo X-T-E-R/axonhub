@@ -1076,6 +1076,10 @@ func cloneChannelSettings(settings *objects.ChannelSettings) *objects.ChannelSet
 			v := *settings.RawHTTP.Opaque403Recovery
 			raw.Opaque403Recovery = &v
 		}
+		if settings.RawHTTP.ForwardSubject != nil {
+			v := *settings.RawHTTP.ForwardSubject
+			raw.ForwardSubject = &v
+		}
 		next.RawHTTP = &raw
 	}
 	if settings.SSEKeepAlive != nil {
@@ -1206,6 +1210,9 @@ func mergeChannelSettingsForUpdate(current, input *objects.ChannelSettings) *obj
 			}
 			if next.RawHTTP.Opaque403Recovery == nil {
 				next.RawHTTP.Opaque403Recovery = currentRuntime.RawHTTP.Opaque403Recovery
+			}
+			if next.RawHTTP.ForwardSubject == nil {
+				next.RawHTTP.ForwardSubject = currentRuntime.RawHTTP.ForwardSubject
 			}
 		}
 		if next.CredentialPolicies == nil {

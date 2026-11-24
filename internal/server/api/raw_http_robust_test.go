@@ -1389,7 +1389,8 @@ func TestRawHTTP_ForwardSubjectStripsSpoofAndStampsIdentity(t *testing.T) {
 
 	t.Run("forwardSubject overwrites spoofed headers with authenticated key identity", func(t *testing.T) {
 		f := newRawHTTPFullFixture(t, upstream, []string{"k1"}, func(s *objects.ChannelSettings) {
-			s.RawHTTP.ForwardSubject = true
+			enabled := true
+			s.RawHTTP.ForwardSubject = &enabled
 		})
 		req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/raw/%d/v1/catalog", f.server.URL, f.channelID), nil)
 		require.NoError(t, err)
@@ -1402,4 +1403,108 @@ func TestRawHTTP_ForwardSubjectStripsSpoofAndStampsIdentity(t *testing.T) {
 		require.Equal(t, "1", seenKeyID.Load())
 		require.Equal(t, "1", seenProjID.Load())
 	})
+}
+
+func TestRawHTTP_StripsCloudflareProxyHeadersAppliesOverrideHeadersAndMultiKeyFailover(t *testing.T) {
+	for _, failStatus := range []int{
+		http.StatusUnauthorized,
+		http.StatusPaymentRequired,
+		http.StatusTooManyRequests,
+		432, // Tavily quota exhausted
+		http.StatusForbidden,
+	} {
+		t.Run(fmt.Sprintf("status_%d", failStatus), func(t *testing.T) {
+			var calls atomic.Int32
+			var mu sync.Mutex
+			var seenKeys []string
+			var seenHeaders []http.Header
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := calls.Add(1)
+				mu.Lock()
+				seenKeys = append(seenKeys, r.Header.Get("x-api-key"))
+				seenHeaders = append(seenHeaders, r.Header.Clone())
+				mu.Unlock()
+				if n == 1 {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(failStatus)
+					if failStatus == http.StatusForbidden {
+						_, _ = w.Write([]byte(`{"tag":"TEAM_BLOCKED","error":{"code":"TEAM_BLOCKED"}}`))
+					} else {
+						_, _ = w.Write([]byte(`{"error":"key failed"}`))
+					}
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"results":[{"title":"clean-ok"}]}`))
+			}))
+			t.Cleanup(upstream.Close)
+
+			f := newRawHTTPFullFixture(t, upstream, []string{"key-bad-1", "key-good-2"}, func(s *objects.ChannelSettings) {
+				s.OverrideHeaders = []objects.HeaderEntry{
+					{Key: "User-Agent", Value: "AxonRawSearch/2.0"},
+					{Key: "X-Custom-Override", Value: "applied"},
+					{Key: "X-Drop-Me", Value: biz.ClearHeaderDirective},
+					// Attempting to override the auth header must NEVER overwrite real upstream auth!
+					{Key: "x-api-key", Value: "override-attempt-must-lose"},
+				}
+				if failStatus == http.StatusForbidden {
+					s.FailurePolicy = exaTeamBlockedFailurePolicy(lo.ToPtr(true))
+				}
+			})
+
+			req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/raw/%d/search", f.server.URL, f.channelID), strings.NewReader(`{"query":"axonhub"}`))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("User-Agent", "Original-Browser-UA")
+			req.Header.Set("X-Drop-Me", "should-be-deleted")
+			// Simulate Cloudflare + Caddy inbound edge headers that trigger CF 403 error 1000 on api.exa.ai
+			for k, v := range map[string]string{
+				"CF-Connecting-IP": "203.0.113.5",
+				"CF-Ray":           "8abc123def-SIN",
+				"CF-Visitor":       `{"scheme":"https"}`,
+				"CF-IPCountry":     "CN",
+				"CDN-Loop":         "cloudflare; loops=1",
+				"True-Client-IP":   "203.0.113.5",
+				"X-Forwarded-For":  "203.0.113.5, 172.70.1.1",
+				"X-Forwarded-Host": "api.zjuam.art",
+				"X-Forwarded-Proto": "https",
+				"X-Real-IP":        "203.0.113.5",
+				"Forwarded":        "for=203.0.113.5;proto=https",
+				"Via":              "1.1 caddy",
+			} {
+				req.Header.Set(k, v)
+			}
+
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+
+			require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+			require.Contains(t, string(body), "clean-ok")
+			require.EqualValues(t, 2, calls.Load())
+
+			mu.Lock()
+			defer mu.Unlock()
+			require.Equal(t, []string{"key-bad-1", "key-good-2"}, seenKeys)
+			for idx, hdr := range seenHeaders {
+				// 1. All Cloudflare / reverse-proxy headers must be stripped on every attempt.
+				for _, stripped := range []string{
+					"CF-Connecting-IP", "CF-Ray", "CF-Visitor", "CF-IPCountry",
+					"CDN-Loop", "True-Client-IP",
+					"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto",
+					"X-Real-IP", "Forwarded", "Via", "X-Drop-Me",
+				} {
+					require.Empty(t, hdr.Get(stripped), "attempt %d leaked header %s", idx+1, stripped)
+				}
+				// 2. OverrideHeaders applied cleanly on every attempt.
+				require.Equal(t, "AxonRawSearch/2.0", hdr.Get("User-Agent"))
+				require.Equal(t, "applied", hdr.Get("X-Custom-Override"))
+				// 3. Upstream auth key always wins over OverrideHeaders.
+				require.NotEqual(t, "override-attempt-must-lose", hdr.Get("x-api-key"))
+			}
+		})
+	}
 }

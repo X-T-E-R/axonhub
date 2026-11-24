@@ -638,7 +638,7 @@ func TestLabPortal_QuotaLeakClosureDynamicSettingsAndPoolQuotas(t *testing.T) {
 		return rec.Code, rec.Body.Bytes()
 	}
 
-	code, raw := gqlCall("/portal/graphql", memberToken, fmt.Sprintf(`{poolQuotas(projectID:%d){slug title badge models expectedQuota availability autoDiscovered windows{key label usageRatio remainingPercent resetAt}}}`, group.ID))
+	code, raw := gqlCall("/portal/graphql", memberToken, fmt.Sprintf(`{poolQuotas(projectID:%d){slug title badge models apiFormats expectedQuota availability autoDiscovered windows{key label usageRatio remainingPercent resetAt}}}`, group.ID))
 	require.Equal(t, http.StatusOK, code, string(raw))
 	require.NotContains(t, string(raw), "MySub-kimi-internal")
 	require.NotContains(t, string(raw), "MyRs (1)")
@@ -656,7 +656,12 @@ func TestLabPortal_QuotaLeakClosureDynamicSettingsAndPoolQuotas(t *testing.T) {
 		bySlug[s.Slug] = s
 	}
 
+	// P2 #6: Series rules with 0 authorized models (e.g. opus/sol) MUST NOT appear!
+	require.NotContains(t, bySlug, "opus", "group excluding claude-opus-5-5 must not see an empty Opus row")
+	require.NotContains(t, bySlug, "sol", "group excluding gpt-6.2-sol must not see an empty Sol row")
+
 	require.Contains(t, bySlug, "kimi")
+	require.Equal(t, []string{"anthropic/messages"}, bySlug["kimi"].APIFormats, "apiFormats must be derived live from series channels")
 	require.Len(t, bySlug["kimi"].Windows, 2, "kimi must expose its real 5h and 7d rolling meters")
 	require.Equal(t, "5h", bySlug["kimi"].Windows[0].Label)
 	require.InDelta(t, 75.0, bySlug["kimi"].Windows[0].RemainingPercent, 0.1)
@@ -664,10 +669,12 @@ func TestLabPortal_QuotaLeakClosureDynamicSettingsAndPoolQuotas(t *testing.T) {
 	require.InDelta(t, 60.0, bySlug["kimi"].Windows[1].RemainingPercent, 0.1)
 
 	require.Contains(t, bySlug, "g4n")
+	require.Equal(t, []string{"anthropic/messages"}, bySlug["g4n"].APIFormats)
 	require.Empty(t, bySlug["g4n"].Windows, "USD-only channel must NEVER invent fake percentage bars")
 	require.Equal(t, "healthy", bySlug["g4n"].Availability)
 
 	require.Contains(t, bySlug, "auto-custom-new-model", "unmatched authorized model must auto-discover")
+	require.Equal(t, []string{"anthropic/messages"}, bySlug["auto-custom-new-model"].APIFormats)
 	require.True(t, bySlug["auto-custom-new-model"].AutoDiscovered)
 
 	// 4. Unpublishing a series while autoIncludeUnmatchedModels=true must NOT republish its models as auto-discovered cards (F10).
@@ -1050,10 +1057,218 @@ func TestLabPortal_CustomInviteCodeAndPluginArchive(t *testing.T) {
 	shRec := httptest.NewRecorder()
 	router.ServeHTTP(shRec, shReq)
 	require.Equal(t, http.StatusOK, shRec.Code)
-	require.Contains(t, shRec.Body.String(), "/api/kiki/download/")
+	shBody := shRec.Body.String()
+	require.Contains(t, shBody, "curl -fL")
+	require.Contains(t, shBody, "/api/kiki/download/${TARGET}")
+	require.Contains(t, shBody, "/api/kiki/download/${TARGET}.sha256")
+	require.Contains(t, shBody, "sha256sum")
+	require.Contains(t, shBody, "shasum -a 256")
+	require.Contains(t, shBody, "head -c 4")
+	require.Contains(t, shBody, "<!DO")
+	require.Contains(t, shBody, "chmod +x")
+	require.Contains(t, shBody, `mv -f "${TMP_BIN}" "${INSTALL_DIR}/kiki"`)
 
 	snap, err := biz.ParseLatestKikiReleaseForTest([]byte(`[{"tag_name":"kiki-v0.6.0-beta.4","draft":false,"prerelease":true,"html_url":"https://github.com/X-T-E-R/kiki/releases/tag/kiki-v0.6.0-beta.4","assets":[{"name":"Kiki_0.6.0-beta.4_x64-setup.exe","browser_download_url":"https://github.com/X-T-E-R/kiki/releases/download/kiki-v0.6.0-beta.4/Kiki_0.6.0-beta.4_x64-setup.exe"}]}]`))
 	require.NoError(t, err)
 	require.Equal(t, "v0.6.0-beta.4", snap.Version)
 	require.Contains(t, snap.Assets["windows-x64"], "Kiki_0.6.0-beta.4_x64-setup.exe")
+}
+
+func TestLabPortal_RawHTTPForwardSubjectGraphQLRoundTrip(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := enttest.NewEntClient(t, "sqlite3", "file:raw-fwd-gql-"+uuid.NewString()+"?mode=memory&_fk=1")
+	defer db.Close()
+	ctx := ent.NewContext(authz.WithTestBypass(t.Context()), db)
+	cache := xcache.Config{Mode: xcache.ModeMemory}
+
+	system := biz.NewSystemService(biz.SystemServiceParams{Ent: db, CacheConfig: cache})
+	db.System.Create().SetKey(biz.SystemKeySecretKey).SetValue("raw-fwd-jwt").SaveX(ctx)
+	users := biz.NewUserService(biz.UserServiceParams{Ent: db, CacheConfig: cache})
+	projects := biz.NewProjectService(biz.ProjectServiceParams{Ent: db, CacheConfig: cache})
+	keys := biz.NewAPIKeyService(biz.APIKeyServiceParams{Ent: db, CacheConfig: cache, ProjectService: projects, KeyPrefix: "ah"})
+	defer keys.Stop()
+	auth := biz.NewAuthService(biz.AuthServiceParams{Ent: db, SystemService: system, UserService: users, APIKeyService: keys})
+	channels := biz.NewChannelServiceForTest(db)
+	defer channels.Stop()
+
+	owner := db.User.Create().SetEmail("owner@zjuam.art").SetPassword("x").SetIsOwner(true).SaveX(ctx)
+	proj := db.Project.Create().SetName("Default").SaveX(ctx)
+	agql := gql.NewGraphqlHandlers(gql.Dependencies{
+		Ent:            db,
+		AuthService:    auth,
+		UserService:    users,
+		ProjectService: projects,
+		SystemService:  system,
+		ChannelService: channels,
+	})
+
+	router := gin.New()
+	router.Use(middleware.WithEntClient(db))
+	router.POST("/admin/graphql", middleware.WithJWTAuth(auth), middleware.WithLegacyUser(), middleware.WithProjectID(), func(c *gin.Context) {
+		agql.Graphql.ServeHTTP(c.Writer, c.Request)
+	})
+
+	adminToken, err := auth.GenerateJWTToken(ctx, owner)
+	require.NoError(t, err)
+	doGQL := func(query string) []byte {
+		raw, _ := json.Marshal(map[string]any{"query": query})
+		req := httptest.NewRequest(http.MethodPost, "/admin/graphql", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+adminToken)
+		req.Header.Set("X-Project-ID", fmt.Sprintf("gid://axonhub/Project/%d", proj.ID))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		require.NotContains(t, rec.Body.String(), `"errors"`, rec.Body.String())
+		return rec.Body.Bytes()
+	}
+
+	// 1. Create channel with forwardSubject: true
+	createBody := doGQL(`mutation{createChannel(input:{name:"raw-media",type:openai,baseURL:"https://media.example.test",supportedModels:["media/v1"],defaultTestModel:"media/v1",credentials:{apiKey:"k1"},settings:{rawHTTP:{enabled:true,resource:"media/v1",authType:"bearer",forwardSubject:true}}}){id settings{rawHTTP{enabled resource authType forwardSubject}}}}`)
+	var created struct {
+		Data struct {
+			CreateChannel struct {
+				ID       string
+				Settings struct {
+					RawHTTP struct {
+						Enabled        bool
+						Resource       string
+						AuthType       string
+						ForwardSubject *bool
+					}
+				}
+			}
+		}
+	}
+	require.NoError(t, json.Unmarshal(createBody, &created))
+	require.NotNil(t, created.Data.CreateChannel.Settings.RawHTTP.ForwardSubject)
+	require.True(t, *created.Data.CreateChannel.Settings.RawHTTP.ForwardSubject)
+	chGID := created.Data.CreateChannel.ID
+
+	// 2. Update channel omitting forwardSubject (simulating older UI) -> MUST preserve true!
+	updKeepBody := doGQL(fmt.Sprintf(`mutation{updateChannel(id:%q,input:{settings:{rawHTTP:{enabled:true,resource:"media/v1",authType:"bearer"}}}){settings{rawHTTP{forwardSubject}}}}`, chGID))
+	var kept struct {
+		Data struct {
+			UpdateChannel struct {
+				Settings struct{ RawHTTP struct{ ForwardSubject *bool } }
+			}
+		}
+	}
+	require.NoError(t, json.Unmarshal(updKeepBody, &kept))
+	require.NotNil(t, kept.Data.UpdateChannel.Settings.RawHTTP.ForwardSubject)
+	require.True(t, *kept.Data.UpdateChannel.Settings.RawHTTP.ForwardSubject)
+
+	// 3. Update channel with explicit forwardSubject: false -> disables it!
+	updOffBody := doGQL(fmt.Sprintf(`mutation{updateChannel(id:%q,input:{settings:{rawHTTP:{enabled:true,resource:"media/v1",authType:"bearer",forwardSubject:false}}}){settings{rawHTTP{forwardSubject}}}}`, chGID))
+	var turnedOff struct {
+		Data struct {
+			UpdateChannel struct {
+				Settings struct{ RawHTTP struct{ ForwardSubject *bool } }
+			}
+		}
+	}
+	require.NoError(t, json.Unmarshal(updOffBody, &turnedOff))
+	require.NotNil(t, turnedOff.Data.UpdateChannel.Settings.RawHTTP.ForwardSubject)
+	require.False(t, *turnedOff.Data.UpdateChannel.Settings.RawHTTP.ForwardSubject)
+}
+
+func TestLabPortal_SWE21SeriesCatalog(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := enttest.NewEntClient(t, "sqlite3", "file:lab-swe21-"+uuid.NewString()+"?mode=memory&_fk=1")
+	defer db.Close()
+	ctx := ent.NewContext(authz.WithTestBypass(t.Context()), db)
+	cache := xcache.Config{Mode: xcache.ModeMemory}
+
+	system := biz.NewSystemService(biz.SystemServiceParams{Ent: db, CacheConfig: cache})
+	db.System.Create().SetKey(biz.SystemKeySecretKey).SetValue("swe21-jwt").SaveX(ctx)
+	users := biz.NewUserService(biz.UserServiceParams{Ent: db, CacheConfig: cache})
+	projects := biz.NewProjectService(biz.ProjectServiceParams{Ent: db, CacheConfig: cache})
+	keys := biz.NewAPIKeyService(biz.APIKeyServiceParams{Ent: db, CacheConfig: cache, ProjectService: projects, KeyPrefix: "ah"})
+	defer keys.Stop()
+	auth := biz.NewAuthService(biz.AuthServiceParams{Ent: db, SystemService: system, UserService: users, APIKeyService: keys})
+
+	member := db.User.Create().SetEmail("swe@zjuam.art").SetPassword("x").SetAccessMode(user.AccessModePortal).SaveX(ctx)
+
+	sweModels := []string{"swe-2.1"}
+	sweCh := db.Channel.Create().
+		SetName("SWE Pool").
+		SetType(channel.TypeAnthropic).
+		SetStatus(channel.StatusEnabled).
+		SetBaseURL("https://unused.example.test").
+		SetCredentials(objects.ChannelCredentials{APIKey: "swe-secret"}).
+		SetSupportedModels(sweModels).
+		SetDefaultTestModel("swe-2.1").
+		SaveX(ctx)
+
+	channels := biz.NewChannelServiceForTest(db)
+	defer channels.Stop()
+	channels.SetEnabledChannelsForTest([]*biz.Channel{{Channel: sweCh}})
+
+	db.Model.Create().
+		SetModelID("swe-2.1").
+		SetName("SWE-2.1").
+		SetType(entmodel.TypeChat).
+		SetStatus(entmodel.StatusEnabled).
+		SetDeveloper("cognition").
+		SetIcon("Code").
+		SetGroup("cognition").
+		SetModelCard(&objects.ModelCard{}).
+		SetSettings(&objects.ModelSettings{
+			Associations: []*objects.ModelAssociation{
+				{Type: "channel_model", ChannelModel: &objects.ChannelModelAssociation{ChannelID: sweCh.ID, ModelID: "swe-2.1"}},
+			},
+		}).
+		SaveX(ctx)
+
+	group := db.Project.Create().
+		SetName("SWE Group").
+		SetProfiles(&objects.ProjectProfiles{
+			ActiveProfile: "default",
+			Profiles:      []objects.ProjectProfile{{Name: "default", ModelIDs: &sweModels, ChannelIDs: []int{sweCh.ID}}},
+		}).
+		SaveX(ctx)
+	db.UserProject.Create().SetUserID(member.ID).SetProjectID(group.ID).SaveX(ctx)
+
+	models := biz.NewModelService(biz.ModelServiceParams{Ent: db, SystemService: system, ChannelService: channels})
+	quota := biz.NewQuotaService(db, system)
+	portal := biz.NewPortalService(biz.PortalServiceParams{Ent: db, Keys: keys, Models: models, Quota: quota, System: system, Auth: auth, Users: users})
+	pgql := portalgql.NewGraphqlHandlers(portal, users)
+
+	router := gin.New()
+	router.Use(middleware.WithEntClient(db))
+	router.POST("/portal/graphql", middleware.WithJWTAuth(auth), func(c *gin.Context) { pgql.Graphql.ServeHTTP(c.Writer, c.Request) })
+
+	tok, err := auth.GenerateJWTToken(ctx, member)
+	require.NoError(t, err)
+
+	rawQ, _ := json.Marshal(map[string]any{
+		"query": fmt.Sprintf(`{models(projectID:%d){id apiFormats} poolQuotas(projectID:%d){slug title subtitle models apiFormats expectedQuota}}`, group.ID, group.ID),
+	})
+	req := httptest.NewRequest(http.MethodPost, "/portal/graphql", bytes.NewReader(rawQ))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var resp struct {
+		Data struct {
+			Models     []*objects.PortalModel
+			PoolQuotas []*objects.PortalSeriesQuota
+		}
+		Errors json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.Empty(t, resp.Errors)
+
+	require.Len(t, resp.Data.Models, 1)
+	require.Equal(t, "swe-2.1", resp.Data.Models[0].ID)
+
+	require.Len(t, resp.Data.PoolQuotas, 1)
+	require.Equal(t, "swe-2-1", resp.Data.PoolQuotas[0].Slug)
+	require.Equal(t, "SWE-2.1", resp.Data.PoolQuotas[0].Title)
+	require.Equal(t, []string{"swe-2.1"}, resp.Data.PoolQuotas[0].Models)
+	require.Equal(t, []string{"anthropic/messages"}, resp.Data.PoolQuotas[0].APIFormats)
+	require.Contains(t, resp.Data.PoolQuotas[0].ExpectedQuota, "限时提供至 2026-12-19")
+	require.NotContains(t, resp.Data.PoolQuotas[0].ExpectedQuota, "一个月")
 }

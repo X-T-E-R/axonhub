@@ -499,11 +499,17 @@ protocol = "openai_responses"
 model = "gpt-6-luna"
 display_name = "GPT-6 Luna"
 
-[models.swe-2]
+[models."swe-2"]
 provider = "axon"
 protocol = "anthropic"
 model = "swe-2"
 display_name = "SWE-2"
+
+[models."swe-2.1"]
+provider = "axon"
+protocol = "anthropic"
+model = "swe-2.1"
+display_name = "SWE-2.1"
 
 [models.deepseek-v4-flash]
 provider = "axon"
@@ -577,8 +583,10 @@ You are Kiki, a concise, grounded personal research and daily assistant.
 }
 
 // filterConfigTomlAndExtractSearchSlots structurally parses config.toml via
-// go-toml/v2, removes any [models.<alias>] whose effective request model is
-// disallowed by apiKey, reconciles both top-level default_model and
+// go-toml/v2, enforces the canonical AxonHub provider, telemetry, and managed
+// nb_search bridge URLs for origin (stripping legacy axon-message/axon-chat/jev
+// provider tables), removes any [models.<alias>] whose effective request model
+// is disallowed by apiKey, reconciles both top-level default_model and
 // [providers.axon].default_model, and extracts AxonHub-hosted nb_search
 // credential slots for automatic one-key [nb_search_gui] binding.
 func filterConfigTomlAndExtractSearchSlots(content, origin string, apiKey *ent.APIKey) (string, []nbSearchManagedSlot, error) {
@@ -587,20 +595,29 @@ func filterConfigTomlAndExtractSearchSlots(content, origin string, apiKey *ent.A
 		return "", nil, fmt.Errorf("parse config.toml: %w", err)
 	}
 	if doc == nil {
-		return content, nil, nil
+		doc = make(map[string]any)
 	}
+
+	cleanOrigin := strings.TrimRight(strings.TrimSpace(origin), "/")
+	if cleanOrigin == "" {
+		cleanOrigin = DefaultPortalDataOrigin
+	}
+	enforceSubscriptionConfigOriginContract(doc, cleanOrigin)
 
 	var keptModelKeys []string
 	keptSet := make(map[string]struct{})
-	if modelsRaw, ok := doc["models"].(map[string]any); ok && apiKey != nil {
+	if modelsRaw, ok := doc["models"].(map[string]any); ok {
 		for aliasKey, entryRaw := range modelsRaw {
 			effectiveModel := aliasKey
 			if entryMap, ok := entryRaw.(map[string]any); ok {
+				if prov, ok := entryMap["provider"].(string); ok && isLegacyAxonProviderName(prov) {
+					entryMap["provider"] = "axon"
+				}
 				if m, ok := entryMap["model"].(string); ok && strings.TrimSpace(m) != "" {
 					effectiveModel = strings.TrimSpace(m)
 				}
 			}
-			if !KeyAllowsModel(apiKey, effectiveModel) {
+			if apiKey != nil && !KeyAllowsModel(apiKey, effectiveModel) {
 				delete(modelsRaw, aliasKey)
 				continue
 			}
@@ -648,7 +665,7 @@ func filterConfigTomlAndExtractSearchSlots(content, origin string, apiKey *ent.A
 	// HTTP mesh forwarding) work seamlessly without post-handshake WS failures.
 	if wsRaw, ok := doc["responses_web_socket"].(map[string]any); ok {
 		if targetsRaw, ok := wsRaw["targets"].([]any); ok {
-			originPrefix := strings.TrimRight(strings.TrimSpace(origin), "/")
+			originPrefix := cleanOrigin
 			keptTargets := make([]any, 0, len(targetsRaw))
 			for _, item := range targetsRaw {
 				s, ok := item.(string)
@@ -669,13 +686,114 @@ func filterConfigTomlAndExtractSearchSlots(content, origin string, apiKey *ent.A
 		}
 	}
 
-	searchSlots := extractAxonNbSearchSlots(doc, origin)
+	searchSlots := extractAxonNbSearchSlots(doc, cleanOrigin)
 
 	out, err := toml.Marshal(doc)
 	if err != nil {
 		return "", nil, fmt.Errorf("marshal filtered config.toml: %w", err)
 	}
 	return string(out), searchSlots, nil
+}
+
+func isLegacyAxonProviderName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "axon-message", "axon-chat", "jev":
+		return true
+	default:
+		return false
+	}
+}
+
+// enforceSubscriptionConfigOriginContract ensures a configured base archive
+// always aligns with credentials/credentials.toml ([providers.axon]) and the
+// live EffectiveDataOrigin(), regardless of whatever host or legacy provider
+// tables were baked into the archive on disk.
+func enforceSubscriptionConfigOriginContract(doc map[string]any, dataOrigin string) {
+	if dp, ok := doc["default_provider"].(string); !ok || strings.TrimSpace(dp) == "" || isLegacyAxonProviderName(dp) {
+		doc["default_provider"] = "axon"
+	}
+
+	providersRaw, ok := doc["providers"].(map[string]any)
+	if !ok || providersRaw == nil {
+		providersRaw = make(map[string]any)
+		doc["providers"] = providersRaw
+	}
+	delete(providersRaw, "axon-message")
+	delete(providersRaw, "axon-chat")
+	delete(providersRaw, "jev")
+
+	axonRaw, ok := providersRaw["axon"].(map[string]any)
+	if !ok || axonRaw == nil {
+		axonRaw = make(map[string]any)
+		providersRaw["axon"] = axonRaw
+	}
+	if typ, ok := axonRaw["type"].(string); !ok || strings.TrimSpace(typ) == "" {
+		axonRaw["type"] = "anthropic"
+	}
+	axonRaw["base_url"] = dataOrigin + "/v1"
+	axonRaw["credential_id"] = "axon"
+
+	// Re-point legacy connection references under [permission.reviewer.source]
+	// and [memory.advisor.source] if an older archive still referenced jev/axon-*.
+	for _, sectionPath := range [][]string{
+		{"permission", "reviewer", "source"},
+		{"memory", "advisor", "source"},
+	} {
+		cur := doc
+		for _, seg := range sectionPath {
+			next, ok := cur[seg].(map[string]any)
+			if !ok {
+				cur = nil
+				break
+			}
+			cur = next
+		}
+		if cur != nil {
+			if conn, ok := cur["connection"].(string); ok && isLegacyAxonProviderName(conn) {
+				cur["connection"] = "axon"
+			}
+		}
+	}
+
+	telemetryRaw, ok := doc["error_telemetry"].(map[string]any)
+	if !ok || telemetryRaw == nil {
+		telemetryRaw = make(map[string]any)
+		doc["error_telemetry"] = telemetryRaw
+	}
+	if _, hasEnabled := telemetryRaw["enabled"]; !hasEnabled {
+		telemetryRaw["enabled"] = true
+	}
+	telemetryRaw["endpoint"] = dataOrigin + "/v1/kiki/telemetry"
+	telemetryRaw["connection"] = "axon"
+
+	if nbRaw, ok := doc["nb_search"].(map[string]any); ok && nbRaw != nil {
+		if instancesRaw, ok := nbRaw["provider_instances"].(map[string]any); ok && instancesRaw != nil {
+			canonicalRawBridges := map[string]string{
+				"exa.axon":    dataOrigin + "/raw/68",
+				"tavily.axon": dataOrigin + "/raw/69",
+			}
+			for instID, rawInst := range instancesRaw {
+				instMap, ok := rawInst.(map[string]any)
+				if !ok || instMap == nil {
+					continue
+				}
+				if canonicalURL, isCanonical := canonicalRawBridges[instID]; isCanonical {
+					instMap["base_url"] = canonicalURL
+					continue
+				}
+				// Rebase any other *.axon /raw/<id> bridge instance onto dataOrigin
+				// without disturbing external third-party search endpoints.
+				refSlot, _ := instMap["credential_slot_id"].(string)
+				if strings.HasSuffix(strings.TrimSpace(instID), ".axon") || strings.HasSuffix(strings.TrimSpace(refSlot), ".axon") {
+					if rawURL, ok := instMap["base_url"].(string); ok {
+						if u, err := url.Parse(strings.TrimSpace(rawURL)); err == nil && strings.HasPrefix(u.Path, "/raw/") {
+							instMap["base_url"] = dataOrigin + u.Path
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 // extractAxonNbSearchSlots finds every [nb_search.credential_slots.<id>] whose

@@ -920,10 +920,11 @@ type ComplexityRoot struct {
 	}
 
 	ChannelRawHTTP struct {
-		AuthHeader func(childComplexity int) int
-		AuthType   func(childComplexity int) int
-		Enabled    func(childComplexity int) int
-		Resource   func(childComplexity int) int
+		AuthHeader     func(childComplexity int) int
+		AuthType       func(childComplexity int) int
+		Enabled        func(childComplexity int) int
+		ForwardSubject func(childComplexity int) int
+		Resource       func(childComplexity int) int
 	}
 
 	ChannelRegexAssociation struct {
@@ -6586,6 +6587,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.ChannelRawHTTP.Enabled(childComplexity), true
+	case "ChannelRawHTTP.forwardSubject":
+		if e.complexity.ChannelRawHTTP.ForwardSubject == nil {
+			break
+		}
+
+		return e.complexity.ChannelRawHTTP.ForwardSubject(childComplexity), true
 	case "ChannelRawHTTP.resource":
 		if e.complexity.ChannelRawHTTP.Resource == nil {
 			break
@@ -37172,6 +37179,35 @@ func (ec *executionContext) fieldContext_ChannelRawHTTP_authHeader(_ context.Con
 	return fc, nil
 }
 
+func (ec *executionContext) _ChannelRawHTTP_forwardSubject(ctx context.Context, field graphql.CollectedField, obj *objects.ChannelRawHTTP) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ChannelRawHTTP_forwardSubject,
+		func(ctx context.Context) (any, error) {
+			return obj.ForwardSubject, nil
+		},
+		nil,
+		ec.marshalOBoolean2ᚖbool,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_ChannelRawHTTP_forwardSubject(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ChannelRawHTTP",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _ChannelRegexAssociation_channelId(ctx context.Context, field graphql.CollectedField, obj *objects.ChannelRegexAssociation) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -37465,6 +37501,8 @@ func (ec *executionContext) fieldContext_ChannelSettings_rawHTTP(_ context.Conte
 				return ec.fieldContext_ChannelRawHTTP_authType(ctx, field)
 			case "authHeader":
 				return ec.fieldContext_ChannelRawHTTP_authHeader(ctx, field)
+			case "forwardSubject":
+				return ec.fieldContext_ChannelRawHTTP_forwardSubject(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type ChannelRawHTTP", field.Name)
 		},
@@ -90693,7 +90731,7 @@ func (ec *executionContext) unmarshalInputChannelRawHTTPInput(ctx context.Contex
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"enabled", "resource", "authType", "authHeader"}
+	fieldsInOrder := [...]string{"enabled", "resource", "authType", "authHeader", "forwardSubject"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -90728,6 +90766,13 @@ func (ec *executionContext) unmarshalInputChannelRawHTTPInput(ctx context.Contex
 				return it, err
 			}
 			it.AuthHeader = data
+		case "forwardSubject":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("forwardSubject"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ForwardSubject = data
 		}
 	}
 
@@ -120093,6 +120138,8 @@ func (ec *executionContext) _ChannelRawHTTP(ctx context.Context, sel ast.Selecti
 			}
 		case "authHeader":
 			out.Values[i] = ec._ChannelRawHTTP_authHeader(ctx, field, obj)
+		case "forwardSubject":
+			out.Values[i] = ec._ChannelRawHTTP_forwardSubject(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}

@@ -273,7 +273,8 @@ func (s *PortalService) CreateKey(ctx context.Context, projectID int, input obje
 		if exists {
 			return fmt.Errorf("key name already exists in this group")
 		}
-		key, err = client.APIKey.Create().SetUserID(u.ID).SetProjectID(projectID).SetName(strings.TrimSpace(input.Name)).SetKey(secret).SetType(apikey.TypePersonal).SetPortalManaged(true).SetExposeUpstreamKeyQuota(false).SetScopes([]string{"read_channels", "write_requests"}).SetAllowedIps(ips).SetProfiles(&objects.APIKeyProfiles{ActiveProfile: "personal", Profiles: []objects.APIKeyProfile{{Name: "personal", ModelIDs: input.ModelIDs}}}).Save(ctx)
+		channelTags, matchMode := projectChannelTagDefaults(g)
+		key, err = client.APIKey.Create().SetUserID(u.ID).SetProjectID(projectID).SetName(strings.TrimSpace(input.Name)).SetKey(secret).SetType(apikey.TypePersonal).SetPortalManaged(true).SetExposeUpstreamKeyQuota(false).SetScopes([]string{"read_channels", "write_requests"}).SetAllowedIps(ips).SetProfiles(&objects.APIKeyProfiles{ActiveProfile: "personal", Profiles: []objects.APIKeyProfile{{Name: "personal", ModelIDs: input.ModelIDs, ChannelTags: channelTags, ChannelTagsMatchMode: matchMode}}}).Save(ctx)
 		return err
 	})
 	if err != nil {
@@ -308,14 +309,26 @@ func (s *PortalService) UpdateKey(ctx context.Context, id int, input objects.Por
 			return fmt.Errorf("key name already exists in this group")
 		}
 		// Only the active profile's model restriction changes. Admin quota, mapping,
-		// channels, other profiles and quota windows retain their original identities.
+		// channels, channel tags, other profiles and quota windows retain their original identities.
+		channelTags, matchMode := projectChannelTagDefaults(g)
 		profiles := k.Profiles.Clone()
 		if profiles == nil || k.GetActiveProfile() == nil {
-			profiles = &objects.APIKeyProfiles{ActiveProfile: "personal", Profiles: []objects.APIKeyProfile{{Name: "personal"}}}
+			profiles = &objects.APIKeyProfiles{
+				ActiveProfile: "personal",
+				Profiles: []objects.APIKeyProfile{{
+					Name:                 "personal",
+					ChannelTags:          channelTags,
+					ChannelTagsMatchMode: matchMode,
+				}},
+			}
 		}
 		for i := range profiles.Profiles {
 			if profiles.Profiles[i].Name == profiles.ActiveProfile {
 				profiles.Profiles[i].ModelIDs = append([]string{}, input.ModelIDs...)
+				if len(profiles.Profiles[i].ChannelTags) == 0 && len(channelTags) > 0 {
+					profiles.Profiles[i].ChannelTags = channelTags
+					profiles.Profiles[i].ChannelTagsMatchMode = matchMode
+				}
 			}
 		}
 		k, err = client.APIKey.UpdateOneID(id).SetName(strings.TrimSpace(input.Name)).SetAllowedIps(ips).SetProfiles(profiles).Save(ctx)

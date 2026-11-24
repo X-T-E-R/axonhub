@@ -73,35 +73,81 @@ func (s *PortalService) LatestKikiRelease(ctx context.Context) (*KikiReleaseSnap
 // ResolveKikiDownloadRedirect returns the direct GitHub asset download URL for a
 // canonical target (`windows-x64`, `macos-arm64`, `macos-x64`, `linux-deb`,
 // `linux-appimage`, `linux-cli-x64`, `linux-cli-arm64`, `darwin-cli-arm64`,
-// `darwin-cli-x64`, `android-apk`), falling back to the GitHub Releases page
-// only if upstream metadata is temporarily unreachable.
+// `darwin-cli-x64`, `android-apk`, plus `.sha256` sidecars). For `*-cli-*` and
+// `*.sha256` targets it never falls back to the HTML Releases page, returning
+// ("", false) when the exact binary or checksum asset is unavailable.
 func (s *PortalService) ResolveKikiDownloadRedirect(ctx context.Context, target string) (string, bool) {
 	key := strings.ToLower(strings.TrimSpace(target))
 	allowedTargets := map[string]bool{
-		"windows-x64":      true,
-		"macos-arm64":      true,
-		"macos-x64":        true,
-		"linux-deb":        true,
-		"linux-appimage":   true,
-		"linux-cli-x64":    true,
-		"linux-cli-arm64":  true,
-		"darwin-cli-arm64": true,
-		"darwin-cli-x64":   true,
-		"android-apk":      true,
+		"windows-x64":             true,
+		"windows-x64.sha256":      true,
+		"macos-arm64":             true,
+		"macos-arm64.sha256":      true,
+		"macos-x64":               true,
+		"macos-x64.sha256":        true,
+		"linux-deb":               true,
+		"linux-deb.sha256":        true,
+		"linux-appimage":          true,
+		"linux-appimage.sha256":   true,
+		"linux-cli-x64":           true,
+		"linux-cli-x64.sha256":    true,
+		"linux-cli-arm64":         true,
+		"linux-cli-arm64.sha256":  true,
+		"darwin-cli-arm64":        true,
+		"darwin-cli-arm64.sha256": true,
+		"darwin-cli-x64":          true,
+		"darwin-cli-x64.sha256":   true,
+		"android-apk":             true,
+		"android-apk.sha256":      true,
 	}
 	if !allowedTargets[key] {
 		return "", false
 	}
+	strictBinaryOrChecksum := strings.Contains(key, "-cli-") || strings.HasSuffix(key, ".sha256")
 	snap, err := s.LatestKikiRelease(ctx)
 	if err == nil && snap != nil {
 		if direct, ok := snap.Assets[key]; ok && direct != "" {
 			return direct, true
 		}
-		if snap.ReleaseURL != "" {
+		if !strictBinaryOrChecksum && snap.ReleaseURL != "" {
 			return snap.ReleaseURL, true
 		}
 	}
+	if strictBinaryOrChecksum {
+		return "", false
+	}
 	return defaultKikiReleasesWebURL, true
+}
+
+// SetKikiReleaseSnapshotForTest overrides the release cache in unit tests and
+// returns a restore function.
+func SetKikiReleaseSnapshotForTest(snap *KikiReleaseSnapshot, apiURL string) func() {
+	globalKikiReleaseCache.mu.Lock()
+	prevSnap := globalKikiReleaseCache.lastSuccess
+	prevFetched := globalKikiReleaseCache.fetchedAt
+	prevAPIURL := globalKikiReleaseCache.apiURL
+	prevETag := globalKikiReleaseCache.etag
+
+	globalKikiReleaseCache.lastSuccess = snap
+	if snap != nil {
+		globalKikiReleaseCache.fetchedAt = time.Now()
+	} else {
+		globalKikiReleaseCache.fetchedAt = time.Time{}
+	}
+	if apiURL != "" {
+		globalKikiReleaseCache.apiURL = apiURL
+	}
+	globalKikiReleaseCache.etag = ""
+	globalKikiReleaseCache.mu.Unlock()
+
+	return func() {
+		globalKikiReleaseCache.mu.Lock()
+		globalKikiReleaseCache.lastSuccess = prevSnap
+		globalKikiReleaseCache.fetchedAt = prevFetched
+		globalKikiReleaseCache.apiURL = prevAPIURL
+		globalKikiReleaseCache.etag = prevETag
+		globalKikiReleaseCache.mu.Unlock()
+	}
 }
 
 func (c *kikiReleaseSyncCache) get(ctx context.Context) (*KikiReleaseSnapshot, error) {
@@ -211,14 +257,29 @@ func parseLatestKikiRelease(raw []byte) (*KikiReleaseSnapshot, error) {
 				}
 			case strings.HasSuffix(name, "_aarch64.dmg"):
 				assets["macos-arm64"] = u
+				if shaURL := findAssetURL(rel.Assets, name+".sha256"); shaURL != "" {
+					assets["macos-arm64.sha256"] = shaURL
+				}
 			case strings.HasSuffix(name, "_x64.dmg"):
 				assets["macos-x64"] = u
+				if shaURL := findAssetURL(rel.Assets, name+".sha256"); shaURL != "" {
+					assets["macos-x64.sha256"] = shaURL
+				}
 			case strings.HasSuffix(name, "_amd64.deb"):
 				assets["linux-deb"] = u
+				if shaURL := findAssetURL(rel.Assets, name+".sha256"); shaURL != "" {
+					assets["linux-deb.sha256"] = shaURL
+				}
 			case strings.HasSuffix(name, "_amd64.AppImage"):
 				assets["linux-appimage"] = u
+				if shaURL := findAssetURL(rel.Assets, name+".sha256"); shaURL != "" {
+					assets["linux-appimage.sha256"] = shaURL
+				}
 			case strings.HasSuffix(name, "_android-release.apk"):
 				assets["android-apk"] = u
+				if shaURL := findAssetURL(rel.Assets, name+".sha256"); shaURL != "" {
+					assets["android-apk.sha256"] = shaURL
+				}
 			case name == "kiki-linux-x64":
 				assets["linux-cli-x64"] = u
 				if shaURL := findAssetURL(rel.Assets, "kiki-linux-x64.sha256"); shaURL != "" {

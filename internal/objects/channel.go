@@ -137,7 +137,13 @@ type ChannelRawHTTP struct {
 	AuthHeader        string   `json:"authHeader,omitempty"`
 	SafeReplayPaths   []string `json:"safeReplayPaths,omitempty"`
 	Opaque403Recovery *bool    `json:"opaque403Recovery,omitempty"`
-	ForwardSubject    bool     `json:"forwardSubject,omitempty"`
+	ForwardSubject    *bool    `json:"forwardSubject,omitempty"`
+}
+
+// ShouldForwardSubject reports whether authenticated caller subject headers
+// should be forwarded to the trusted internal Raw HTTP upstream.
+func (r *ChannelRawHTTP) ShouldForwardSubject() bool {
+	return r != nil && r.ForwardSubject != nil && *r.ForwardSubject
 }
 
 type ChannelSettings struct {

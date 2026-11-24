@@ -41,5 +41,7 @@ type RegistrationInput struct {
 	ConfirmPassword string `json:"confirmPassword"`
 	FirstName       string `json:"firstName"`
 	LastName        string `json:"lastName"`
+	FullName        string `json:"fullName,omitempty"`
+	LabGroup        string `json:"labGroup,omitempty"`
 	InviteCode      string `json:"inviteCode"`
 }

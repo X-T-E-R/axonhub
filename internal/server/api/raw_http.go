@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/fx"
+	"golang.org/x/net/http/httpguts"
 
 	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/contexts"
@@ -32,16 +33,18 @@ type RawHTTPHandlersParams struct {
 	fx.In
 	ChannelService *biz.ChannelService
 	Ent            *ent.Client
-	Node           cluster.Config `optional:"true"`
+	SystemService  *biz.SystemService `optional:"true"`
+	Node           cluster.Config     `optional:"true"`
 }
 type RawHTTPHandlers struct {
 	channels *biz.ChannelService
 	db       *ent.Client
+	system   *biz.SystemService
 	node     cluster.Config
 }
 
 func NewRawHTTPHandlers(p RawHTTPHandlersParams) *RawHTTPHandlers {
-	return &RawHTTPHandlers{channels: p.ChannelService, db: p.Ent, node: p.Node}
+	return &RawHTTPHandlers{channels: p.ChannelService, db: p.Ent, system: p.SystemService, node: p.Node}
 }
 
 func (h *RawHTTPHandlers) Proxy(c *gin.Context) {
@@ -95,7 +98,7 @@ func (h *RawHTTPHandlers) Proxy(c *gin.Context) {
 		if errors.As(err, &ownerErr) {
 			if c.GetHeader(MeshHopHeader) != meshHopHeaderLoopFlag && ownerErr.Owner != "" && ownerErr.Owner != h.node.NodeID {
 				if peerURL := h.node.PeerMeshURL(ownerErr.Owner); peerURL != "" {
-					forwardMeshHTTPRequest(c, peerURL)
+					forwardMeshHTTPRequest(c, peerURL, h.node, h.system)
 					return
 				}
 			}
@@ -127,7 +130,7 @@ func (h *RawHTTPHandlers) Proxy(c *gin.Context) {
 		if canceled && (retryTransport == nil || retryTransport.ObservedFailureStatus() == 0) {
 			status = request.StatusCanceled
 		}
-		h.observe(context.WithoutCancel(ctx), key, id, raw.Resource, c.ClientIP(), status, stream, time.Since(started), httpclient.CorrelationHeaders(c.Request.Header))
+		h.observe(context.WithoutCancel(ctx), key, id, raw.Resource, middleware.EffectiveClientIP(c), status, stream, time.Since(started), httpclient.CorrelationHeaders(c.Request.Header))
 	}()
 
 	initialAttempt = h.channels.ReserveRawHTTPCredential(ctx, ch, nil, true)
@@ -165,15 +168,27 @@ func (h *RawHTTPHandlers) Proxy(c *gin.Context) {
 			for _, name := range middleware.DefaultAPIKeyConfig.Headers {
 				p.Out.Header.Del(name)
 			}
-			for _, name := range []string{"Connection", "Upgrade", "Te", "Cookie", "X-Project-ID", "X-Channel-ID", "X-Forwarded-Host", "X-Forwarded-For", "X-Forwarded-Proto", "Forwarded", "X-Axon-Subject-Key-ID", "X-Axon-Subject-Project-ID"} {
-				p.Out.Header.Del(name)
+			if raw.AuthHeader != "" {
+				p.Out.Header.Del(raw.AuthHeader)
 			}
+			stripRawHTTPInboundHeaders(p.Out.Header)
+			applyRawHTTPOverrideHeaders(p.Out.Header, ch.GetHeaderOverrideOperations())
 			p.Out.Header.Del("Ah-Request-Id")
 			p.Out.Header.Set(httpclient.ClientRequestIDHeader, c.Request.Header.Get(httpclient.ClientRequestIDHeader))
-			if raw.ForwardSubject && key != nil {
-				p.Out.Header.Set("X-Axon-Subject-Key-ID", strconv.Itoa(key.ID))
-				p.Out.Header.Set("X-Axon-Subject-Project-ID", strconv.Itoa(key.ProjectID))
+			// Re-strip spoofed subject headers after channel overrides so only
+			// server-authenticated identity is forwarded when enabled.
+			stripRawHTTPSubjectHeaders(p.Out.Header)
+			if raw.ShouldForwardSubject() && key != nil {
+				keyIDStr := strconv.Itoa(key.ID)
+				projIDStr := strconv.Itoa(key.ProjectID)
+				p.Out.Header.Set("X-Axon-Subject-Key-ID", keyIDStr)
+				p.Out.Header.Set("X-Axon-Subject-Project-ID", projIDStr)
+				if signingKey := deriveMeshSigningKey(ctx, h.node, h.system); len(signingKey) > 0 {
+					p.Out.Header.Set("X-Axon-Subject-Sig", signRawHTTPSubject(signingKey, keyIDStr, projIDStr, time.Now().UTC()))
+				}
 			}
+			// Always write upstream auth headers last so channel header overrides
+			// cannot overwrite or strip credential injection.
 			setRawHTTPAuth(p.Out.Header, raw.AuthType, raw.AuthHeader, initialAttempt.Key)
 		},
 		ModifyResponse: func(r *http.Response) error {
@@ -231,4 +246,126 @@ func (h *RawHTTPHandlers) observe(ctx context.Context, key *ent.APIKey, channelI
 	if err != nil {
 		log.Warn(ctx, "raw HTTP request metadata could not be stored")
 	}
+}
+
+// stripRawHTTPInboundHeaders removes hop-by-hop, Axon internal, mesh, subject,
+// and inbound reverse-proxy / CDN headers (such as Cloudflare CF-* and
+// X-Forwarded-*) so upstream SaaS APIs behind Cloudflare or another CDN never
+// reject proxied requests with Error 1000 or loop-detection errors.
+func stripRawHTTPInboundHeaders(header http.Header) {
+	if header == nil {
+		return
+	}
+	for name := range header {
+		if shouldStripRawHTTPInboundHeader(name) {
+			delete(header, name)
+		}
+	}
+}
+
+func shouldStripRawHTTPInboundHeader(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if strings.HasPrefix(lower, "cf-") ||
+		strings.HasPrefix(lower, "x-forwarded-") ||
+		strings.HasPrefix(lower, "x-axon-subject") {
+		return true
+	}
+	switch lower {
+	case "connection", "upgrade", "te", "trailer", "keep-alive",
+		"proxy-connection", "proxy-authenticate", "proxy-authorization",
+		"cookie", "x-project-id", "x-channel-id", "ah-request-id",
+		"cdn-loop", "true-client-ip", "x-real-ip", "forwarded",
+		"remote-host", "x-original-forwarded-for", "x-client-ip",
+		"x-cluster-client-ip", "fastly-client-ip", "fly-client-ip", "via",
+		strings.ToLower(MeshHopHeader),
+		strings.ToLower(MeshClientIPHeader),
+		strings.ToLower(MeshClientIPSigHeader):
+		return true
+	default:
+		return false
+	}
+}
+
+func stripRawHTTPSubjectHeaders(headers http.Header) {
+	for name := range headers {
+		if strings.HasPrefix(strings.ToLower(name), "x-axon-subject") {
+			headers.Del(name)
+		}
+	}
+}
+
+// applyRawHTTPOverrideHeaders applies channel-configured header override
+// operations (from HeaderOverrideOperations or legacy OverrideHeaders) to an
+// outbound Raw HTTP request before correlation and upstream authentication
+// headers are attached.
+func applyRawHTTPOverrideHeaders(header http.Header, ops []objects.OverrideOperation) {
+	if header == nil || len(ops) == 0 {
+		return
+	}
+	for _, op := range ops {
+		// Raw HTTP channels have no LLM RenderContext; skip conditional LLM ops
+		// rather than applying them unconditionally.
+		if strings.TrimSpace(op.Condition) != "" {
+			continue
+		}
+		switch op.Op {
+		case objects.OverrideOpSet:
+			target := strings.TrimSpace(op.Path)
+			if target == "" || !httpguts.ValidHeaderFieldName(target) || isBlockedRawHTTPOverrideHeader(target) {
+				continue
+			}
+			if op.Value == biz.ClearHeaderDirective {
+				header.Del(target)
+				continue
+			}
+			if !httpguts.ValidHeaderFieldValue(op.Value) {
+				continue
+			}
+			header.Set(target, op.Value)
+		case objects.OverrideOpDelete:
+			target := strings.TrimSpace(op.Path)
+			if target == "" || !httpguts.ValidHeaderFieldName(target) || isBlockedRawHTTPOverrideHeader(target) {
+				continue
+			}
+			header.Del(target)
+		case objects.OverrideOpRename:
+			from := strings.TrimSpace(op.From)
+			to := strings.TrimSpace(op.To)
+			if from == "" || to == "" || !httpguts.ValidHeaderFieldName(from) || !httpguts.ValidHeaderFieldName(to) || isBlockedRawHTTPOverrideHeader(from) || isBlockedRawHTTPOverrideHeader(to) {
+				continue
+			}
+			values := header.Values(from)
+			if len(values) == 0 {
+				continue
+			}
+			header.Del(from)
+			for _, v := range values {
+				header.Add(to, v)
+			}
+		case objects.OverrideOpCopy:
+			from := strings.TrimSpace(op.From)
+			to := strings.TrimSpace(op.To)
+			if from == "" || to == "" || !httpguts.ValidHeaderFieldName(from) || !httpguts.ValidHeaderFieldName(to) || isBlockedRawHTTPOverrideHeader(from) || isBlockedRawHTTPOverrideHeader(to) {
+				continue
+			}
+			for _, v := range header.Values(from) {
+				header.Add(to, v)
+			}
+		}
+	}
+}
+
+func isBlockedRawHTTPOverrideHeader(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "host", "content-length", "transfer-encoding",
+		"connection", "upgrade", "te", "trailer", "keep-alive",
+		"proxy-connection", "proxy-authenticate", "proxy-authorization":
+		return true
+	default:
+		return false
+	}
+}
+
+func signRawHTTPSubject(signingKey []byte, keyID, projectID string, now time.Time) string {
+	return signMeshClientIP(signingKey, keyID+":"+projectID, now)
 }

@@ -143,10 +143,50 @@ func (s *PortalService) modelsForKey(ctx context.Context, key *ent.APIKey, searc
 		}
 		sort.Strings(dto.APIFormats)
 		if len(dto.APIFormats) > 0 {
+			if strings.TrimSpace(dto.Developer) == "" {
+				dto.Developer = inferPortalModelDeveloper(dto.ID, dto.APIFormats)
+			}
 			out = append(out, dto)
 		}
 	}
 	return out, nil
+}
+
+// inferPortalModelDeveloper derives a stable family identifier for channel-backed
+// models that have no explicit ent.Model row so portal views naturally group
+// them without requiring display-only rows in the production models table.
+func inferPortalModelDeveloper(modelID string, apiFormats []string) string {
+	lower := strings.ToLower(strings.TrimSpace(modelID))
+	isRawOnly := len(apiFormats) > 0 && slices.IndexFunc(apiFormats, func(f string) bool { return f != "http/raw" }) == -1
+	if isRawOnly ||
+		strings.Contains(lower, "jev") ||
+		strings.Contains(lower, "cloud-media") ||
+		strings.Contains(lower, "image") ||
+		strings.Contains(lower, "tripo") ||
+		strings.Contains(lower, "tts") ||
+		strings.Contains(lower, "audio") ||
+		strings.Contains(lower, "video") ||
+		lower == "exa" || lower == "tavily" {
+		return "special"
+	}
+	switch {
+	case strings.Contains(lower, "gemini"):
+		return "google"
+	case strings.Contains(lower, "gpt-") || strings.Contains(lower, "gpt_") || strings.HasPrefix(lower, "o3") || strings.HasPrefix(lower, "o4") || strings.Contains(lower, "codex"):
+		return "openai"
+	case strings.Contains(lower, "claude") || strings.Contains(lower, "opus") || strings.Contains(lower, "sonnet") || strings.Contains(lower, "haiku"):
+		return "anthropic"
+	case strings.Contains(lower, "swe-") || strings.Contains(lower, "devin") || strings.Contains(lower, "cognition"):
+		return "cognition"
+	case strings.Contains(lower, "deepseek"):
+		return "deepseek"
+	case strings.Contains(lower, "kimi") || strings.Contains(lower, "moonshot") || strings.HasPrefix(lower, "k3") || strings.Contains(lower, "/k3"):
+		return "moonshot"
+	case strings.Contains(lower, "qwen"):
+		return "qwen"
+	default:
+		return ""
+	}
 }
 
 func familyDisplayName(developer string) string {
@@ -167,6 +207,10 @@ func familyDisplayName(developer string) string {
 		return "Moonshot Kimi"
 	case "cognition", "devin", "swe":
 		return "SWE"
+	case "qwen":
+		return "Qwen"
+	case "special":
+		return "Special & Media"
 	default:
 		return dev
 	}

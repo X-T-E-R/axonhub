@@ -145,11 +145,32 @@ func resolveSubscriptionSecret(ctx context.Context, system *SystemService, cfg P
 	return sum[:], nil
 }
 
-func maskPortalAPIKey(raw string) string {
+// MaskPortalAPIKey masks a raw API key for display without exposing the secret.
+func MaskPortalAPIKey(raw string) string {
 	if len(raw) <= 8 {
 		return "••••"
 	}
 	return raw[:3] + "••••" + raw[len(raw)-4:]
+}
+
+func maskPortalAPIKey(raw string) string {
+	return MaskPortalAPIKey(raw)
+}
+
+func projectChannelTagDefaults(g *ent.Project) ([]string, objects.ChannelTagsMatchMode) {
+	if g == nil {
+		return nil, ""
+	}
+	p := g.GetActiveProfile()
+	if p == nil || len(p.ChannelTags) == 0 {
+		return nil, ""
+	}
+	tags := append([]string(nil), p.ChannelTags...)
+	mode := p.ChannelTagsMatchMode
+	if mode == "" {
+		mode = objects.ChannelTagsMatchModeAny
+	}
+	return tags, mode
 }
 
 func buildSubscriptionView(origin, subToken string, key *ent.APIKey, cohort string, updatedAt time.Time) *objects.PortalSubscriptionView {
@@ -173,6 +194,13 @@ func createPortalSubscriptionKeyInTx(ctx context.Context, client *ent.Client, us
 	if err != nil {
 		return nil, err
 	}
+	var (
+		channelTags []string
+		matchMode   objects.ChannelTagsMatchMode
+	)
+	if proj, pErr := client.Project.Get(ctx, projectID); pErr == nil && proj != nil {
+		channelTags, matchMode = projectChannelTagDefaults(proj)
+	}
 	return client.APIKey.Create().
 		SetUserID(userID).
 		SetProjectID(projectID).
@@ -185,7 +213,11 @@ func createPortalSubscriptionKeyInTx(ctx context.Context, client *ent.Client, us
 		SetAllowedIps([]string{}).
 		SetProfiles(&objects.APIKeyProfiles{
 			ActiveProfile: "personal",
-			Profiles:      []objects.APIKeyProfile{{Name: "personal"}},
+			Profiles: []objects.APIKeyProfile{{
+				Name:                 "personal",
+				ChannelTags:          channelTags,
+				ChannelTagsMatchMode: matchMode,
+			}},
 		}).
 		Save(ctx)
 }

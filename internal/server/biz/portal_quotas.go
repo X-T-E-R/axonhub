@@ -36,6 +36,16 @@ func (s *PortalService) PoolQuotas(ctx context.Context, projectID int) ([]*objec
 	if key == nil {
 		return []*objects.PortalSeriesQuota{}, nil
 	}
+	return s.PoolQuotasForKey(ctx, key)
+}
+
+// PoolQuotasForKey returns cropped, desensitized model-series availability,
+// live channel-derived apiFormats, and real rolling percentage windows for an
+// already-authenticated APIKey (e.g., Portal GraphQL or GET /v1/kiki/quota).
+func (s *PortalService) PoolQuotasForKey(ctx context.Context, key *ent.APIKey) ([]*objects.PortalSeriesQuota, error) {
+	if key == nil {
+		return []*objects.PortalSeriesQuota{}, nil
+	}
 
 	bypassCtx := authz.WithSystemBypass(ctx, "portal-pool-quotas")
 	settings, err := s.system.PortalSettings(bypassCtx)
@@ -107,6 +117,10 @@ func (s *PortalService) PoolQuotas(ctx context.Context, projectID int) ([]*objec
 		if !rule.Published {
 			continue
 		}
+		statusOverride := strings.TrimSpace(strings.ToLower(rule.StatusOverride))
+		if len(seriesModels) == 0 && statusOverride != "maintenance" {
+			continue
+		}
 
 		drafts = append(drafts, seriesDraft{
 			slug:           rule.Slug,
@@ -115,7 +129,7 @@ func (s *PortalService) PoolQuotas(ctx context.Context, projectID int) ([]*objec
 			badge:          rule.Badge,
 			whenToUse:      rule.WhenToUse,
 			expectedQuota:  rule.ExpectedQuota,
-			statusOverride: strings.TrimSpace(strings.ToLower(rule.StatusOverride)),
+			statusOverride: statusOverride,
 			autoDiscovered: false,
 			models:         seriesModels,
 			channels:       seriesChannels,
@@ -132,8 +146,14 @@ func (s *PortalService) PoolQuotas(ctx context.Context, projectID int) ([]*objec
 			if strings.TrimSpace(title) == "" {
 				title = mid
 			}
-			subtitle := familyDisplayName(meta.developer)
-			if meta.contextLength > 0 {
+			dev := meta.developer
+			if strings.TrimSpace(dev) == "" {
+				dev = inferPortalModelDeveloper(mid, collectSeriesAPIFormats(channelsByModel[mid]))
+			}
+			subtitle := familyDisplayName(dev)
+			if strings.Contains(strings.ToLower(mid), "jev") && strings.TrimSpace(meta.developer) == "" {
+				subtitle = "Kiki 权限审查与记忆排序专用决策模型"
+			} else if meta.contextLength > 0 {
 				subtitle = fmt.Sprintf("%s · %dk", subtitle, meta.contextLength/1000)
 			}
 			drafts = append(drafts, seriesDraft{
@@ -184,6 +204,7 @@ func (s *PortalService) PoolQuotas(ctx context.Context, projectID int) ([]*objec
 
 		windows, nextResetAt, updatedAt := aggregateDesensitizedWindows(overviews, now)
 		availability := deriveSeriesAvailability(draft.statusOverride, len(draft.channels), overviews, windows)
+		apiFormats := collectSeriesAPIFormats(draft.channels)
 
 		out = append(out, &objects.PortalSeriesQuota{
 			Slug:           draft.slug,
@@ -191,6 +212,7 @@ func (s *PortalService) PoolQuotas(ctx context.Context, projectID int) ([]*objec
 			Subtitle:       draft.subtitle,
 			Badge:          draft.badge,
 			Models:         models,
+			APIFormats:     apiFormats,
 			WhenToUse:      draft.whenToUse,
 			ExpectedQuota:  draft.expectedQuota,
 			Availability:   availability,
@@ -201,6 +223,25 @@ func (s *PortalService) PoolQuotas(ctx context.Context, projectID int) ([]*objec
 		})
 	}
 	return out, nil
+}
+
+func collectSeriesAPIFormats(channels []*Channel) []string {
+	formats := make([]string, 0, 2)
+	for _, ch := range channels {
+		if ch == nil || ch.Channel == nil {
+			continue
+		}
+		if IsRawHTTPChannel(ch.Channel) && !slices.Contains(formats, "http/raw") {
+			formats = append(formats, "http/raw")
+		}
+		for _, ep := range ch.ResolveEndpoints() {
+			if ep.APIFormat != "" && !slices.Contains(formats, ep.APIFormat) {
+				formats = append(formats, ep.APIFormat)
+			}
+		}
+	}
+	sort.Strings(formats)
+	return formats
 }
 
 type portalQuotaModelMeta struct {
