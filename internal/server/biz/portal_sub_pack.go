@@ -74,6 +74,9 @@ type RenderedSubscriptionPack struct {
 }
 
 func (c PortalLabConfig) resolveBasePackPath() string {
+	if strings.EqualFold(strings.TrimSpace(c.BasePackPath), "synthesized") {
+		return ""
+	}
 	for _, candidate := range []string{
 		strings.TrimSpace(c.BasePackPath),
 		strings.TrimSpace(os.Getenv("AXONHUB_LAB_BASE_PACK_PATH")),
@@ -492,19 +495,13 @@ display_name = "GPT-6 Luna"
 [models.swe-2]
 provider = "axon"
 protocol = "anthropic"
-model = "devin/swe-2"
+model = "swe-2"
 display_name = "SWE-2"
-
-[models.swe-2-flash]
-provider = "axon"
-protocol = "anthropic"
-model = "devin/swe-2-flash"
-display_name = "SWE-2 Flash"
 
 [models.deepseek-v4-flash]
 provider = "axon"
 protocol = "openai"
-model = "cmd/deepseek-v4.1-flash"
+model = "deepseek-v4.1-flash"
 display_name = "DeepSeek V4.1 Flash"
 
 [models."k3.1-pro"]

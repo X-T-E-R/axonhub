@@ -39,12 +39,18 @@ func (svc *ModelService) ResolveMeshPeerTarget(ctx context.Context, key *ent.API
 	}
 
 	type remoteCandidate struct {
-		priority  int
-		channelID int
-		owner     string
-		peerURL   string
+		priority       int
+		orderingWeight int
+		channelID      int
+		owner          string
+		peerURL        string
 	}
-	var remotes []remoteCandidate
+	var (
+		remotes         []remoteCandidate
+		hasLocal        bool
+		bestLocalPrio   int
+		bestLocalWeight int
+	)
 
 	for _, conn := range connections {
 		if conn == nil || conn.Channel == nil {
@@ -76,17 +82,21 @@ func (svc *ModelService) ResolveMeshPeerTarget(ctx context.Context, key *ent.API
 			}
 			allowed, authErr := svc.channelService.AuthorizeExecutionChannel(bypassCtx, ch.ID, key)
 			if authErr == nil && allowed {
-				// At least one authorized executable channel is owned locally; never forward.
-				return "", "", nil
+				if !hasLocal || conn.Priority < bestLocalPrio || (conn.Priority == bestLocalPrio && ch.OrderingWeight > bestLocalWeight) {
+					hasLocal = true
+					bestLocalPrio = conn.Priority
+					bestLocalWeight = ch.OrderingWeight
+				}
 			}
 			continue
 		}
 		if peerURL := node.PeerMeshURL(owner); peerURL != "" {
 			remotes = append(remotes, remoteCandidate{
-				priority:  conn.Priority,
-				channelID: ch.ID,
-				owner:     owner,
-				peerURL:   peerURL,
+				priority:       conn.Priority,
+				orderingWeight: ch.OrderingWeight,
+				channelID:      ch.ID,
+				owner:          owner,
+				peerURL:        peerURL,
 			})
 		}
 	}
@@ -98,10 +108,21 @@ func (svc *ModelService) ResolveMeshPeerTarget(ctx context.Context, key *ent.API
 		if remotes[i].priority != remotes[j].priority {
 			return remotes[i].priority < remotes[j].priority
 		}
+		if remotes[i].orderingWeight != remotes[j].orderingWeight {
+			return remotes[i].orderingWeight > remotes[j].orderingWeight
+		}
 		if remotes[i].owner != remotes[j].owner {
 			return remotes[i].owner < remotes[j].owner
 		}
 		return remotes[i].channelID < remotes[j].channelID
 	})
+	if hasLocal {
+		topRemote := remotes[0]
+		// Local executes when it wins or ties on (priority ASC, orderingWeight DESC);
+		// remote peer wins dynamically when configured with strictly better priority/weight.
+		if bestLocalPrio < topRemote.priority || (bestLocalPrio == topRemote.priority && bestLocalWeight >= topRemote.orderingWeight) {
+			return "", "", nil
+		}
+	}
 	return remotes[0].owner, remotes[0].peerURL, nil
 }

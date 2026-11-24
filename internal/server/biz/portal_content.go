@@ -91,10 +91,10 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 		},
 		{
 			Slug:          "swe",
-			Title:         "SWE-2 / SWE-2 Flash",
-			Subtitle:      "代码仓库定位与快速修补",
+			Title:         "SWE-2",
+			Subtitle:      "多文件代码库定位与快速修补",
 			Badge:         "工程专精",
-			ModelPatterns: []string{"swe-2", "swe-2-flash", "devin/swe-2", "devin/swe-2-flash", "swe-2*"},
+			ModelPatterns: []string{"swe-2", "devin/swe-2"},
 			WhenToUse:     "多文件代码库定位、补丁编写、重构与端到端单测修复。",
 			ExpectedQuota: "共享工程池，按需用于代码定位与补丁编写",
 			Published:     true,
@@ -102,10 +102,10 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 		},
 		{
 			Slug:          "cmd-ds",
-			Title:         "DeepSeek V4.1 Flash (CMD)",
-			Subtitle:      "高速中文与代码 · 500k",
+			Title:         "DeepSeek V4.1 Flash",
+			Subtitle:      "高速中文与轻量推理 · 500k",
 			Badge:         "高速中文",
-			ModelPatterns: []string{"deepseek-v4-flash", "cmd/deepseek-v4.1-flash", "deepseek-v4*"},
+			ModelPatterns: []string{"deepseek-v4.1-flash", "deepseek-v4-flash", "cmd/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash", "deepseek-v4*"},
 			WhenToUse:     "高速中文资料整理、轻量脚本与高性价比日常推理。",
 			ExpectedQuota: "共享池每月约 5B tokens",
 			Published:     true,
@@ -125,10 +125,10 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 		{
 			Slug:          "opus",
 			Title:         "Claude Opus 5.5",
-			Subtitle:      "英文顶刊精修与复杂重构",
+			Subtitle:      "英文顶刊精修与复杂重构（仅主对话可选）",
 			Badge:         "余量较少",
 			ModelPatterns: []string{"claude-opus-5-5", "claude-opus*"},
-			WhenToUse:     "英文一区论文终稿润色、Rebuttal 精修或疑难架构点杀。",
+			WhenToUse:     "英文一区论文终稿润色、Rebuttal 精修或疑难架构点杀（仅主控主对话可选，子代理不默认消耗）。",
 			ExpectedQuota: "配额较少，请仅在英文一区终稿润色、Rebuttal 或疑难重构时点杀使用",
 			Published:     true,
 			Order:         90,
@@ -139,14 +139,14 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 func DefaultPortalOnboarding() *objects.PortalOnboardingSettings {
 	return &objects.PortalOnboardingSettings{
 		HeroTitle:    "课题组 Kiki 统一接入与使用手册",
-		HeroSubtitle: "一条专属订阅链接自动配齐全部模型、学术检索与每日热更新，国内直连无需代理。",
+		HeroSubtitle: "一条专属订阅链接自动配齐全部模型、学术检索、Office 套件与每日热更新，校园网直连免代理。",
 		// Leave download links empty until the operator configures real platform
 		// installer URLs in Admin Portal Settings.
 		Downloads: []*objects.PortalDownloadLink{},
 		QuickstartSteps: []*objects.PortalOnboardingStep{
 			{
 				Title:       "安装并打开 Kiki 桌面端或 CLI",
-				Description: "选择对应系统版本完成安装，无需手动填写任何 API Base URL 或搜索密钥。",
+				Description: "下载对应系统版本完成安装（Windows 需装有 Git for Windows），无需手动填写任何 API 地址或搜索密钥。",
 			},
 			{
 				Title:       "一键导入你的专属课题组订阅",
@@ -154,25 +154,25 @@ func DefaultPortalOnboarding() *objects.PortalOnboardingSettings {
 				Code:        `kiki space subscribe "https://api.zjuam.art/api/sub/<your_sub_token>.tgz"`,
 			},
 			{
-				Title:       "开始使用并保持每日自动更新",
-				Description: "订阅默认选用 Gemini 4 Neon 主力模型，并自动通过 ETag 每日同步后台最新模型与配置。",
+				Title:       "开始使用并保持自动同步",
+				Description: "订阅默认选用 Gemini 4 Neon 主力模型并开启官方 Kiki Office 插件，后台调整模型或配置后会自动热更新且保留你的个人偏好。",
 			},
 		},
 		WechatSteps: []*objects.PortalOnboardingStep{
 			{
-				Title:       "导入课题组订阅包",
-				Description: "先完成上方 Kiki 订阅导入，内置的「Kiki」个人小助理角色将自动就绪。",
+				Title:       "添加微信对话渠道并扫码",
+				Description: "打开 Kiki 桌面版「设置 → 通知与消息 → 通道与账号」，点击「添加渠道 → 微信 → 能和 Kiki 对话」，用手机微信扫码登录（登录态仅保存在你本机）。",
 			},
 			{
-				Title:       "在 Kiki 中扫码绑定微信通道",
-				Description: "打开「设置 → 通信信道（IM）」，新增 WeChat 通道并扫码登录；凭据仅保存在你本机，不上传服务器。",
+				Title:       "开启监听并发一条消息唤醒",
+				Description: "在微信渠道行打开「监听」开关，用你想对话的微信号给它发任意一条消息（如“你好”）。",
 			},
 			{
-				Title:       "将默认角色绑定为 Kiki",
-				Description: "在微信会话设置中选择内置的「Kiki」小助理角色，手机发消息即可随时查论文、记待办、聊实验。",
+				Title:       "在弹窗绑定 Kiki 小助理角色",
+				Description: "Kiki 弹出「收到一条消息」卡片后，目标选「角色：Kiki」并勾上「同时设为日常会话」，点击「绑定」即可随时在手机微信查文献、跑代码与收通知。",
 			},
 		},
-		SkillsHint: "无需手动解压搬运，直接对 Kiki 说「帮我安装 <skill-slug> 技能」即可从课题组技能架按需拉取安装。",
+		SkillsHint: "无需手动解压搬运，在技能架复制安装口令直接发给 Kiki，即可自动校验 SHA256 并安装到你的个人 skills 目录。",
 	}
 }
 
@@ -187,9 +187,9 @@ func DefaultPortalGuides() []*objects.PortalDocument {
 			Markdown: strings.TrimSpace(`
 ## 3 步完成课题组 Kiki 配置
 
-1. **安装 Kiki 客户端**：在门户首页下载对应系统安装包并启动。
-2. **导入专属动态订阅**：在门户点击「一键唤起 Kiki」或复制订阅命令执行，系统会自动写入你的个人网关密钥、全部授权模型以及原生学术搜索（Exa / Tavily）。
-3. **每日自动同步更新**：Kiki 会通过 ` + "`ETag`" + ` 定期检查订阅更新，管理员在后台调整模型或配置后会自动同步到你的工作空间。
+1. **安装 Kiki 客户端**：在门户首页下载对应系统安装包并启动（Windows 需安装 Git for Windows；macOS 若遇拦截执行 ` + "`xattr -dr com.apple.quarantine /Applications/Kiki.app`" + `）。
+2. **导入专属动态订阅**：在门户点击「一键唤起 Kiki」或执行复制的订阅命令，单把网关密钥自动激活全部授权模型、原生双路学术搜索（Exa + Tavily）与官方 ` + "`kiki-office`" + ` 插件。
+3. **自动同步不丢个人设置**：Kiki 会通过 ` + "`ETag`" + ` 自动同步管理员后台的模型与配置更新，同时完整保留你本地修改的默认模型与主题字号。
 
 > **安全提示**：你的专属订阅链接内含个人 API 凭证，请勿转发给他人。如不慎泄露，可在门户随时点击「重置订阅链接」一键吊销旧链接。
 `),
@@ -201,11 +201,11 @@ func DefaultPortalGuides() []*objects.PortalDocument {
 			Pinned:    false,
 			Order:     20,
 			Markdown: strings.TrimSpace(`
-## 3 步把 Kiki 接入个人微信
+## 3 步把 Kiki 小助理接入个人微信
 
-1. **导入课题组订阅包**：订阅包已内置 ` + "`Kiki`" + ` 个人小助理角色（支持记忆同步与手机端精简排版）。
-2. **在 Kiki 中扫码登录微信通道**：进入「设置 → 通信信道（IM）」新增 WeChat 通道并扫码登录。登录态仅存放在你本机 Kiki Home，不会上传至课题组网关。
-3. **绑定默认角色为 Kiki**：在微信通道会话设置中将默认角色选为 **Kiki**，之后在微信发消息即可查文献、记实验待办与快速问答。
+1. **添加微信渠道并扫码**：打开 Kiki 桌面版 **设置 → 通知与消息 → 通道与账号**，点击 **添加渠道 → 微信 → 能和 Kiki 对话**，用手机微信直接扫码登录（登录凭据仅保存在你本机）。
+2. **开启监听并发消息触发**：在微信渠道行打开 **监听** 开关，用微信号给它发送任意一条消息（例如“你好”）。
+3. **绑定内置 Kiki 角色**：Kiki 弹出 **收到一条消息** 卡片后，目标选择 **角色：` + "`Kiki`" + `**（勾选 **同时设为日常会话**），点击 **绑定**。之后出门在外手机微信私聊即可查文献、让电脑跑代码或回复数字审批问题。
 `),
 		},
 	}

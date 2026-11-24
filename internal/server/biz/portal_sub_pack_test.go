@@ -136,8 +136,11 @@ credential_slot_id = "ext.thirdparty"
 
 	// Test full RenderSubscriptionPack against synthesized default pack + verify performance budget.
 	svc := &PortalService{
-		portalLab: PortalLabConfig{PublicOrigin: "https://api.zjuam.art"},
-		basePack:  &basePackCache{},
+		portalLab: PortalLabConfig{
+			PublicOrigin: "https://api.zjuam.art",
+			BasePackPath: "synthesized",
+		},
+		basePack: &basePackCache{},
 	}
 	resolved := &ResolvedPortalSubscription{APIKey: key}
 

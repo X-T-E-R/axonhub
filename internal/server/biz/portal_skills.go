@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 
@@ -36,18 +35,24 @@ type skillIndexFile struct {
 }
 
 type skillIndexRawEntry struct {
-	Slug            string   `json:"slug"`
-	Name            string   `json:"name"`
-	Title           string   `json:"title"`
-	Category        string   `json:"category"`
-	Summary         string   `json:"summary"`
-	Description     string   `json:"description"`
-	Tags            []string `json:"tags"`
-	Version         string   `json:"version"`
-	SHA256          string   `json:"sha256"`
-	SizeBytes       int64    `json:"sizeBytes"`
-	Size            int64    `json:"size"`
-	AIInstallPrompt string   `json:"aiInstallPrompt"`
+	Slug                  string   `json:"slug"`
+	Name                  string   `json:"name"`
+	Title                 string   `json:"title"`
+	Category              string   `json:"category"`
+	CategoryLabel         string   `json:"category_label"`
+	Summary               string   `json:"summary"`
+	Description           string   `json:"description"`
+	WhenToUse             string   `json:"when_to_use"`
+	Tags                  []string `json:"tags"`
+	RequiresAxonResources []string `json:"requires_axon_resources"`
+	Featured              bool     `json:"featured"`
+	Version               string   `json:"version"`
+	SHA256                string   `json:"sha256"`
+	SizeBytes             int64    `json:"sizeBytes"`
+	SizeBytesSnake        int64    `json:"size_bytes"`
+	Size                  int64    `json:"size"`
+	AIInstallPrompt       string   `json:"aiInstallPrompt"`
+	InstallPrompt         string   `json:"install_prompt"`
 }
 
 type cachedSkillArchive struct {
@@ -333,23 +338,41 @@ func (s *PortalService) loadSkillShelfSnapshot() (*skillShelfSnapshot, error) {
 		if name == "" {
 			name = slug
 		}
+		category := strings.TrimSpace(e.CategoryLabel)
+		if category == "" {
+			category = strings.TrimSpace(e.Category)
+		}
 		summary := strings.TrimSpace(e.Summary)
 		if summary == "" {
 			summary = strings.TrimSpace(e.Description)
 		}
-		tags := e.Tags
+		tags := append([]string(nil), e.Tags...)
+		if len(tags) == 0 {
+			if e.Featured {
+				tags = append(tags, "推荐")
+			}
+			if len(e.RequiresAxonResources) > 0 {
+				tags = append(tags, "网关免配直连")
+			}
+		}
 		if tags == nil {
 			tags = []string{}
 		}
 		downloadURL := origin + "/api/skills/" + slug + ".tgz"
 		aiPrompt := strings.TrimSpace(e.AIInstallPrompt)
 		if aiPrompt == "" {
-			aiPrompt = fmt.Sprintf("请帮我从 %s 下载并安装 %s 技能到当前 Kiki 工作空间的 skills/%s 目录。", downloadURL, slug, slug)
+			aiPrompt = strings.TrimSpace(e.InstallPrompt)
+			if aiPrompt != "" && origin != DefaultPortalPublicOrigin {
+				aiPrompt = strings.ReplaceAll(aiPrompt, DefaultPortalPublicOrigin, origin)
+			}
+		}
+		if aiPrompt == "" {
+			aiPrompt = fmt.Sprintf("请帮我下载并安装课题组技能 `%s`（包地址：%s ，SHA256：`%s`），校验哈希无误后解压到我的个人 skills 目录（`~/.agents/skills/%s`）。", slug, downloadURL, computedHash, slug)
 		}
 		item := &objects.PortalSkillItem{
 			Slug:            slug,
 			Name:            name,
-			Category:        strings.TrimSpace(e.Category),
+			Category:        category,
 			Summary:         summary,
 			Tags:            tags,
 			Version:         strings.TrimSpace(e.Version),
@@ -361,13 +384,6 @@ func (s *PortalService) loadSkillShelfSnapshot() (*skillShelfSnapshot, error) {
 		items = append(items, item)
 		bySlug[slug] = item
 	}
-
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].Category != items[j].Category {
-			return items[i].Category < items[j].Category
-		}
-		return items[i].Slug < items[j].Slug
-	})
 
 	encoded, _ := json.Marshal(items)
 	sum := sha256.Sum256(encoded)
