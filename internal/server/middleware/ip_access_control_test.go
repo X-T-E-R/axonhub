@@ -4,9 +4,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/looplj/axonhub/internal/log"
 )
 
 func TestMatchIP(t *testing.T) {
@@ -286,6 +291,44 @@ func TestIPAccessControlConfigApplyRejectsInvalidState(t *testing.T) {
 	}
 	if cfg.ptr.Load() != before {
 		t.Fatal("invalid configuration must not mutate live state")
+	}
+}
+
+func TestDenyRequestRedactsSubscriptionBearerPath(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	tmpDir, err := os.MkdirTemp("", "deny-log-*")
+	if err != nil {
+		t.Fatalf("mkdir temp: %v", err)
+	}
+	logPath := filepath.Join(tmpDir, "deny.log")
+	log.SetGlobalConfig(log.Config{
+		Output: "file",
+		Level:  log.WarnLevel,
+		File:   log.FileConfig{Path: logPath},
+	})
+	t.Cleanup(func() {
+		log.SetGlobalConfig(log.Config{Output: "stdio", Level: log.InfoLevel})
+		_ = os.RemoveAll(tmpDir)
+	})
+
+	syntheticToken := strings.Repeat("a1", 32)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/sub/"+syntheticToken+".tgz", nil)
+
+	denyRequest(ctx, "")
+
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read log file: %v", err)
+	}
+	text := string(raw)
+	if strings.Contains(text, syntheticToken) {
+		t.Fatalf("denied request log leaked plaintext subscription token: %s", text)
+	}
+	if !strings.Contains(text, "/api/sub/[REDACTED].tgz") {
+		t.Fatalf("expected redacted subscription path in log, got: %s", text)
 	}
 }
 

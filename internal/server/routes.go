@@ -45,7 +45,10 @@ type Handlers struct {
 	Management     *api.ManagementHandlers
 	Diagnostics    *api.DiagnosticsHandlers
 	RawHTTP        *api.RawHTTPHandlers
-	Cluster        *api.ClusterHandlers `optional:"true"`
+	Cluster        *api.ClusterHandlers       `optional:"true"`
+	PortalSub      *api.PortalSubHandlers     `optional:"true"`
+	PortalSkills   *api.PortalSkillsHandlers  `optional:"true"`
+	KikiTelemetry  *api.KikiTelemetryHandlers `optional:"true"`
 }
 
 type Services struct {
@@ -55,6 +58,7 @@ type Services struct {
 	ThreadService *biz.ThreadService
 	AuthService   *biz.AuthService
 	SystemService *biz.SystemService
+	ModelService  *biz.ModelService `optional:"true"`
 	Node          cluster.Config    `optional:"true"`
 	Maintenance   *maintenance.Gate `optional:"true"`
 }
@@ -67,6 +71,9 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 	}
 	if services.Node.Enabled {
 		server.Use(api.DataNodeRoutes(services.Node), api.WithClusterCallerAuthorization())
+	}
+	if len(services.Node.PeerMeshURLs) > 0 {
+		server.Use(api.WithMeshHopGuard(services.Node))
 	}
 
 	// Serve static frontend files
@@ -122,17 +129,26 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		publicGroup.GET("/favicon", handlers.System.GetFavicon)
 		// Health check endpoint - no authentication required
 		publicGroup.GET("/health", handlers.System.Health)
+		// Dynamic Kiki subscription archive & sanitized skill shelf
+		if handlers.PortalSub != nil {
+			publicGroup.GET("/api/sub/:tokenWithExt", handlers.PortalSub.Download)
+		}
+		if handlers.PortalSkills != nil {
+			publicGroup.GET("/api/skills/:slug", handlers.PortalSkills.Serve)
+		}
 	}
 
+	signInLimiter := middleware.NewIPRateLimiter(0.5, 20) // 20 burst, 30/min refill
+	signUpLimiter := middleware.NewIPRateLimiter(0.2, 10) // 10 burst, 12/min refill
 	unSecureAdminGroup := server.Group("/admin", middleware.WithTimeout(server.Config.RequestTimeout))
 	{
 		// System Status and Initialize - DO NOT AUTH
 		unSecureAdminGroup.GET("/system/status", handlers.System.GetSystemStatus)
 		unSecureAdminGroup.POST("/system/initialize", handlers.System.InitializeSystem)
-		// User Login - DO NOT AUTH
-		unSecureAdminGroup.POST("/auth/signin", handlers.Auth.SignIn)
+		// User Login - DO NOT AUTH (rate-limited per IP before bcrypt)
+		unSecureAdminGroup.POST("/auth/signin", middleware.WithIPRateLimit(signInLimiter), handlers.Auth.SignIn)
 		unSecureAdminGroup.GET("/auth/registration", handlers.Auth.RegistrationStatus)
-		unSecureAdminGroup.POST("/auth/signup", handlers.Auth.SignUp)
+		unSecureAdminGroup.POST("/auth/signup", middleware.WithIPRateLimit(signUpLimiter), handlers.Auth.SignUp)
 	}
 
 	if services.Node.IsControl() {
@@ -275,12 +291,23 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 	}
 	rawGroup.Match(rawMethods, "/:channelID/*path", handlers.RawHTTP.Proxy)
 
+	if handlers.KikiTelemetry != nil {
+		// Opt-in Kiki client error telemetry: strictly authenticates active Bearer
+		// API keys inside the handler (never falls back to AllowNoAuth).
+		server.POST("/v1/kiki/telemetry",
+			middleware.WithTimeout(server.Config.RequestTimeout),
+			middleware.WithIPBlocklist(services.SystemService),
+			handlers.KikiTelemetry.Ingest,
+		)
+	}
+
 	responsesWebSocketGroup := server.Group("/",
 		middleware.WithIPBlocklist(services.SystemService),
 		middleware.WithAPIKeyConfig(services.AuthService, nil),
 		middleware.WithSource(request.SourceAPI),
 		middleware.WithThread(server.Config.Trace, services.ThreadService),
 		middleware.WithTrace(server.Config.Trace, services.TraceService),
+		api.WithClusterMeshForward(services.Node, services.ModelService),
 	)
 	responsesWebSocketGroup.GET("/v1/responses", handlers.OpenAI.ResponsesWebSocketWithLimits(server.Config.LLMRequestTimeout, server.Config.ResponsesWebSocketMaxFrameBytes, services.Maintenance))
 
@@ -292,6 +319,7 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		middleware.WithThread(server.Config.Trace, services.ThreadService),
 		middleware.WithDecodedRequestBody(requestBodyTransport),
 		middleware.WithTrace(server.Config.Trace, services.TraceService),
+		api.WithClusterMeshForward(services.Node, services.ModelService),
 	)
 
 	{

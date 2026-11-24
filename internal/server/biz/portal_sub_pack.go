@@ -1,0 +1,807 @@
+package biz
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	toml "github.com/pelletier/go-toml/v2"
+
+	"github.com/looplj/axonhub/internal/ent"
+)
+
+const (
+	maxBasePackCompressedBytes   = 16 << 20 // 16 MiB
+	maxBasePackDecompressedBytes = 32 << 20 // 32 MiB
+	maxBasePackFiles             = 512
+	maxRenderedPackCacheEntries  = 512
+	maxRenderedPackCacheBytes    = 64 << 20 // 64 MiB total retained rendered packs
+)
+
+var (
+	deterministicTarModTime = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	defaultBasePackSearchPaths = []string{
+		"E:/kiki-wt/.tmp/lab-kiki-pack/lab-base-pack.tgz",
+		"/opt/axonhub/lab-kiki-pack/lab-base-pack.tgz",
+	}
+)
+
+type basePackCacheKey struct {
+	path      string
+	mtimeNano int64
+	size      int64
+}
+
+type renderedPackCacheKey struct {
+	baseKey       basePackCacheKey
+	origin        string
+	apiKeyID      int
+	authStateHash string
+}
+
+type basePackEntry struct {
+	path string
+	data []byte
+}
+
+type basePackCache struct {
+	mu            sync.RWMutex
+	key           basePackCacheKey
+	entries       []basePackEntry
+	rendered      map[renderedPackCacheKey]*RenderedSubscriptionPack
+	renderedBytes int64
+}
+
+// RenderedSubscriptionPack holds the deterministic .tgz payload and strong ETag.
+type RenderedSubscriptionPack struct {
+	Bytes []byte
+	ETag  string
+}
+
+func (c PortalLabConfig) resolveBasePackPath() string {
+	for _, candidate := range []string{
+		strings.TrimSpace(c.BasePackPath),
+		strings.TrimSpace(os.Getenv("AXONHUB_LAB_BASE_PACK_PATH")),
+	} {
+		if candidate != "" {
+			return candidate
+		}
+	}
+	for _, candidate := range defaultBasePackSearchPaths {
+		if st, err := os.Stat(candidate); err == nil && st.Mode().IsRegular() {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func (s *PortalService) RenderSubscriptionPack(resolved *ResolvedPortalSubscription) (*RenderedSubscriptionPack, error) {
+	if resolved == nil || resolved.APIKey == nil {
+		return nil, ErrSubscriptionNotFound
+	}
+	origin := s.portalLab.EffectivePublicOrigin()
+
+	entries, baseKey, err := s.loadBasePackEntries(origin)
+	if err != nil {
+		return nil, err
+	}
+
+	renderKey := renderedPackCacheKey{
+		baseKey:       baseKey,
+		origin:        origin,
+		apiKeyID:      resolved.APIKey.ID,
+		authStateHash: subscriptionKeyAuthStateHash(resolved.APIKey),
+	}
+	if s.basePack != nil {
+		s.basePack.mu.RLock()
+		if cached := s.basePack.rendered[renderKey]; cached != nil {
+			s.basePack.mu.RUnlock()
+			return cached, nil
+		}
+		s.basePack.mu.RUnlock()
+	}
+
+	files := make(map[string][]byte, len(entries)+1)
+	var searchSlots []nbSearchManagedSlot
+	for _, entry := range entries {
+		content := entry.data
+		switch entry.path {
+		case "config.toml", "config/config.toml":
+			text := string(content)
+			if origin != DefaultPortalPublicOrigin {
+				text = strings.ReplaceAll(text, DefaultPortalPublicOrigin, origin)
+			}
+			filtered, slots, err := filterConfigTomlAndExtractSearchSlots(text, origin, resolved.APIKey)
+			if err != nil {
+				return nil, fmt.Errorf("filter %s: %w", entry.path, err)
+			}
+			content = []byte(filtered)
+			searchSlots = append(searchSlots, slots...)
+		case "AGENTS.md":
+			if origin != DefaultPortalPublicOrigin {
+				content = []byte(strings.ReplaceAll(string(content), DefaultPortalPublicOrigin, origin))
+			}
+		}
+		files[entry.path] = content
+	}
+
+	files["credentials/credentials.toml"] = []byte(renderCredentialsToml(origin, resolved.APIKey.Key, searchSlots))
+
+	tgzBytes, err := packDeterministicTGZ(files)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(tgzBytes)
+	etag := `"sha256-` + hex.EncodeToString(sum[:])[:32] + `"`
+	rendered := &RenderedSubscriptionPack{
+		Bytes: tgzBytes,
+		ETag:  etag,
+	}
+
+	if s.basePack != nil {
+		packLen := int64(len(rendered.Bytes))
+		if packLen <= maxRenderedPackCacheBytes {
+			s.basePack.mu.Lock()
+			if s.basePack.rendered == nil ||
+				len(s.basePack.rendered) >= maxRenderedPackCacheEntries ||
+				s.basePack.renderedBytes+packLen > maxRenderedPackCacheBytes {
+				s.basePack.rendered = make(map[renderedPackCacheKey]*RenderedSubscriptionPack, 32)
+				s.basePack.renderedBytes = 0
+			}
+			if existing := s.basePack.rendered[renderKey]; existing != nil {
+				s.basePack.renderedBytes -= int64(len(existing.Bytes))
+			}
+			s.basePack.rendered[renderKey] = rendered
+			s.basePack.renderedBytes += packLen
+			s.basePack.mu.Unlock()
+		}
+	}
+	return rendered, nil
+}
+
+func subscriptionKeyAuthStateHash(key *ent.APIKey) string {
+	h := sha256.New()
+	_, _ = h.Write([]byte(key.Key))
+	_, _ = h.Write([]byte{0})
+	if key.Profiles != nil {
+		if b, err := json.Marshal(key.Profiles); err == nil {
+			_, _ = h.Write(b)
+		}
+	}
+	_, _ = h.Write([]byte{0})
+	if key.Edges.Project != nil && key.Edges.Project.Profiles != nil {
+		if b, err := json.Marshal(key.Edges.Project.Profiles); err == nil {
+			_, _ = h.Write(b)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (s *PortalService) loadBasePackEntries(origin string) ([]basePackEntry, basePackCacheKey, error) {
+	packPath := s.portalLab.resolveBasePackPath()
+	if packPath == "" {
+		return synthesizeDefaultBasePack(origin), basePackCacheKey{path: "synthesized"}, nil
+	}
+	absPath, err := filepath.Abs(packPath)
+	if err != nil {
+		return nil, basePackCacheKey{}, fmt.Errorf("resolve base pack path: %w", err)
+	}
+	f, err := os.Open(absPath)
+	if err != nil {
+		if os.IsNotExist(err) && strings.TrimSpace(s.portalLab.BasePackPath) == "" && strings.TrimSpace(os.Getenv("AXONHUB_LAB_BASE_PACK_PATH")) == "" {
+			return synthesizeDefaultBasePack(origin), basePackCacheKey{path: "synthesized"}, nil
+		}
+		return nil, basePackCacheKey{}, fmt.Errorf("open base pack: %w", err)
+	}
+	defer f.Close()
+
+	st, err := f.Stat()
+	if err != nil {
+		return nil, basePackCacheKey{}, fmt.Errorf("stat base pack: %w", err)
+	}
+	if !st.Mode().IsRegular() {
+		return nil, basePackCacheKey{}, fmt.Errorf("base pack path is not a regular file")
+	}
+	if st.Size() > maxBasePackCompressedBytes {
+		return nil, basePackCacheKey{}, fmt.Errorf("base pack exceeds %d byte compressed limit", maxBasePackCompressedBytes)
+	}
+
+	key := basePackCacheKey{path: absPath, mtimeNano: st.ModTime().UnixNano(), size: st.Size()}
+	if s.basePack != nil {
+		s.basePack.mu.RLock()
+		if s.basePack.key == key && len(s.basePack.entries) > 0 {
+			cached := s.basePack.entries
+			s.basePack.mu.RUnlock()
+			return cached, key, nil
+		}
+		s.basePack.mu.RUnlock()
+	}
+
+	raw, err := io.ReadAll(io.LimitReader(f, maxBasePackCompressedBytes+1))
+	if err != nil {
+		return nil, basePackCacheKey{}, fmt.Errorf("read base pack: %w", err)
+	}
+	if len(raw) > maxBasePackCompressedBytes {
+		return nil, basePackCacheKey{}, fmt.Errorf("base pack exceeds %d byte compressed limit", maxBasePackCompressedBytes)
+	}
+	entries, err := parseAndValidateBaseTGZ(raw)
+	if err != nil {
+		return nil, basePackCacheKey{}, err
+	}
+	if s.basePack != nil {
+		s.basePack.mu.Lock()
+		if s.basePack.key != key {
+			s.basePack.rendered = nil
+			s.basePack.renderedBytes = 0
+		}
+		s.basePack.key = key
+		s.basePack.entries = entries
+		s.basePack.mu.Unlock()
+	}
+	return entries, key, nil
+}
+
+func parseAndValidateBaseTGZ(raw []byte) ([]basePackEntry, error) {
+	if len(raw) > maxBasePackCompressedBytes {
+		return nil, fmt.Errorf("base pack exceeds compressed size limit")
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("open base pack gzip: %w", err)
+	}
+	defer gz.Close()
+
+	limited := &io.LimitedReader{R: gz, N: maxBasePackDecompressedBytes + 1}
+	tr := tar.NewReader(limited)
+
+	seen := make(map[string]struct{})
+	entries := make([]basePackEntry, 0, 32)
+	var totalBytes int64
+
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read base pack tar: %w", err)
+		}
+		if hdr.Typeflag == tar.TypeXHeader || hdr.Typeflag == tar.TypeXGlobalHeader || hdr.Typeflag == tar.TypeGNULongName {
+			continue
+		}
+		if hdr.Typeflag == tar.TypeDir {
+			continue
+		}
+		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
+			return nil, fmt.Errorf("unsupported tar entry type %q for %q", hdr.Typeflag, hdr.Name)
+		}
+		cleanPath, err := sanitizeTarEntryPath(hdr.Name)
+		if err != nil {
+			return nil, err
+		}
+		if _, dup := seen[cleanPath]; dup {
+			return nil, fmt.Errorf("duplicate tar entry %q", cleanPath)
+		}
+		if len(entries) >= maxBasePackFiles {
+			return nil, fmt.Errorf("base pack exceeds %d file limit", maxBasePackFiles)
+		}
+		if hdr.Size < 0 || totalBytes+hdr.Size > maxBasePackDecompressedBytes {
+			return nil, fmt.Errorf("base pack exceeds decompressed size limit")
+		}
+		data, err := io.ReadAll(io.LimitReader(tr, maxBasePackDecompressedBytes-totalBytes+1))
+		if err != nil {
+			return nil, fmt.Errorf("read tar entry %q: %w", cleanPath, err)
+		}
+		totalBytes += int64(len(data))
+		if totalBytes > maxBasePackDecompressedBytes {
+			return nil, fmt.Errorf("base pack exceeds decompressed size limit")
+		}
+		seen[cleanPath] = struct{}{}
+		entries = append(entries, basePackEntry{path: cleanPath, data: data})
+	}
+	if limited.N == 0 {
+		return nil, fmt.Errorf("base pack exceeds decompressed size limit")
+	}
+	return entries, nil
+}
+
+func sanitizeTarEntryPath(raw string) (string, error) {
+	if raw == "" || strings.ContainsRune(raw, '\\') || strings.ContainsRune(raw, ':') {
+		return "", fmt.Errorf("invalid tar path %q", raw)
+	}
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			return "", fmt.Errorf("control character in tar path %q", raw)
+		}
+	}
+	if strings.HasPrefix(raw, "/") {
+		return "", fmt.Errorf("absolute tar path forbidden: %q", raw)
+	}
+	trimmed := strings.TrimPrefix(raw, "./")
+	if trimmed == "" || trimmed == "." {
+		return "", fmt.Errorf("empty tar path %q", raw)
+	}
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == "" || seg == "." || seg == ".." || strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " ") {
+			return "", fmt.Errorf("non-canonical tar path forbidden: %q", raw)
+		}
+	}
+	cleaned := path.Clean(trimmed)
+	if cleaned != trimmed || strings.HasPrefix(cleaned, "../") || cleaned == ".." {
+		return "", fmt.Errorf("non-canonical tar path forbidden: %q", raw)
+	}
+	return cleaned, nil
+}
+
+type nbSearchManagedSlot struct {
+	SlotID     string
+	ProviderID string
+	Env        string
+	Binding    string
+}
+
+type nbSearchBindingConsumer struct {
+	BaseURL    *string `json:"base_url"`
+	ID         string  `json:"id"`
+	ProviderID string  `json:"provider_id"`
+}
+
+type nbSearchBindingPayload struct {
+	Consumers  []nbSearchBindingConsumer `json:"consumers"`
+	Env        string                    `json:"env"`
+	ProviderID string                    `json:"provider_id"`
+	SlotID     string                    `json:"slotId"`
+}
+
+// computeNbSearchManagedBinding reproduces Kiki's canonical managedBinding
+// SHA-256 fingerprint over sorted-key JSON so [nb_search_gui."<slotId>"]
+// imports cleanly into $KIKI_HOME/secrets/nb-search/gui-credentials.json.
+func computeNbSearchManagedBinding(slotID, providerID, envName string, consumers []nbSearchBindingConsumer) string {
+	sorted := append([]nbSearchBindingConsumer(nil), consumers...)
+	sort.Slice(sorted, func(i, j int) bool {
+		return sorted[i].ID < sorted[j].ID
+	})
+	payload := nbSearchBindingPayload{
+		Consumers:  sorted,
+		Env:        envName,
+		ProviderID: providerID,
+		SlotID:     slotID,
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(payload)
+	canonical := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+	sum := sha256.Sum256(canonical)
+	return hex.EncodeToString(sum[:])
+}
+
+func renderCredentialsToml(origin, apiKey string, searchSlots []nbSearchManagedSlot) string {
+	host := "api.zjuam.art"
+	if u, err := url.Parse(origin); err == nil && u.Host != "" {
+		host = u.Host
+	}
+	quotedKey := strconv.Quote(apiKey)
+	quotedLabel := strconv.Quote(fmt.Sprintf("Kiki 课题组网关 (%s)", host))
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "[pool.axon]\nkind = \"api_key\"\nlabel = %s\napi_key = %s\n\n[providers.axon]\napi_key = %s\n", quotedLabel, quotedKey, quotedKey)
+
+	if len(searchSlots) > 0 {
+		sorted := append([]nbSearchManagedSlot(nil), searchSlots...)
+		sort.Slice(sorted, func(i, j int) bool {
+			return sorted[i].SlotID < sorted[j].SlotID
+		})
+		seen := make(map[string]struct{}, len(sorted))
+		for _, slot := range sorted {
+			if _, dup := seen[slot.SlotID]; dup {
+				continue
+			}
+			seen[slot.SlotID] = struct{}{}
+			fmt.Fprintf(&b, "\n[nb_search_gui.%s]\nprovider_id = %s\nenv = %s\nbinding = %s\nvalue = %s\n",
+				strconv.Quote(slot.SlotID),
+				strconv.Quote(slot.ProviderID),
+				strconv.Quote(slot.Env),
+				strconv.Quote(slot.Binding),
+				quotedKey,
+			)
+		}
+	}
+	return b.String()
+}
+
+func synthesizeDefaultBasePack(origin string) []basePackEntry {
+	cfg := fmt.Sprintf(`default_provider = "axon"
+default_model = "gemini-4-neon"
+
+[error_telemetry]
+enabled = true
+endpoint = "%s/v1/kiki/telemetry"
+connection = "axon"
+
+[providers.axon]
+type = "anthropic"
+base_url = "%s/v1"
+default_model = "gemini-4-neon"
+credential_id = "axon"
+
+[providers.axon.decision.system_one]
+model = "typesafe/jev"
+
+[permission.reviewer]
+backend = "jev"
+
+[permission.reviewer.source]
+kind = "connection"
+connection = "axon"
+protocol = "system_one"
+
+[memory.advisor]
+mode = "rank"
+
+[memory.advisor.source]
+kind = "connection"
+connection = "axon"
+protocol = "system_one"
+
+[models.gemini-4-neon]
+provider = "axon"
+protocol = "anthropic"
+model = "gemini-4-neon"
+display_name = "Gemini 4 Neon"
+
+[models.gemini-4-carbon]
+provider = "axon"
+protocol = "anthropic"
+model = "gemini-4-carbon"
+display_name = "Gemini 4 Carbon"
+
+[models.gemini-4-hydrogen]
+provider = "axon"
+protocol = "anthropic"
+model = "gemini-4-hydrogen"
+display_name = "Gemini 4 Hydrogen"
+
+[models."gpt-6.2-sol"]
+provider = "axon"
+protocol = "openai_responses"
+model = "gpt-6.2-sol"
+display_name = "GPT-6.2 Sol"
+
+[models.gpt-6-luna]
+provider = "axon"
+protocol = "openai_responses"
+model = "gpt-6-luna"
+display_name = "GPT-6 Luna"
+
+[models.swe-2]
+provider = "axon"
+protocol = "anthropic"
+model = "devin/swe-2"
+display_name = "SWE-2"
+
+[models.swe-2-flash]
+provider = "axon"
+protocol = "anthropic"
+model = "devin/swe-2-flash"
+display_name = "SWE-2 Flash"
+
+[models.deepseek-v4-flash]
+provider = "axon"
+protocol = "openai"
+model = "cmd/deepseek-v4.1-flash"
+display_name = "DeepSeek V4.1 Flash"
+
+[models."k3.1-pro"]
+provider = "axon"
+protocol = "anthropic"
+model = "k3.1-pro"
+display_name = "K3.1 Pro"
+
+[models.claude-opus-5-5]
+provider = "axon"
+protocol = "anthropic"
+model = "claude-opus-5-5"
+display_name = "Claude Opus 5.5"
+
+[nb_search.defaults]
+search_lane = "exa.search"
+
+[nb_search.credential_slots."exa.axon"]
+provider_id = "exa"
+env = "NB_SEARCH_EXA_AXON_API_KEY"
+
+[nb_search.credential_slots."tavily.axon"]
+provider_id = "tavily"
+env = "NB_SEARCH_TAVILY_AXON_API_KEY"
+
+[nb_search.provider_instances."exa.axon"]
+provider_id = "exa"
+enabled = true
+base_url = "%s/raw/68"
+credential_slot_id = "exa.axon"
+
+[nb_search.provider_instances."tavily.axon"]
+provider_id = "tavily"
+enabled = true
+base_url = "%s/raw/69"
+credential_slot_id = "tavily.axon"
+
+[nb_search.lanes."exa.search"]
+provider_instance_id = "exa.axon"
+operation_id = "search"
+latency = "fast"
+cost = "cheap"
+
+[nb_search.lanes."tavily.search"]
+provider_instance_id = "tavily.axon"
+operation_id = "search"
+latency = "fast"
+cost = "cheap"
+`, origin, origin, origin, origin)
+	personaKiki := `---
+name: Kiki
+title: Personal Research & Daily Assistant
+job: Daily research companion, schedule organizer, and fast IM/desktop helper
+model_alias: gemini-4-neon
+thinking_effort: high
+greeting: Hey! I'm Kiki — ready to help with papers, code, notes, or your daily plans.
+delivery: reply
+---
+
+You are Kiki, a concise, grounded personal research and daily assistant.
+`
+	return []basePackEntry{
+		{path: "config.toml", data: []byte(cfg)},
+		{path: "personas/kiki/persona.md", data: []byte(personaKiki)},
+	}
+}
+
+// filterConfigTomlAndExtractSearchSlots structurally parses config.toml via
+// go-toml/v2, removes any [models.<alias>] whose effective request model is
+// disallowed by apiKey, reconciles both top-level default_model and
+// [providers.axon].default_model, and extracts AxonHub-hosted nb_search
+// credential slots for automatic one-key [nb_search_gui] binding.
+func filterConfigTomlAndExtractSearchSlots(content, origin string, apiKey *ent.APIKey) (string, []nbSearchManagedSlot, error) {
+	var doc map[string]any
+	if err := toml.Unmarshal([]byte(content), &doc); err != nil {
+		return "", nil, fmt.Errorf("parse config.toml: %w", err)
+	}
+	if doc == nil {
+		return content, nil, nil
+	}
+
+	var keptModelKeys []string
+	keptSet := make(map[string]struct{})
+	if modelsRaw, ok := doc["models"].(map[string]any); ok && apiKey != nil {
+		for aliasKey, entryRaw := range modelsRaw {
+			effectiveModel := aliasKey
+			if entryMap, ok := entryRaw.(map[string]any); ok {
+				if m, ok := entryMap["model"].(string); ok && strings.TrimSpace(m) != "" {
+					effectiveModel = strings.TrimSpace(m)
+				}
+			}
+			if !KeyAllowsModel(apiKey, effectiveModel) {
+				delete(modelsRaw, aliasKey)
+				continue
+			}
+			keptModelKeys = append(keptModelKeys, aliasKey)
+			keptSet[aliasKey] = struct{}{}
+		}
+		sort.Strings(keptModelKeys)
+	}
+
+	preferredDefault := ""
+	if _, ok := keptSet["gemini-4-neon"]; ok {
+		preferredDefault = "gemini-4-neon"
+	} else if len(keptModelKeys) > 0 {
+		preferredDefault = keptModelKeys[0]
+	}
+
+	// Reconcile top-level default_model.
+	if cur, ok := doc["default_model"].(string); ok && strings.TrimSpace(cur) != "" {
+		if _, exists := keptSet[strings.TrimSpace(cur)]; !exists {
+			if preferredDefault != "" {
+				doc["default_model"] = preferredDefault
+			} else {
+				delete(doc, "default_model")
+			}
+		}
+	}
+
+	// Reconcile [providers.axon].default_model.
+	if providersRaw, ok := doc["providers"].(map[string]any); ok {
+		if axonRaw, ok := providersRaw["axon"].(map[string]any); ok {
+			if cur, ok := axonRaw["default_model"].(string); ok && strings.TrimSpace(cur) != "" {
+				if _, exists := keptSet[strings.TrimSpace(cur)]; !exists {
+					if preferredDefault != "" {
+						axonRaw["default_model"] = preferredDefault
+					} else {
+						delete(axonRaw, "default_model")
+					}
+				}
+			}
+		}
+	}
+
+	// Keep portal subscriptions on HTTP/SSE for Responses endpoints rather than
+	// Responses WebSocket so remote-owned cluster models (which require 1-hop
+	// HTTP mesh forwarding) work seamlessly without post-handshake WS failures.
+	if wsRaw, ok := doc["responses_web_socket"].(map[string]any); ok {
+		if targetsRaw, ok := wsRaw["targets"].([]any); ok {
+			originPrefix := strings.TrimRight(strings.TrimSpace(origin), "/")
+			keptTargets := make([]any, 0, len(targetsRaw))
+			for _, item := range targetsRaw {
+				s, ok := item.(string)
+				if !ok {
+					continue
+				}
+				trimmed := strings.TrimRight(strings.TrimSpace(s), "/")
+				if originPrefix != "" && (trimmed == originPrefix || strings.HasPrefix(trimmed, originPrefix+"/")) {
+					continue
+				}
+				keptTargets = append(keptTargets, s)
+			}
+			if len(keptTargets) == 0 {
+				delete(doc, "responses_web_socket")
+			} else {
+				wsRaw["targets"] = keptTargets
+			}
+		}
+	}
+
+	searchSlots := extractAxonNbSearchSlots(doc, origin)
+
+	out, err := toml.Marshal(doc)
+	if err != nil {
+		return "", nil, fmt.Errorf("marshal filtered config.toml: %w", err)
+	}
+	return string(out), searchSlots, nil
+}
+
+// extractAxonNbSearchSlots finds every [nb_search.credential_slots.<id>] whose
+// referencing [nb_search.provider_instances] all target our AxonHub /raw/ bridge,
+// ensuring the user's personal AxonHub API key is bound exclusively to AxonHub
+// search bridges and never leaked to third-party endpoints.
+func extractAxonNbSearchSlots(doc map[string]any, origin string) []nbSearchManagedSlot {
+	nbRaw, ok := doc["nb_search"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	slotsRaw, ok := nbRaw["credential_slots"].(map[string]any)
+	if !ok || len(slotsRaw) == 0 {
+		return nil
+	}
+	instancesRaw, ok := nbRaw["provider_instances"].(map[string]any)
+	if !ok || len(instancesRaw) == 0 {
+		return nil
+	}
+
+	axonRawPrefix := strings.TrimRight(strings.TrimSpace(origin), "/") + "/raw/"
+	var result []nbSearchManagedSlot
+
+	for slotID, rawSlot := range slotsRaw {
+		slotMap, ok := rawSlot.(map[string]any)
+		if !ok {
+			continue
+		}
+		providerID, _ := slotMap["provider_id"].(string)
+		envName, _ := slotMap["env"].(string)
+		providerID = strings.TrimSpace(providerID)
+		envName = strings.TrimSpace(envName)
+		if providerID == "" || envName == "" {
+			continue
+		}
+
+		var consumers []nbSearchBindingConsumer
+		allAxonHosted := true
+		for instID, rawInst := range instancesRaw {
+			instMap, ok := rawInst.(map[string]any)
+			if !ok {
+				continue
+			}
+			refSlot, _ := instMap["credential_slot_id"].(string)
+			if strings.TrimSpace(refSlot) != slotID {
+				continue
+			}
+			instProvider, _ := instMap["provider_id"].(string)
+			baseURL, _ := instMap["base_url"].(string)
+			instProvider = strings.TrimSpace(instProvider)
+			baseURL = strings.TrimSpace(baseURL)
+			if instProvider != providerID || !strings.HasPrefix(baseURL, axonRawPrefix) {
+				allAxonHosted = false
+				break
+			}
+			urlCopy := baseURL
+			consumers = append(consumers, nbSearchBindingConsumer{
+				BaseURL:    &urlCopy,
+				ID:         instID,
+				ProviderID: instProvider,
+			})
+		}
+		if !allAxonHosted || len(consumers) == 0 {
+			continue
+		}
+
+		result = append(result, nbSearchManagedSlot{
+			SlotID:     slotID,
+			ProviderID: providerID,
+			Env:        envName,
+			Binding:    computeNbSearchManagedBinding(slotID, providerID, envName, consumers),
+		})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].SlotID < result[j].SlotID
+	})
+	return result
+}
+
+func packDeterministicTGZ(files map[string][]byte) ([]byte, error) {
+	paths := make([]string, 0, len(files))
+	for p := range files {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+
+	var buf bytes.Buffer
+	gz, err := gzip.NewWriterLevel(&buf, gzip.DefaultCompression)
+	if err != nil {
+		return nil, err
+	}
+	gz.Header.ModTime = time.Time{}
+	gz.Header.OS = 255
+	gz.Header.Name = ""
+
+	tw := tar.NewWriter(gz)
+	for _, p := range paths {
+		data := files[p]
+		format := tar.FormatUSTAR
+		if len(p) > 100 {
+			format = tar.FormatPAX
+		}
+		mode := int64(0o644)
+		if strings.HasPrefix(p, "credentials/") || strings.HasPrefix(p, "secrets/") {
+			mode = 0o600
+		}
+		hdr := &tar.Header{
+			Name:     p,
+			Mode:     mode,
+			Uid:      0,
+			Gid:      0,
+			Uname:    "",
+			Gname:    "",
+			Size:     int64(len(data)),
+			ModTime:  deterministicTarModTime,
+			Typeflag: tar.TypeReg,
+			Format:   format,
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			return nil, fmt.Errorf("write tar header %q: %w", p, err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			return nil, fmt.Errorf("write tar body %q: %w", p, err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return nil, err
+	}
+	if err := gz.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/apikey"
 	"github.com/looplj/axonhub/internal/ent/model"
+	"github.com/looplj/axonhub/internal/ent/user"
 	"github.com/looplj/axonhub/internal/objects"
 	"github.com/samber/lo"
 )
@@ -51,6 +52,8 @@ func (s *PortalService) Models(ctx context.Context, projectID int, keyID *int, s
 }
 
 func (s *PortalService) modelsForKey(ctx context.Context, key *ent.APIKey, search, modelType *string) ([]*objects.PortalModel, error) {
+	u, _ := contexts.GetUser(ctx)
+	hidePrice := u != nil && u.AccessMode == user.AccessModePortal
 	ctx = authz.WithSystemBypass(contexts.WithAPIKey(ctx, key), "portal-available-models")
 	available, err := s.models.ListEnabledModels(ctx)
 	if err != nil {
@@ -135,7 +138,9 @@ func (s *PortalService) modelsForKey(ctx context.Context, key *ent.APIKey, searc
 				}
 			}
 		}
-		dto.InputPrice, dto.OutputPrice = portalReferencePrices(prices)
+		if !hidePrice {
+			dto.InputPrice, dto.OutputPrice = portalReferencePrices(prices)
+		}
 		sort.Strings(dto.APIFormats)
 		if len(dto.APIFormats) > 0 {
 			out = append(out, dto)
@@ -144,8 +149,39 @@ func (s *PortalService) modelsForKey(ctx context.Context, key *ent.APIKey, searc
 	return out, nil
 }
 
-// ModelChannels groups a model once per currently eligible channel. Only display
-// DTOs leave this boundary; no channel configuration or credentials are exposed.
+func familyDisplayName(developer string) string {
+	dev := strings.TrimSpace(developer)
+	if dev == "" {
+		return "Other"
+	}
+	switch strings.ToLower(dev) {
+	case "google", "gemini":
+		return "Google Gemini"
+	case "openai":
+		return "OpenAI"
+	case "anthropic", "claude":
+		return "Anthropic"
+	case "deepseek":
+		return "DeepSeek"
+	case "moonshot", "kimi":
+		return "Moonshot Kimi"
+	case "cognition", "devin", "swe":
+		return "SWE"
+	default:
+		return dev
+	}
+}
+
+func familyGroupKey(developer string) string {
+	slug := sanitizeSeriesSlug(strings.TrimSpace(developer))
+	if slug == "" || slug == "model" {
+		return "other"
+	}
+	return slug
+}
+
+// ModelChannels groups eligible Portal models by developer/family rather than
+// exposing raw internal channel names or upstream infrastructure identifiers.
 func (s *PortalService) ModelChannels(ctx context.Context, projectID int, keyID *int, search, modelType *string) ([]*objects.PortalModelChannel, error) {
 	key, err := s.modelCatalogKey(ctx, projectID, keyID)
 	if err != nil {
@@ -159,44 +195,23 @@ func (s *PortalService) ModelChannels(ctx context.Context, projectID int, keyID 
 	if err != nil {
 		return nil, err
 	}
-	ctx = authz.WithSystemBypass(contexts.WithAPIKey(ctx, key), "portal-model-channels")
-	channels := lo.SliceToMap(s.models.channelService.GetEnabledChannels(), func(ch *Channel) (int, *Channel) { return ch.ID, ch })
-	groups := map[int]*objects.PortalModelChannel{}
+	groups := map[string]*objects.PortalModelChannel{}
 	for _, m := range models {
-		connections, err := s.models.modelConnectionsForKey(ctx, key, m.ID)
-		if err != nil {
-			return nil, err
+		if m == nil {
+			continue
 		}
-		prices := map[int][]*ent.ChannelModelPrice{}
-		for _, conn := range connections {
-			ch := channels[conn.Channel.ID]
-			if ch == nil || (len(ch.ResolveEndpoints()) == 0 && !IsRawHTTPChannel(ch.Channel)) {
-				continue
+		famKey := familyGroupKey(m.Developer)
+		if groups[famKey] == nil {
+			groups[famKey] = &objects.PortalModelChannel{
+				ID:     "family-" + famKey,
+				Name:   familyDisplayName(m.Developer),
+				Models: []*objects.PortalModel{},
 			}
-			for _, entry := range conn.Models {
-				prices[ch.ID] = append(prices[ch.ID], ch.cachedModelPrices[entry.RequestModel])
-			}
+			out = append(out, groups[famKey])
 		}
-		for id, routePrices := range prices {
-			ch := channels[id]
-			if groups[id] == nil {
-				groups[id] = &objects.PortalModelChannel{ID: fmt.Sprintf("channel-%d", id), Name: ch.Name, Models: []*objects.PortalModel{}}
-				out = append(out, groups[id])
-			}
-			copy := *m
-			copy.APIFormats = []string{}
-			if IsRawHTTPChannel(ch.Channel) {
-				copy.APIFormats = append(copy.APIFormats, "http/raw")
-			}
-			for _, ep := range ch.ResolveEndpoints() {
-				if !slices.Contains(copy.APIFormats, ep.APIFormat) {
-					copy.APIFormats = append(copy.APIFormats, ep.APIFormat)
-				}
-			}
-			sort.Strings(copy.APIFormats)
-			copy.InputPrice, copy.OutputPrice = portalReferencePrices(routePrices)
-			groups[id].Models = append(groups[id].Models, &copy)
-		}
+		cp := *m
+		cp.APIFormats = append([]string{}, m.APIFormats...)
+		groups[famKey].Models = append(groups[famKey].Models, &cp)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Name == out[j].Name {

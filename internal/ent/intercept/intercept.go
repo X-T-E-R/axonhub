@@ -18,12 +18,14 @@ import (
 	"github.com/looplj/axonhub/internal/ent/channelprobe"
 	"github.com/looplj/axonhub/internal/ent/compactusagebatch"
 	"github.com/looplj/axonhub/internal/ent/datastorage"
+	"github.com/looplj/axonhub/internal/ent/kikitelemetryevent"
 	"github.com/looplj/axonhub/internal/ent/managedobservabilitystate"
 	"github.com/looplj/axonhub/internal/ent/model"
 	"github.com/looplj/axonhub/internal/ent/observabilitypayload"
 	"github.com/looplj/axonhub/internal/ent/oidcidentity"
 	"github.com/looplj/axonhub/internal/ent/outboundproxy"
 	"github.com/looplj/axonhub/internal/ent/pendingusage"
+	"github.com/looplj/axonhub/internal/ent/portalsubscription"
 	"github.com/looplj/axonhub/internal/ent/predicate"
 	"github.com/looplj/axonhub/internal/ent/project"
 	"github.com/looplj/axonhub/internal/ent/prompt"
@@ -368,6 +370,33 @@ func (f TraverseDataStorage) Traverse(ctx context.Context, q ent.Query) error {
 	return fmt.Errorf("unexpected query type %T. expect *ent.DataStorageQuery", q)
 }
 
+// The KikiTelemetryEventFunc type is an adapter to allow the use of ordinary function as a Querier.
+type KikiTelemetryEventFunc func(context.Context, *ent.KikiTelemetryEventQuery) (ent.Value, error)
+
+// Query calls f(ctx, q).
+func (f KikiTelemetryEventFunc) Query(ctx context.Context, q ent.Query) (ent.Value, error) {
+	if q, ok := q.(*ent.KikiTelemetryEventQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *ent.KikiTelemetryEventQuery", q)
+}
+
+// The TraverseKikiTelemetryEvent type is an adapter to allow the use of ordinary function as Traverser.
+type TraverseKikiTelemetryEvent func(context.Context, *ent.KikiTelemetryEventQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraverseKikiTelemetryEvent) Intercept(next ent.Querier) ent.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraverseKikiTelemetryEvent) Traverse(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.KikiTelemetryEventQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *ent.KikiTelemetryEventQuery", q)
+}
+
 // The ManagedObservabilityStateFunc type is an adapter to allow the use of ordinary function as a Querier.
 type ManagedObservabilityStateFunc func(context.Context, *ent.ManagedObservabilityStateQuery) (ent.Value, error)
 
@@ -528,6 +557,33 @@ func (f TraversePendingUsage) Traverse(ctx context.Context, q ent.Query) error {
 		return f(ctx, q)
 	}
 	return fmt.Errorf("unexpected query type %T. expect *ent.PendingUsageQuery", q)
+}
+
+// The PortalSubscriptionFunc type is an adapter to allow the use of ordinary function as a Querier.
+type PortalSubscriptionFunc func(context.Context, *ent.PortalSubscriptionQuery) (ent.Value, error)
+
+// Query calls f(ctx, q).
+func (f PortalSubscriptionFunc) Query(ctx context.Context, q ent.Query) (ent.Value, error) {
+	if q, ok := q.(*ent.PortalSubscriptionQuery); ok {
+		return f(ctx, q)
+	}
+	return nil, fmt.Errorf("unexpected query type %T. expect *ent.PortalSubscriptionQuery", q)
+}
+
+// The TraversePortalSubscription type is an adapter to allow the use of ordinary function as Traverser.
+type TraversePortalSubscription func(context.Context, *ent.PortalSubscriptionQuery) error
+
+// Intercept is a dummy implementation of Intercept that returns the next Querier in the pipeline.
+func (f TraversePortalSubscription) Intercept(next ent.Querier) ent.Querier {
+	return next
+}
+
+// Traverse calls f(ctx, q).
+func (f TraversePortalSubscription) Traverse(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.PortalSubscriptionQuery); ok {
+		return f(ctx, q)
+	}
+	return fmt.Errorf("unexpected query type %T. expect *ent.PortalSubscriptionQuery", q)
 }
 
 // The ProjectFunc type is an adapter to allow the use of ordinary function as a Querier.
@@ -958,6 +1014,8 @@ func NewQuery(q ent.Query) (Query, error) {
 		return &query[*ent.CompactUsageBatchQuery, predicate.CompactUsageBatch, compactusagebatch.OrderOption]{typ: ent.TypeCompactUsageBatch, tq: q}, nil
 	case *ent.DataStorageQuery:
 		return &query[*ent.DataStorageQuery, predicate.DataStorage, datastorage.OrderOption]{typ: ent.TypeDataStorage, tq: q}, nil
+	case *ent.KikiTelemetryEventQuery:
+		return &query[*ent.KikiTelemetryEventQuery, predicate.KikiTelemetryEvent, kikitelemetryevent.OrderOption]{typ: ent.TypeKikiTelemetryEvent, tq: q}, nil
 	case *ent.ManagedObservabilityStateQuery:
 		return &query[*ent.ManagedObservabilityStateQuery, predicate.ManagedObservabilityState, managedobservabilitystate.OrderOption]{typ: ent.TypeManagedObservabilityState, tq: q}, nil
 	case *ent.ModelQuery:
@@ -970,6 +1028,8 @@ func NewQuery(q ent.Query) (Query, error) {
 		return &query[*ent.OutboundProxyQuery, predicate.OutboundProxy, outboundproxy.OrderOption]{typ: ent.TypeOutboundProxy, tq: q}, nil
 	case *ent.PendingUsageQuery:
 		return &query[*ent.PendingUsageQuery, predicate.PendingUsage, pendingusage.OrderOption]{typ: ent.TypePendingUsage, tq: q}, nil
+	case *ent.PortalSubscriptionQuery:
+		return &query[*ent.PortalSubscriptionQuery, predicate.PortalSubscription, portalsubscription.OrderOption]{typ: ent.TypePortalSubscription, tq: q}, nil
 	case *ent.ProjectQuery:
 		return &query[*ent.ProjectQuery, predicate.Project, project.OrderOption]{typ: ent.TypeProject, tq: q}, nil
 	case *ent.PromptQuery:

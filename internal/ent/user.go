@@ -42,6 +42,8 @@ type User struct {
 	IsOwner bool `json:"is_owner,omitempty"`
 	// AccessMode holds the value of the "access_mode" field.
 	AccessMode user.AccessMode `json:"access_mode,omitempty"`
+	// Optional cohort label copied from the registration invite.
+	Cohort string `json:"cohort,omitempty"`
 	// User scopes in system level: write_channels, read_channels, add_users, read_users, etc.
 	Scopes []string `json:"scopes,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -155,7 +157,7 @@ func (*User) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case user.FieldID, user.FieldDeletedAt:
 			values[i] = new(sql.NullInt64)
-		case user.FieldEmail, user.FieldStatus, user.FieldPreferLanguage, user.FieldPassword, user.FieldFirstName, user.FieldLastName, user.FieldAvatar, user.FieldAccessMode:
+		case user.FieldEmail, user.FieldStatus, user.FieldPreferLanguage, user.FieldPassword, user.FieldFirstName, user.FieldLastName, user.FieldAvatar, user.FieldAccessMode, user.FieldCohort:
 			values[i] = new(sql.NullString)
 		case user.FieldCreatedAt, user.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -251,6 +253,12 @@ func (_m *User) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field access_mode", values[i])
 			} else if value.Valid {
 				_m.AccessMode = user.AccessMode(value.String)
+			}
+		case user.FieldCohort:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field cohort", values[i])
+			} else if value.Valid {
+				_m.Cohort = value.String
 			}
 		case user.FieldScopes:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -365,6 +373,9 @@ func (_m *User) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("access_mode=")
 	builder.WriteString(fmt.Sprintf("%v", _m.AccessMode))
+	builder.WriteString(", ")
+	builder.WriteString("cohort=")
+	builder.WriteString(_m.Cohort)
 	builder.WriteString(", ")
 	builder.WriteString("scopes=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Scopes))

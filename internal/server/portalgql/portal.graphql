@@ -10,6 +10,9 @@ type Query {
   modelChannels(projectID: Int!, keyID: Int, search: String, type: String): [PortalModelChannel!]!
   dashboard(projectID: Int, period: String! = "month", keyID: Int): PortalDashboard!
   content: PortalSettings!
+  subscription(projectID: Int!): PortalSubscriptionView!
+  poolQuotas(projectID: Int!): [PortalSeriesQuota!]!
+  skills: [PortalSkillItem!]!
 }
 type Mutation {
   createKey(projectID: Int!, input: PortalKeyInput!): PortalKey!
@@ -17,11 +20,12 @@ type Mutation {
   setKeyStatus(id: Int!, status: String!): PortalKey!
   rotateKey(id: Int!): PortalKey!
   revealKey(id: Int!): String!
+  rotateSubscription(projectID: Int!, rotateKey: Boolean! = false): PortalSubscriptionView!
   updateProfile(firstName: String, lastName: String, preferLanguage: String): PortalIdentity!
   updatePassword(oldPassword: String, newPassword: String!): Boolean!
   unlinkOIDCIdentity(id: Int!): Boolean!
 }
-type PortalIdentity { id: Int!, email: String!, firstName: String!, lastName: String!, preferLanguage: String!, accessMode: String!, avatar: String!, hasPassword: Boolean! }
+type PortalIdentity { id: Int!, email: String!, firstName: String!, lastName: String!, preferLanguage: String!, accessMode: String!, avatar: String!, hasPassword: Boolean!, cohort: String! }
 type PortalGroup { id: Int!, name: String!, callable: Boolean!, member: Boolean! }
 input PortalKeyInput { name: String!, modelIDs: [String!]! = [], allowedIPs: [String!]! = [] }
 type PortalKeyPage { items: [PortalKey!]!, totalCount: Int!, nextCursor: Int }
@@ -29,8 +33,16 @@ type PortalKey { id: Int!, projectID: Int!, name: String!, maskedKey: String!, s
 type PortalQuota { profileName: String!, active: Boolean!, requests: Int64, totalTokens: Int64, cost: String, usedRequests: Int64!, usedTokens: Int64!, usedCost: String!, start: Time, end: Time }
 type PortalModel { id: String!, name: String!, type: String!, developer: String!, icon: String!, remark: String, vision: Boolean!, toolCall: Boolean!, reasoning: Boolean!, contextLength: Int, maxOutputTokens: Int, inputPrice: Float, outputPrice: Float, apiFormats: [String!]! }
 type PortalModelChannel { id: String!, name: String!, models: [PortalModel!]! }
-type PortalSettings { announcements: [PortalDocument!]!, guides: [PortalDocument!]! }
+type PortalModelSeriesRule { slug: String!, title: String!, subtitle: String!, badge: String!, modelPatterns: [String!]!, whenToUse: String!, expectedQuota: String!, statusOverride: String!, published: Boolean!, order: Int! }
+type PortalDownloadLink { platform: String!, label: String!, url: String!, note: String! }
+type PortalOnboardingStep { title: String!, description: String!, code: String! }
+type PortalOnboardingSettings { heroTitle: String!, heroSubtitle: String!, downloads: [PortalDownloadLink!]!, quickstartSteps: [PortalOnboardingStep!]!, wechatSteps: [PortalOnboardingStep!]!, skillsHint: String! }
+type PortalSettings { announcements: [PortalDocument!]!, guides: [PortalDocument!]!, modelSeries: [PortalModelSeriesRule!]!, autoIncludeUnmatchedModels: Boolean!, onboarding: PortalOnboardingSettings! }
 type PortalDocument { slug: String!, title: String!, markdown: String!, published: Boolean!, pinned: Boolean!, order: Int! }
+type PortalSubscriptionView { subscriptionURL: String!, kikiSchemeURL: String!, cliCommand: String!, maskedKey: String!, keyID: Int!, cohort: String!, updatedAt: Time! }
+type PortalQuotaWindow { key: String!, label: String!, usageRatio: Float!, remainingPercent: Float!, resetAt: Time }
+type PortalSeriesQuota { slug: String!, title: String!, subtitle: String!, badge: String!, models: [String!]!, whenToUse: String!, expectedQuota: String!, availability: String!, autoDiscovered: Boolean!, windows: [PortalQuotaWindow!]!, nextResetAt: Time, updatedAt: Time }
+type PortalSkillItem { slug: String!, name: String!, category: String!, summary: String!, tags: [String!]!, version: String!, sha256: String!, sizeBytes: Int64!, downloadURL: String!, aiInstallPrompt: String! }
 type PortalDashboard { requests: Int!, successfulRequests: Int!, usageCount: Int!, inputTokens: Int64!, outputTokens: Int64!, cachedTokens: Int64!, totalTokens: Int64!, pricedCount: Int!, cost: Float, models: [PortalModelUsage!]!, days: [PortalDayUsage!]!, recentRequests: [PortalRequest!]! }
 type PortalModelUsage { modelID: String!, usageCount: Int!, inputTokens: Int64!, outputTokens: Int64!, cachedTokens: Int64!, totalTokens: Int64!, pricedCount: Int!, cost: Float }
 type PortalDayUsage { day: String!, totalTokens: Int64! }

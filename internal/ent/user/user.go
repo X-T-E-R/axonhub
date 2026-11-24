@@ -42,6 +42,8 @@ const (
 	FieldIsOwner = "is_owner"
 	// FieldAccessMode holds the string denoting the access_mode field in the database.
 	FieldAccessMode = "access_mode"
+	// FieldCohort holds the string denoting the cohort field in the database.
+	FieldCohort = "cohort"
 	// FieldScopes holds the string denoting the scopes field in the database.
 	FieldScopes = "scopes"
 	// EdgeProjects holds the string denoting the projects edge name in mutations.
@@ -122,6 +124,7 @@ var Columns = []string{
 	FieldAvatar,
 	FieldIsOwner,
 	FieldAccessMode,
+	FieldCohort,
 	FieldScopes,
 }
 
@@ -169,6 +172,10 @@ var (
 	DefaultLastName string
 	// DefaultIsOwner holds the default value on creation for the "is_owner" field.
 	DefaultIsOwner bool
+	// DefaultCohort holds the default value on creation for the "cohort" field.
+	DefaultCohort string
+	// CohortValidator is a validator for the "cohort" field. It is called by the builders before save.
+	CohortValidator func(string) error
 	// DefaultScopes holds the default value on creation for the "scopes" field.
 	DefaultScopes []string
 )
@@ -291,6 +298,11 @@ func ByIsOwner(opts ...sql.OrderTermOption) OrderOption {
 // ByAccessMode orders the results by the access_mode field.
 func ByAccessMode(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAccessMode, opts...).ToFunc()
+}
+
+// ByCohort orders the results by the cohort field.
+func ByCohort(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCohort, opts...).ToFunc()
 }
 
 // ByProjectsCount orders the results by projects count.

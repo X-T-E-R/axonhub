@@ -196,6 +196,26 @@ func (_u *UserUpdate) SetNillableAccessMode(v *user.AccessMode) *UserUpdate {
 	return _u
 }
 
+// SetCohort sets the "cohort" field.
+func (_u *UserUpdate) SetCohort(v string) *UserUpdate {
+	_u.mutation.SetCohort(v)
+	return _u
+}
+
+// SetNillableCohort sets the "cohort" field if the given value is not nil.
+func (_u *UserUpdate) SetNillableCohort(v *string) *UserUpdate {
+	if v != nil {
+		_u.SetCohort(*v)
+	}
+	return _u
+}
+
+// ClearCohort clears the value of the "cohort" field.
+func (_u *UserUpdate) ClearCohort() *UserUpdate {
+	_u.mutation.ClearCohort()
+	return _u
+}
+
 // SetScopes sets the "scopes" field.
 func (_u *UserUpdate) SetScopes(v []string) *UserUpdate {
 	_u.mutation.SetScopes(v)
@@ -525,6 +545,11 @@ func (_u *UserUpdate) check() error {
 			return &ValidationError{Name: "access_mode", err: fmt.Errorf(`ent: validator failed for field "User.access_mode": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Cohort(); ok {
+		if err := user.CohortValidator(v); err != nil {
+			return &ValidationError{Name: "cohort", err: fmt.Errorf(`ent: validator failed for field "User.cohort": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -584,6 +609,12 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AccessMode(); ok {
 		_spec.SetField(user.FieldAccessMode, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.Cohort(); ok {
+		_spec.SetField(user.FieldCohort, field.TypeString, value)
+	}
+	if _u.mutation.CohortCleared() {
+		_spec.ClearField(user.FieldCohort, field.TypeString)
 	}
 	if value, ok := _u.mutation.Scopes(); ok {
 		_spec.SetField(user.FieldScopes, field.TypeJSON, value)
@@ -1116,6 +1147,26 @@ func (_u *UserUpdateOne) SetNillableAccessMode(v *user.AccessMode) *UserUpdateOn
 	return _u
 }
 
+// SetCohort sets the "cohort" field.
+func (_u *UserUpdateOne) SetCohort(v string) *UserUpdateOne {
+	_u.mutation.SetCohort(v)
+	return _u
+}
+
+// SetNillableCohort sets the "cohort" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillableCohort(v *string) *UserUpdateOne {
+	if v != nil {
+		_u.SetCohort(*v)
+	}
+	return _u
+}
+
+// ClearCohort clears the value of the "cohort" field.
+func (_u *UserUpdateOne) ClearCohort() *UserUpdateOne {
+	_u.mutation.ClearCohort()
+	return _u
+}
+
 // SetScopes sets the "scopes" field.
 func (_u *UserUpdateOne) SetScopes(v []string) *UserUpdateOne {
 	_u.mutation.SetScopes(v)
@@ -1458,6 +1509,11 @@ func (_u *UserUpdateOne) check() error {
 			return &ValidationError{Name: "access_mode", err: fmt.Errorf(`ent: validator failed for field "User.access_mode": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Cohort(); ok {
+		if err := user.CohortValidator(v); err != nil {
+			return &ValidationError{Name: "cohort", err: fmt.Errorf(`ent: validator failed for field "User.cohort": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -1534,6 +1590,12 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	}
 	if value, ok := _u.mutation.AccessMode(); ok {
 		_spec.SetField(user.FieldAccessMode, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.Cohort(); ok {
+		_spec.SetField(user.FieldCohort, field.TypeString, value)
+	}
+	if _u.mutation.CohortCleared() {
+		_spec.ClearField(user.FieldCohort, field.TypeString)
 	}
 	if value, ok := _u.mutation.Scopes(); ok {
 		_spec.SetField(user.FieldScopes, field.TypeJSON, value)

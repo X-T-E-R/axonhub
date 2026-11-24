@@ -32,6 +32,8 @@ type Tx struct {
 	CompactUsageBatch *CompactUsageBatchClient
 	// DataStorage is the client for interacting with the DataStorage builders.
 	DataStorage *DataStorageClient
+	// KikiTelemetryEvent is the client for interacting with the KikiTelemetryEvent builders.
+	KikiTelemetryEvent *KikiTelemetryEventClient
 	// ManagedObservabilityState is the client for interacting with the ManagedObservabilityState builders.
 	ManagedObservabilityState *ManagedObservabilityStateClient
 	// Model is the client for interacting with the Model builders.
@@ -44,6 +46,8 @@ type Tx struct {
 	OutboundProxy *OutboundProxyClient
 	// PendingUsage is the client for interacting with the PendingUsage builders.
 	PendingUsage *PendingUsageClient
+	// PortalSubscription is the client for interacting with the PortalSubscription builders.
+	PortalSubscription *PortalSubscriptionClient
 	// Project is the client for interacting with the Project builders.
 	Project *ProjectClient
 	// Prompt is the client for interacting with the Prompt builders.
@@ -215,12 +219,14 @@ func (tx *Tx) init() {
 	tx.ChannelProbe = NewChannelProbeClient(tx.config)
 	tx.CompactUsageBatch = NewCompactUsageBatchClient(tx.config)
 	tx.DataStorage = NewDataStorageClient(tx.config)
+	tx.KikiTelemetryEvent = NewKikiTelemetryEventClient(tx.config)
 	tx.ManagedObservabilityState = NewManagedObservabilityStateClient(tx.config)
 	tx.Model = NewModelClient(tx.config)
 	tx.OIDCIdentity = NewOIDCIdentityClient(tx.config)
 	tx.ObservabilityPayload = NewObservabilityPayloadClient(tx.config)
 	tx.OutboundProxy = NewOutboundProxyClient(tx.config)
 	tx.PendingUsage = NewPendingUsageClient(tx.config)
+	tx.PortalSubscription = NewPortalSubscriptionClient(tx.config)
 	tx.Project = NewProjectClient(tx.config)
 	tx.Prompt = NewPromptClient(tx.config)
 	tx.PromptProtectionRule = NewPromptProtectionRuleClient(tx.config)

@@ -136,6 +136,15 @@ func isBlockedAddr(clientAddr netip.Addr, blockedIPs []string) bool {
 // forwarding headers (X-Forwarded-For / X-Real-IP) are ignored for per-key
 // allowlists because they can be spoofed by the client. An empty allowlist is
 // never expected here (callers gate on len > 0); an unparseable peer denies.
+// IsAllowedAPIKeyIP evaluates the API key's AllowedIps policy against the direct
+// remote peer IP using the same matcher enforced by standard API key middleware.
+func IsAllowedAPIKeyIP(c *gin.Context, allowedIPs []string) bool {
+	if len(allowedIPs) == 0 {
+		return true
+	}
+	return isAllowedRemoteIP(c, allowedIPs)
+}
+
 func isAllowedRemoteIP(c *gin.Context, allowedIPs []string) bool {
 	peer := c.RemoteIP()
 	if peer == "" {

@@ -12,7 +12,7 @@ import (
 )
 
 // UpdatePortalSettings is the resolver for the updatePortalSettings field.
-func (r *mutationResolver) UpdatePortalSettings(ctx context.Context, input objects.PortalSettings) (*objects.PortalSettings, error) {
+func (r *mutationResolver) UpdatePortalSettings(ctx context.Context, input objects.PortalSettingsInput) (*objects.PortalSettings, error) {
 	return r.systemService.SetPortalSettings(ctx, input)
 }
 

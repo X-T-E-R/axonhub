@@ -117,6 +117,34 @@ func (_c *RegistrationInviteCreate) SetNillableRevoked(v *bool) *RegistrationInv
 	return _c
 }
 
+// SetCohort sets the "cohort" field.
+func (_c *RegistrationInviteCreate) SetCohort(v string) *RegistrationInviteCreate {
+	_c.mutation.SetCohort(v)
+	return _c
+}
+
+// SetNillableCohort sets the "cohort" field if the given value is not nil.
+func (_c *RegistrationInviteCreate) SetNillableCohort(v *string) *RegistrationInviteCreate {
+	if v != nil {
+		_c.SetCohort(*v)
+	}
+	return _c
+}
+
+// SetNote sets the "note" field.
+func (_c *RegistrationInviteCreate) SetNote(v string) *RegistrationInviteCreate {
+	_c.mutation.SetNote(v)
+	return _c
+}
+
+// SetNillableNote sets the "note" field if the given value is not nil.
+func (_c *RegistrationInviteCreate) SetNillableNote(v *string) *RegistrationInviteCreate {
+	if v != nil {
+		_c.SetNote(*v)
+	}
+	return _c
+}
+
 // SetProject sets the "project" edge to the Project entity.
 func (_c *RegistrationInviteCreate) SetProject(v *Project) *RegistrationInviteCreate {
 	return _c.SetProjectID(v.ID)
@@ -181,6 +209,14 @@ func (_c *RegistrationInviteCreate) defaults() error {
 		v := registrationinvite.DefaultRevoked
 		_c.mutation.SetRevoked(v)
 	}
+	if _, ok := _c.mutation.Cohort(); !ok {
+		v := registrationinvite.DefaultCohort
+		_c.mutation.SetCohort(v)
+	}
+	if _, ok := _c.mutation.Note(); !ok {
+		v := registrationinvite.DefaultNote
+		_c.mutation.SetNote(v)
+	}
 	return nil
 }
 
@@ -218,6 +254,22 @@ func (_c *RegistrationInviteCreate) check() error {
 	}
 	if _, ok := _c.mutation.Revoked(); !ok {
 		return &ValidationError{Name: "revoked", err: errors.New(`ent: missing required field "RegistrationInvite.revoked"`)}
+	}
+	if _, ok := _c.mutation.Cohort(); !ok {
+		return &ValidationError{Name: "cohort", err: errors.New(`ent: missing required field "RegistrationInvite.cohort"`)}
+	}
+	if v, ok := _c.mutation.Cohort(); ok {
+		if err := registrationinvite.CohortValidator(v); err != nil {
+			return &ValidationError{Name: "cohort", err: fmt.Errorf(`ent: validator failed for field "RegistrationInvite.cohort": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.Note(); !ok {
+		return &ValidationError{Name: "note", err: errors.New(`ent: missing required field "RegistrationInvite.note"`)}
+	}
+	if v, ok := _c.mutation.Note(); ok {
+		if err := registrationinvite.NoteValidator(v); err != nil {
+			return &ValidationError{Name: "note", err: fmt.Errorf(`ent: validator failed for field "RegistrationInvite.note": %w`, err)}
+		}
 	}
 	if len(_c.mutation.ProjectIDs()) == 0 {
 		return &ValidationError{Name: "project", err: errors.New(`ent: missing required edge "RegistrationInvite.project"`)}
@@ -280,6 +332,14 @@ func (_c *RegistrationInviteCreate) createSpec() (*RegistrationInvite, *sqlgraph
 	if value, ok := _c.mutation.Revoked(); ok {
 		_spec.SetField(registrationinvite.FieldRevoked, field.TypeBool, value)
 		_node.Revoked = value
+	}
+	if value, ok := _c.mutation.Cohort(); ok {
+		_spec.SetField(registrationinvite.FieldCohort, field.TypeString, value)
+		_node.Cohort = value
+	}
+	if value, ok := _c.mutation.Note(); ok {
+		_spec.SetField(registrationinvite.FieldNote, field.TypeString, value)
+		_node.Note = value
 	}
 	if nodes := _c.mutation.ProjectIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -420,6 +480,12 @@ func (u *RegistrationInviteUpsertOne) UpdateNewValues() *RegistrationInviteUpser
 		}
 		if _, exists := u.create.mutation.ExpiresAt(); exists {
 			s.SetIgnore(registrationinvite.FieldExpiresAt)
+		}
+		if _, exists := u.create.mutation.Cohort(); exists {
+			s.SetIgnore(registrationinvite.FieldCohort)
+		}
+		if _, exists := u.create.mutation.Note(); exists {
+			s.SetIgnore(registrationinvite.FieldNote)
 		}
 	}))
 	return u
@@ -694,6 +760,12 @@ func (u *RegistrationInviteUpsertBulk) UpdateNewValues() *RegistrationInviteUpse
 			}
 			if _, exists := b.mutation.ExpiresAt(); exists {
 				s.SetIgnore(registrationinvite.FieldExpiresAt)
+			}
+			if _, exists := b.mutation.Cohort(); exists {
+				s.SetIgnore(registrationinvite.FieldCohort)
+			}
+			if _, exists := b.mutation.Note(); exists {
+				s.SetIgnore(registrationinvite.FieldNote)
 			}
 		}
 	}))

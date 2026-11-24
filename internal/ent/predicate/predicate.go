@@ -36,6 +36,9 @@ type CompactUsageBatch func(*sql.Selector)
 // DataStorage is the predicate function for datastorage builders.
 type DataStorage func(*sql.Selector)
 
+// KikiTelemetryEvent is the predicate function for kikitelemetryevent builders.
+type KikiTelemetryEvent func(*sql.Selector)
+
 // ManagedObservabilityState is the predicate function for managedobservabilitystate builders.
 type ManagedObservabilityState func(*sql.Selector)
 
@@ -53,6 +56,9 @@ type OutboundProxy func(*sql.Selector)
 
 // PendingUsage is the predicate function for pendingusage builders.
 type PendingUsage func(*sql.Selector)
+
+// PortalSubscription is the predicate function for portalsubscription builders.
+type PortalSubscription func(*sql.Selector)
 
 // Project is the predicate function for project builders.
 type Project func(*sql.Selector)

@@ -98,7 +98,18 @@ func inviteDTO(row *ent.RegistrationInvite) *objects.RegistrationInvite {
 	if row.Edges.Project != nil {
 		name = row.Edges.Project.Name
 	}
-	return &objects.RegistrationInvite{ID: row.ID, ProjectID: row.ProjectID, GroupName: name, MaxUses: row.MaxUses, UsedUses: row.UsedUses, ExpiresAt: row.ExpiresAt, CreatedAt: row.CreatedAt, Status: status}
+	return &objects.RegistrationInvite{
+		ID:        row.ID,
+		ProjectID: row.ProjectID,
+		GroupName: name,
+		MaxUses:   row.MaxUses,
+		UsedUses:  row.UsedUses,
+		ExpiresAt: row.ExpiresAt,
+		CreatedAt: row.CreatedAt,
+		Status:    status,
+		Cohort:    row.Cohort,
+		Note:      row.Note,
+	}
 }
 
 func (s *AuthService) CreateRegistrationInvite(ctx context.Context, input objects.RegistrationInviteInput) (*objects.GeneratedRegistrationInvite, error) {
@@ -112,6 +123,14 @@ func (s *AuthService) CreateRegistrationInvite(ctx context.Context, input object
 	if input.ExpiresAt != nil && !input.ExpiresAt.After(time.Now()) {
 		return nil, fmt.Errorf("expiry must be in the future")
 	}
+	cohort := strings.TrimSpace(input.Cohort)
+	note := strings.TrimSpace(input.Note)
+	if len(cohort) > 64 {
+		return nil, fmt.Errorf("cohort must be at most 64 characters")
+	}
+	if len(note) > 256 {
+		return nil, fmt.Errorf("note must be at most 256 characters")
+	}
 	ctx = authz.WithSystemBypass(ctx, "admin-create-registration-invite")
 	client := s.entFromContext(ctx)
 	g, err := client.Project.Get(ctx, input.ProjectID)
@@ -123,7 +142,15 @@ func (s *AuthService) CreateRegistrationInvite(ctx context.Context, input object
 		return nil, err
 	}
 	code := "axinv_" + base64.RawURLEncoding.EncodeToString(random)
-	row, err := client.RegistrationInvite.Create().SetDigest(inviteDigest(code)).SetProjectID(g.ID).SetCreatedByID(u.ID).SetMaxUses(input.MaxUses).SetNillableExpiresAt(input.ExpiresAt).Save(ctx)
+	row, err := client.RegistrationInvite.Create().
+		SetDigest(inviteDigest(code)).
+		SetProjectID(g.ID).
+		SetCreatedByID(u.ID).
+		SetMaxUses(input.MaxUses).
+		SetNillableExpiresAt(input.ExpiresAt).
+		SetCohort(cohort).
+		SetNote(note).
+		Save(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -232,14 +259,37 @@ func (s *AuthService) RegisterWithInvite(ctx context.Context, input objects.Regi
 		if exists {
 			return ErrRegistrationEmail
 		}
-		u, err := client.User.Create().SetEmail(input.Email).SetPassword(hash).SetFirstName(input.FirstName).SetLastName(input.LastName).SetAccessMode(user.AccessModePortal).SetIsOwner(false).SetScopes([]string{}).Save(ctx)
+		u, err := client.User.Create().
+			SetEmail(input.Email).
+			SetPassword(hash).
+			SetFirstName(input.FirstName).
+			SetLastName(input.LastName).
+			SetAccessMode(user.AccessModePortal).
+			SetCohort(row.Cohort).
+			SetIsOwner(false).
+			SetScopes([]string{}).
+			Save(ctx)
 		if ent.IsConstraintError(err) {
 			return ErrRegistrationEmail
 		}
 		if err != nil {
 			return err
 		}
-		return client.UserProject.Create().SetUserID(u.ID).SetProjectID(row.ProjectID).SetIsOwner(false).SetScopes([]string{}).Exec(ctx)
+		if err := client.UserProject.Create().SetUserID(u.ID).SetProjectID(row.ProjectID).SetIsOwner(false).SetScopes([]string{}).Exec(ctx); err != nil {
+			return err
+		}
+		keyPrefix := "ah"
+		if s.APIKeyService != nil && strings.TrimSpace(s.APIKeyService.keyPrefix) != "" {
+			keyPrefix = s.APIKeyService.keyPrefix
+		}
+		subKey, err := createPortalSubscriptionKeyInTx(ctx, client, u.ID, row.ProjectID, keyPrefix)
+		if err != nil {
+			return err
+		}
+		if _, _, err := createPortalSubscriptionRowInTx(ctx, client, s.SystemService, s.PortalLab, u.ID, row.ProjectID, subKey.ID); err != nil {
+			return err
+		}
+		return nil
 	})
 }
 

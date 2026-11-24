@@ -30,6 +30,22 @@ models:
     model: github.com/looplj/axonhub/internal/objects.PortalSettings
   PortalDocument:
     model: github.com/looplj/axonhub/internal/objects.PortalDocument
+  PortalModelSeriesRule:
+    model: github.com/looplj/axonhub/internal/objects.PortalModelSeriesRule
+  PortalDownloadLink:
+    model: github.com/looplj/axonhub/internal/objects.PortalDownloadLink
+  PortalOnboardingStep:
+    model: github.com/looplj/axonhub/internal/objects.PortalOnboardingStep
+  PortalOnboardingSettings:
+    model: github.com/looplj/axonhub/internal/objects.PortalOnboardingSettings
+  PortalSubscriptionView:
+    model: github.com/looplj/axonhub/internal/objects.PortalSubscriptionView
+  PortalQuotaWindow:
+    model: github.com/looplj/axonhub/internal/objects.PortalQuotaWindow
+  PortalSeriesQuota:
+    model: github.com/looplj/axonhub/internal/objects.PortalSeriesQuota
+  PortalSkillItem:
+    model: github.com/looplj/axonhub/internal/objects.PortalSkillItem
   PortalDashboard:
     model: github.com/looplj/axonhub/internal/objects.PortalDashboard
   PortalModelUsage:

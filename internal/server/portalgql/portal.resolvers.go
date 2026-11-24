@@ -40,6 +40,11 @@ func (r *mutationResolver) RevealKey(ctx context.Context, id int) (string, error
 	return r.Service.RevealKey(ctx, id)
 }
 
+// RotateSubscription is the resolver for the rotateSubscription field.
+func (r *mutationResolver) RotateSubscription(ctx context.Context, projectID int, rotateKey bool) (*objects.PortalSubscriptionView, error) {
+	return r.Service.RotateSubscription(ctx, projectID, rotateKey)
+}
+
 // UpdateProfile is the resolver for the updateProfile field.
 func (r *mutationResolver) UpdateProfile(ctx context.Context, firstName *string, lastName *string, preferLanguage *string) (*objects.PortalIdentity, error) {
 	u, err := r.Users.UpdateOwnProfile(ctx, ent.UpdateUserInput{FirstName: firstName, LastName: lastName, PreferLanguage: preferLanguage})
@@ -107,6 +112,21 @@ func (r *queryResolver) Dashboard(ctx context.Context, projectID *int, period st
 // Content is the resolver for the content field.
 func (r *queryResolver) Content(ctx context.Context) (*objects.PortalSettings, error) {
 	return r.Service.Content(ctx)
+}
+
+// Subscription is the resolver for the subscription field.
+func (r *queryResolver) Subscription(ctx context.Context, projectID int) (*objects.PortalSubscriptionView, error) {
+	return r.Service.Subscription(ctx, projectID)
+}
+
+// PoolQuotas is the resolver for the poolQuotas field.
+func (r *queryResolver) PoolQuotas(ctx context.Context, projectID int) ([]*objects.PortalSeriesQuota, error) {
+	return r.Service.PoolQuotas(ctx, projectID)
+}
+
+// Skills is the resolver for the skills field.
+func (r *queryResolver) Skills(ctx context.Context) ([]*objects.PortalSkillItem, error) {
+	return r.Service.Skills(ctx)
 }
 
 // Mutation returns MutationResolver implementation.

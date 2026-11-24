@@ -35,5 +35,8 @@ var Module = fx.Module("api",
 	fx.Provide(NewRequestPreviewHandlers),
 	fx.Provide(NewManagementHandlers),
 	fx.Provide(NewDiagnosticsHandlers),
+	fx.Provide(NewPortalSubHandlers),
+	fx.Provide(NewPortalSkillsHandlers),
+	fx.Provide(NewKikiTelemetryHandlers),
 	fx.Invoke(initLogger),
 )

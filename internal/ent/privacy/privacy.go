@@ -351,6 +351,30 @@ func (f DataStorageMutationRuleFunc) EvalMutation(ctx context.Context, m ent.Mut
 	return Denyf("ent/privacy: unexpected mutation type %T, expect *ent.DataStorageMutation", m)
 }
 
+// The KikiTelemetryEventQueryRuleFunc type is an adapter to allow the use of ordinary
+// functions as a query rule.
+type KikiTelemetryEventQueryRuleFunc func(context.Context, *ent.KikiTelemetryEventQuery) error
+
+// EvalQuery return f(ctx, q).
+func (f KikiTelemetryEventQueryRuleFunc) EvalQuery(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.KikiTelemetryEventQuery); ok {
+		return f(ctx, q)
+	}
+	return Denyf("ent/privacy: unexpected query type %T, expect *ent.KikiTelemetryEventQuery", q)
+}
+
+// The KikiTelemetryEventMutationRuleFunc type is an adapter to allow the use of ordinary
+// functions as a mutation rule.
+type KikiTelemetryEventMutationRuleFunc func(context.Context, *ent.KikiTelemetryEventMutation) error
+
+// EvalMutation calls f(ctx, m).
+func (f KikiTelemetryEventMutationRuleFunc) EvalMutation(ctx context.Context, m ent.Mutation) error {
+	if m, ok := m.(*ent.KikiTelemetryEventMutation); ok {
+		return f(ctx, m)
+	}
+	return Denyf("ent/privacy: unexpected mutation type %T, expect *ent.KikiTelemetryEventMutation", m)
+}
+
 // The ManagedObservabilityStateQueryRuleFunc type is an adapter to allow the use of ordinary
 // functions as a query rule.
 type ManagedObservabilityStateQueryRuleFunc func(context.Context, *ent.ManagedObservabilityStateQuery) error
@@ -493,6 +517,30 @@ func (f PendingUsageMutationRuleFunc) EvalMutation(ctx context.Context, m ent.Mu
 		return f(ctx, m)
 	}
 	return Denyf("ent/privacy: unexpected mutation type %T, expect *ent.PendingUsageMutation", m)
+}
+
+// The PortalSubscriptionQueryRuleFunc type is an adapter to allow the use of ordinary
+// functions as a query rule.
+type PortalSubscriptionQueryRuleFunc func(context.Context, *ent.PortalSubscriptionQuery) error
+
+// EvalQuery return f(ctx, q).
+func (f PortalSubscriptionQueryRuleFunc) EvalQuery(ctx context.Context, q ent.Query) error {
+	if q, ok := q.(*ent.PortalSubscriptionQuery); ok {
+		return f(ctx, q)
+	}
+	return Denyf("ent/privacy: unexpected query type %T, expect *ent.PortalSubscriptionQuery", q)
+}
+
+// The PortalSubscriptionMutationRuleFunc type is an adapter to allow the use of ordinary
+// functions as a mutation rule.
+type PortalSubscriptionMutationRuleFunc func(context.Context, *ent.PortalSubscriptionMutation) error
+
+// EvalMutation calls f(ctx, m).
+func (f PortalSubscriptionMutationRuleFunc) EvalMutation(ctx context.Context, m ent.Mutation) error {
+	if m, ok := m.(*ent.PortalSubscriptionMutation); ok {
+		return f(ctx, m)
+	}
+	return Denyf("ent/privacy: unexpected mutation type %T, expect *ent.PortalSubscriptionMutation", m)
 }
 
 // The ProjectQueryRuleFunc type is an adapter to allow the use of ordinary
@@ -910,6 +958,8 @@ func queryFilter(q ent.Query) (Filter, error) {
 		return q.Filter(), nil
 	case *ent.DataStorageQuery:
 		return q.Filter(), nil
+	case *ent.KikiTelemetryEventQuery:
+		return q.Filter(), nil
 	case *ent.ManagedObservabilityStateQuery:
 		return q.Filter(), nil
 	case *ent.ModelQuery:
@@ -921,6 +971,8 @@ func queryFilter(q ent.Query) (Filter, error) {
 	case *ent.OutboundProxyQuery:
 		return q.Filter(), nil
 	case *ent.PendingUsageQuery:
+		return q.Filter(), nil
+	case *ent.PortalSubscriptionQuery:
 		return q.Filter(), nil
 	case *ent.ProjectQuery:
 		return q.Filter(), nil
@@ -979,6 +1031,8 @@ func mutationFilter(m ent.Mutation) (Filter, error) {
 		return m.Filter(), nil
 	case *ent.DataStorageMutation:
 		return m.Filter(), nil
+	case *ent.KikiTelemetryEventMutation:
+		return m.Filter(), nil
 	case *ent.ManagedObservabilityStateMutation:
 		return m.Filter(), nil
 	case *ent.ModelMutation:
@@ -990,6 +1044,8 @@ func mutationFilter(m ent.Mutation) (Filter, error) {
 	case *ent.OutboundProxyMutation:
 		return m.Filter(), nil
 	case *ent.PendingUsageMutation:
+		return m.Filter(), nil
+	case *ent.PortalSubscriptionMutation:
 		return m.Filter(), nil
 	case *ent.ProjectMutation:
 		return m.Filter(), nil

@@ -1643,6 +1643,7 @@ type CreateUserInput struct {
 	LastName       *string
 	Avatar         *string
 	IsOwner        *bool
+	Cohort         *string
 	Scopes         []string
 	ProjectIDs     []int
 	RoleIDs        []int
@@ -1669,6 +1670,9 @@ func (i *CreateUserInput) Mutate(m *UserMutation) {
 	}
 	if v := i.IsOwner; v != nil {
 		m.SetIsOwner(*v)
+	}
+	if v := i.Cohort; v != nil {
+		m.SetCohort(*v)
 	}
 	if v := i.Scopes; v != nil {
 		m.SetScopes(v)
@@ -1698,6 +1702,8 @@ type UpdateUserInput struct {
 	ClearAvatar      bool
 	Avatar           *string
 	IsOwner          *bool
+	ClearCohort      bool
+	Cohort           *string
 	ClearScopes      bool
 	Scopes           []string
 	AppendScopes     []string
@@ -1737,6 +1743,12 @@ func (i *UpdateUserInput) Mutate(m *UserMutation) {
 	}
 	if v := i.IsOwner; v != nil {
 		m.SetIsOwner(*v)
+	}
+	if i.ClearCohort {
+		m.ClearCohort()
+	}
+	if v := i.Cohort; v != nil {
+		m.SetCohort(*v)
 	}
 	if i.ClearScopes {
 		m.ClearScopes()

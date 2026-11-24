@@ -2459,6 +2459,10 @@ input CreateUserInput {
   avatar: String
   isOwner: Boolean
   """
+  Optional cohort label copied from the registration invite.
+  """
+  cohort: String
+  """
   User scopes in system level: write_channels, read_channels, add_users, read_users, etc.
   """
   scopes: [String!]
@@ -7012,6 +7016,11 @@ input UpdateUserInput {
   clearAvatar: Boolean
   isOwner: Boolean
   """
+  Optional cohort label copied from the registration invite.
+  """
+  cohort: String
+  clearCohort: Boolean
+  """
   User scopes in system level: write_channels, read_channels, add_users, read_users, etc.
   """
   scopes: [String!]
@@ -7508,6 +7517,10 @@ type User implements Node {
   avatar: String
   isOwner: Boolean!
   accessMode: UserAccessMode!
+  """
+  Optional cohort label copied from the registration invite.
+  """
+  cohort: String
   """
   User scopes in system level: write_channels, read_channels, add_users, read_users, etc.
   """
@@ -8035,6 +8048,24 @@ input UserWhereInput {
   accessModeNEQ: UserAccessMode
   accessModeIn: [UserAccessMode!]
   accessModeNotIn: [UserAccessMode!]
+  """
+  cohort field predicates
+  """
+  cohort: String
+  cohortNEQ: String
+  cohortIn: [String!]
+  cohortNotIn: [String!]
+  cohortGT: String
+  cohortGTE: String
+  cohortLT: String
+  cohortLTE: String
+  cohortContains: String
+  cohortHasPrefix: String
+  cohortHasSuffix: String
+  cohortIsNil: Boolean
+  cohortNotNil: Boolean
+  cohortEqualFold: String
+  cohortContainsFold: String
   """
   projects edge predicates
   """

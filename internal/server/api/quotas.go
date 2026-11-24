@@ -150,7 +150,7 @@ func (handlers *OpenAIHandlers) writeQuotaModelInternalError(c *gin.Context, req
 
 func openAIQuotaExposureEnabled(ctx context.Context) bool {
 	key, ok := contexts.GetAPIKey(ctx)
-	return ok && key != nil && key.ExposeUpstreamKeyQuota
+	return ok && key != nil && !key.PortalManaged && key.ExposeUpstreamKeyQuota
 }
 
 func (handlers *OpenAIHandlers) attachOpenAIModelQuota(ctx context.Context, model *OpenAIModel, modelID string) error {
@@ -158,7 +158,7 @@ func (handlers *OpenAIHandlers) attachOpenAIModelQuota(ctx context.Context, mode
 		return nil
 	}
 	key, ok := contexts.GetAPIKey(ctx)
-	if !ok || key == nil || !key.ExposeUpstreamKeyQuota {
+	if !ok || key == nil || key.PortalManaged || !key.ExposeUpstreamKeyQuota {
 		return nil
 	}
 	channels, err := handlers.ModelService.ModelQuotaChannels(ctx, key, modelID, nil)
@@ -245,7 +245,7 @@ func (handlers *OpenAIHandlers) attachOpenAIModelQuota(ctx context.Context, mode
 func (handlers *OpenAIHandlers) writeQuotaExposure(c *gin.Context) {
 	ctx := c.Request.Context()
 	apiKey, ok := contexts.GetAPIKey(ctx)
-	if !ok || apiKey == nil || !apiKey.ExposeUpstreamKeyQuota {
+	if !ok || apiKey == nil || apiKey.PortalManaged || !apiKey.ExposeUpstreamKeyQuota {
 		c.JSON(http.StatusForbidden, gin.H{"error": quotaExposureError{
 			Code:    quotaExposureDisabledCode,
 			Message: quotaExposureDisabledMessage,

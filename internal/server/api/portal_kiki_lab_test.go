@@ -1,0 +1,929 @@
+package api
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	toml "github.com/pelletier/go-toml/v2"
+	"github.com/stretchr/testify/require"
+
+	"github.com/looplj/axonhub/internal/authz"
+	"github.com/looplj/axonhub/internal/ent"
+	"github.com/looplj/axonhub/internal/ent/apikey"
+	"github.com/looplj/axonhub/internal/ent/channel"
+	"github.com/looplj/axonhub/internal/ent/enttest"
+	entmodel "github.com/looplj/axonhub/internal/ent/model"
+	"github.com/looplj/axonhub/internal/ent/portalsubscription"
+	"github.com/looplj/axonhub/internal/ent/providerquotastatus"
+	"github.com/looplj/axonhub/internal/ent/user"
+	"github.com/looplj/axonhub/internal/ent/userproject"
+	"github.com/looplj/axonhub/internal/objects"
+	"github.com/looplj/axonhub/internal/pkg/xcache"
+	"github.com/looplj/axonhub/internal/server/biz"
+	"github.com/looplj/axonhub/internal/server/gql"
+	"github.com/looplj/axonhub/internal/server/middleware"
+	"github.com/looplj/axonhub/internal/server/portalgql"
+	"github.com/looplj/axonhub/llm/transformer/openai/responses"
+)
+
+func readTarGzEntriesAndModes(t *testing.T, raw []byte) (map[string]string, map[string]int64) {
+	t.Helper()
+	gz, err := gzip.NewReader(bytes.NewReader(raw))
+	require.NoError(t, err)
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	out := make(map[string]string)
+	modes := make(map[string]int64)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		require.NoError(t, err)
+		data, err := io.ReadAll(tr)
+		require.NoError(t, err)
+		out[hdr.Name] = string(data)
+		modes[hdr.Name] = hdr.Mode
+	}
+	return out, modes
+}
+
+func readTarGzEntries(t *testing.T, raw []byte) map[string]string {
+	entries, _ := readTarGzEntriesAndModes(t, raw)
+	return entries
+}
+
+func makeTestTarGz(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for name, content := range files {
+		require.NoError(t, tw.WriteHeader(&tar.Header{
+			Name:     name,
+			Mode:     0o644,
+			Size:     int64(len(content)),
+			Typeflag: tar.TypeReg,
+		}))
+		_, err := tw.Write([]byte(content))
+		require.NoError(t, err)
+	}
+	require.NoError(t, tw.Close())
+	require.NoError(t, gz.Close())
+	return buf.Bytes()
+}
+
+func TestLabPortal_CohortInviteAtomicSubscriptionTGZAndRotation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := enttest.NewEntClient(t, "sqlite3", "file:lab-sub-"+uuid.NewString()+"?mode=memory&_fk=1")
+	defer db.Close()
+	ctx := ent.NewContext(authz.WithTestBypass(t.Context()), db)
+	cache := xcache.Config{Mode: xcache.ModeMemory}
+
+	system := biz.NewSystemService(biz.SystemServiceParams{Ent: db, CacheConfig: cache})
+	db.System.Create().SetKey(biz.SystemKeySecretKey).SetValue("lab-test-jwt-secret").SaveX(ctx)
+	users := biz.NewUserService(biz.UserServiceParams{Ent: db, CacheConfig: cache})
+	projects := biz.NewProjectService(biz.ProjectServiceParams{Ent: db, CacheConfig: cache})
+	keys := biz.NewAPIKeyService(biz.APIKeyServiceParams{Ent: db, CacheConfig: cache, ProjectService: projects, KeyPrefix: "ah"})
+	defer keys.Stop()
+
+	labCfg := biz.PortalLabConfig{
+		SubscriptionSecret: "pinned-test-hmac-secret",
+		PublicOrigin:       "https://api.zjuam.art",
+		BasePackPath:       filepath.Join(t.TempDir(), "custom-base.tgz"),
+	}
+	baseCfgToml := `default_provider = "axon"
+default_model = "claude-opus-5-5"
+
+[error_telemetry]
+enabled = true
+endpoint = "https://api.zjuam.art/v1/kiki/telemetry"
+
+[providers.axon]
+type = "anthropic"
+base_url = "https://api.zjuam.art/v1"
+default_model = "claude-opus-5-5"
+credential_id = "axon"
+
+[models.gemini-4-neon]
+provider = "axon"
+model = "gemini-4-neon"
+
+[models.'gpt-6.2-sol'] # literal-quoted key with trailing comment
+provider = "axon"
+model = "gpt-6.2-sol"
+
+[models.'gpt-6.2-sol'.request_identity]
+preset = "codex_compatible"
+
+[models.claude-opus-5-5] # trailing comment
+provider = "axon"
+model = "claude-opus-5-5"
+
+# Allowed alias name pointing to a DISALLOWED request model must be stripped!
+models.gemini-4-neon-spoof.provider = "axon"
+models.gemini-4-neon-spoof.model = "claude-opus-5-5"
+
+[nb_search.credential_slots."exa.axon"]
+provider_id = "exa"
+env = "NB_SEARCH_EXA_AXON_API_KEY"
+
+[nb_search.provider_instances."exa.axon"]
+provider_id = "exa"
+enabled = true
+base_url = "https://api.zjuam.art/raw/68"
+credential_slot_id = "exa.axon"
+`
+	require.NoError(t, os.WriteFile(labCfg.BasePackPath, makeTestTarGz(t, map[string]string{
+		"config/config.toml": baseCfgToml,
+		"AGENTS.md":          "# Lab Guide\n",
+	}), 0o600))
+
+	auth := biz.NewAuthService(biz.AuthServiceParams{Ent: db, SystemService: system, UserService: users, APIKeyService: keys, PortalLab: labCfg})
+	owner := db.User.Create().SetEmail("owner@zjuam.art").SetPassword("unused").SetIsOwner(true).SaveX(ctx)
+
+	ch := db.Channel.Create().
+		SetName("MySub-anti").
+		SetType(channel.TypeOpenaiResponses).
+		SetBaseURL("http://127.0.0.1:1").
+		SetCredentials(objects.ChannelCredentials{APIKey: "upstream-secret"}).
+		SetSupportedModels([]string{"gemini-4-neon", "gpt-6.2-sol"}).
+		SetDefaultTestModel("gemini-4-neon").
+		SaveX(ctx)
+	outbound, err := responses.NewOutboundTransformer(ch.BaseURL, "upstream-secret")
+	require.NoError(t, err)
+	channels := biz.NewChannelServiceForTest(db)
+	defer channels.Stop()
+	channels.SetEnabledChannelsForTest([]*biz.Channel{{Channel: ch, Outbound: outbound}})
+
+	// Project allows gemini-4-neon and gpt-6.2-sol, but NOT claude-opus-5-5.
+	allowedModels := []string{"gemini-4-neon", "gpt-6.2-sol"}
+	group := db.Project.Create().
+		SetName("Lab 2026").
+		SetProfiles(&objects.ProjectProfiles{
+			ActiveProfile: "default",
+			Profiles:      []objects.ProjectProfile{{Name: "default", ModelIDs: &allowedModels, ChannelIDs: []int{ch.ID}}},
+		}).
+		SaveX(ctx)
+
+	models := biz.NewModelService(biz.ModelServiceParams{Ent: db, SystemService: system, ChannelService: channels})
+	quota := biz.NewQuotaService(db, system)
+	portal := biz.NewPortalService(biz.PortalServiceParams{
+		Ent:       db,
+		Keys:      keys,
+		Models:    models,
+		Quota:     quota,
+		System:    system,
+		Auth:      auth,
+		Users:     users,
+		PortalLab: labCfg,
+	})
+	pgql := portalgql.NewGraphqlHandlers(portal, users)
+	agql := gql.NewGraphqlHandlers(gql.Dependencies{Ent: db, AuthService: auth, UserService: users, ProjectService: projects, SystemService: system})
+	authHandlers := NewAuthHandlers(AuthHandlersParams{AuthService: auth})
+	subHandlers := NewPortalSubHandlers(PortalSubHandlersParams{PortalService: portal})
+
+	router := gin.New()
+	router.Use(middleware.WithEntClient(db))
+	router.POST("/admin/auth/signup", authHandlers.SignUp)
+	router.POST("/admin/auth/signin", authHandlers.SignIn)
+	router.GET("/api/sub/:tokenWithExt", subHandlers.Download)
+	router.POST("/portal/graphql", middleware.WithJWTAuth(auth), func(c *gin.Context) { pgql.Graphql.ServeHTTP(c.Writer, c.Request) })
+	router.POST("/admin/graphql", middleware.WithJWTAuth(auth), middleware.WithLegacyUser(), middleware.WithProjectID(), func(c *gin.Context) { agql.Graphql.ServeHTTP(c.Writer, c.Request) })
+
+	adminToken, err := auth.GenerateJWTToken(ctx, owner)
+	require.NoError(t, err)
+
+	doJSON := func(method, path, token string, payload any) *httptest.ResponseRecorder {
+		raw, err := json.Marshal(payload)
+		require.NoError(t, err)
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Project-ID", fmt.Sprintf("gid://axonhub/Project/%d", group.ID))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Enable invitation registration and create a cohort-tagged invite.
+	rec := doJSON("POST", "/admin/graphql", adminToken, map[string]any{"query": `mutation{setInvitationRegistration(enabled:true)}`})
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	rec = doJSON("POST", "/admin/graphql", adminToken, map[string]any{
+		"query":     `mutation($p:Int!){createRegistrationInvite(input:{projectID:$p,maxUses:2,cohort:"2026-fall-nlp",note:"NLP cohort"}){code invite{id cohort note status}}}`,
+		"variables": map[string]any{"p": group.ID},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var invResp struct {
+		Data struct {
+			CreateRegistrationInvite struct {
+				Code   string
+				Invite objects.RegistrationInvite
+			}
+		}
+		Errors json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &invResp))
+	require.Empty(t, invResp.Errors)
+	require.Equal(t, "2026-fall-nlp", invResp.Data.CreateRegistrationInvite.Invite.Cohort)
+	require.Equal(t, "NLP cohort", invResp.Data.CreateRegistrationInvite.Invite.Note)
+
+	// Sign up: atomically creates User (with cohort) + UserProject + APIKey (expose_upstream_key_quota=false) + PortalSubscription.
+	rec = doJSON("POST", "/admin/auth/signup", "", map[string]any{
+		"email":           "alice@zjuam.art",
+		"password":        "NotMyCommonPass123!",
+		"confirmPassword": "NotMyCommonPass123!",
+		"firstName":       "Alice",
+		"lastName":        "Chen",
+		"inviteCode":      invResp.Data.CreateRegistrationInvite.Code,
+	})
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	u := db.User.Query().Where(user.EmailEQ("alice@zjuam.art")).OnlyX(ctx)
+	require.Equal(t, "2026-fall-nlp", u.Cohort)
+	require.Equal(t, user.AccessModePortal, u.AccessMode)
+
+	boundKeys := db.APIKey.Query().Where(apikey.UserIDEQ(u.ID), apikey.ProjectIDEQ(group.ID)).AllX(ctx)
+	require.Len(t, boundKeys, 1)
+	boundKey := boundKeys[0]
+	require.Equal(t, apikey.TypePersonal, boundKey.Type)
+	require.True(t, boundKey.PortalManaged)
+	require.False(t, boundKey.ExposeUpstreamKeyQuota)
+	require.Equal(t, biz.DefaultSubscriptionAPIKeyName, boundKey.Name)
+
+	subRow := db.PortalSubscription.Query().Where(portalsubscription.UserIDEQ(u.ID), portalsubscription.ProjectIDEQ(group.ID)).OnlyX(ctx)
+	require.Equal(t, boundKey.ID, subRow.APIKeyID)
+	require.Len(t, subRow.Nonce, 64)
+	require.Len(t, subRow.TokenDigest, 64)
+
+	// Query /portal/graphql subscription(projectID) twice -> deterministic & idempotent.
+	userToken, err := auth.GenerateJWTToken(ctx, u)
+	require.NoError(t, err)
+	fetchSub := func() objects.PortalSubscriptionView {
+		r := doJSON("POST", "/portal/graphql", userToken, map[string]any{
+			"query": fmt.Sprintf(`{subscription(projectID:%d){subscriptionURL kikiSchemeURL cliCommand maskedKey keyID cohort updatedAt}}`, group.ID),
+		})
+		require.Equal(t, http.StatusOK, r.Code, r.Body.String())
+		var body struct {
+			Data   struct{ Subscription objects.PortalSubscriptionView }
+			Errors json.RawMessage
+		}
+		require.NoError(t, json.Unmarshal(r.Body.Bytes(), &body))
+		require.Empty(t, body.Errors, r.Body.String())
+		return body.Data.Subscription
+	}
+	sub1 := fetchSub()
+	sub2 := fetchSub()
+	require.Equal(t, sub1.SubscriptionURL, sub2.SubscriptionURL)
+	require.Equal(t, "2026-fall-nlp", sub1.Cohort)
+	require.Equal(t, boundKey.ID, sub1.KeyID)
+	require.True(t, strings.HasPrefix(sub1.SubscriptionURL, "https://api.zjuam.art/api/sub/"))
+	require.True(t, strings.HasSuffix(sub1.SubscriptionURL, ".tgz"))
+	require.True(t, strings.HasPrefix(sub1.KikiSchemeURL, "kiki://subscribe?url="))
+	require.Contains(t, sub1.CLICommand, "kiki space subscribe")
+	// Raw sub_token is never stored in PortalSubscription row!
+	rawToken := strings.TrimSuffix(strings.TrimPrefix(sub1.SubscriptionURL, "https://api.zjuam.art/api/sub/"), ".tgz")
+	require.True(t, biz.IsValidHex64(rawToken))
+	require.NotEqual(t, rawToken, subRow.TokenDigest)
+	require.NotEqual(t, rawToken, subRow.Nonce)
+	require.Equal(t, biz.SubscriptionTokenDigest(rawToken), subRow.TokenDigest)
+
+	// GET /api/sub/<token>.tgz twice -> byte-identical deterministic .tgz + strong ETag + credentials injected + model filtered.
+	getSub := func(tokenPath, ifNoneMatch string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/sub/"+tokenPath, nil)
+		if ifNoneMatch != "" {
+			req.Header.Set("If-None-Match", ifNoneMatch)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	dl1 := getSub(rawToken+".tgz", "")
+	require.Equal(t, http.StatusOK, dl1.Code)
+	require.Equal(t, "application/gzip", dl1.Header().Get("Content-Type"))
+	require.Equal(t, "private, no-store", dl1.Header().Get("Cache-Control"))
+	require.Equal(t, "nosniff", dl1.Header().Get("X-Content-Type-Options"))
+	etag1 := dl1.Header().Get("ETag")
+	require.True(t, strings.HasPrefix(etag1, `"sha256-`))
+
+	dl2 := getSub(rawToken+".tgz", "")
+	require.Equal(t, http.StatusOK, dl2.Code)
+	require.Equal(t, dl1.Body.Bytes(), dl2.Body.Bytes(), "rendered .tgz must be 100% byte-deterministic")
+	require.Equal(t, etag1, dl2.Header().Get("ETag"))
+
+	entries, modes := readTarGzEntriesAndModes(t, dl1.Body.Bytes())
+	require.Contains(t, entries, "credentials/credentials.toml")
+	require.Equal(t, int64(0o600), modes["credentials/credentials.toml"], "credentials.toml must be packed with 0600 permissions")
+	require.Equal(t, int64(0o644), modes["config/config.toml"])
+	require.Contains(t, entries["credentials/credentials.toml"], boundKey.Key)
+	require.Contains(t, entries["credentials/credentials.toml"], "[pool.axon]")
+	require.Contains(t, entries["credentials/credentials.toml"], "[providers.axon]")
+	require.Contains(t, entries["credentials/credentials.toml"], `[nb_search_gui."exa.axon"]`, "AxonHub-hosted nb_search slot must receive one-key binding")
+	require.Contains(t, entries["credentials/credentials.toml"], `env = "NB_SEARCH_EXA_AXON_API_KEY"`)
+
+	// Parse rendered config/config.toml structurally to prove F5 invariants.
+	var parsedCfg map[string]any
+	require.NoError(t, toml.Unmarshal([]byte(entries["config/config.toml"]), &parsedCfg))
+	require.Equal(t, "gemini-4-neon", parsedCfg["default_model"], "disallowed top-level default_model must reconcile to an allowed model")
+	providersMap := parsedCfg["providers"].(map[string]any)
+	axonMap := providersMap["axon"].(map[string]any)
+	require.Equal(t, "gemini-4-neon", axonMap["default_model"], "disallowed [providers.axon].default_model must reconcile to an allowed model")
+	modelsMap := parsedCfg["models"].(map[string]any)
+	require.Contains(t, modelsMap, "gemini-4-neon")
+	require.Contains(t, modelsMap, "gpt-6.2-sol")
+	require.NotContains(t, modelsMap, "claude-opus-5-5", "disallowed models must be stripped")
+	require.NotContains(t, modelsMap, "gemini-4-neon-spoof", "dotted alias targeting disallowed model must be stripped")
+	require.Contains(t, parsedCfg, "nb_search")
+	require.Contains(t, parsedCfg, "error_telemetry")
+
+	// If-None-Match (exact, weak, and list) -> 304 Not Modified with empty body + <25ms cached fast-path.
+	t0 := time.Now()
+	for _, inm := range []string{etag1, "W/" + etag1, `"other", ` + etag1} {
+		r304 := getSub(rawToken+".tgz", inm)
+		require.Equal(t, http.StatusNotModified, r304.Code, "If-None-Match=%s", inm)
+		require.Empty(t, r304.Body.Bytes())
+		require.Equal(t, "private, no-store", r304.Header().Get("Cache-Control"))
+	}
+	require.Less(t, time.Since(t0), 75*time.Millisecond, "3 cached 304 polls must stay well within 25ms p95 budget")
+
+	// Hot-reload base pack on disk -> ETag updates without restart.
+	time.Sleep(15 * time.Millisecond)
+	require.NoError(t, os.WriteFile(labCfg.BasePackPath, makeTestTarGz(t, map[string]string{
+		"config/config.toml": baseCfgToml + "\n# updated\n",
+		"AGENTS.md":          "# Updated Lab Guide\n",
+	}), 0o600))
+	dlUpdated := getSub(rawToken+".tgz", etag1)
+	require.Equal(t, http.StatusOK, dlUpdated.Code)
+	require.NotEqual(t, etag1, dlUpdated.Header().Get("ETag"))
+	require.Contains(t, readTarGzEntries(t, dlUpdated.Body.Bytes())["AGENTS.md"], "Updated Lab Guide")
+
+	// Rotate subscription WITHOUT rotating key: old token gets 404 even with matching ETag!
+	rotRec := doJSON("POST", "/portal/graphql", userToken, map[string]any{
+		"query": fmt.Sprintf(`mutation{rotateSubscription(projectID:%d,rotateKey:false){subscriptionURL maskedKey keyID}}`, group.ID),
+	})
+	require.Equal(t, http.StatusOK, rotRec.Code, rotRec.Body.String())
+	var rotBody struct {
+		Data struct {
+			RotateSubscription objects.PortalSubscriptionView
+		}
+	}
+	require.NoError(t, json.Unmarshal(rotRec.Body.Bytes(), &rotBody))
+	newToken := strings.TrimSuffix(strings.TrimPrefix(rotBody.Data.RotateSubscription.SubscriptionURL, "https://api.zjuam.art/api/sub/"), ".tgz")
+	require.NotEqual(t, rawToken, newToken)
+
+	oldAfterRot := getSub(rawToken+".tgz", dlUpdated.Header().Get("ETag"))
+	require.Equal(t, http.StatusNotFound, oldAfterRot.Code, "revoked token must return 404 BEFORE If-None-Match")
+
+	newAfterRot := getSub(newToken+".tgz", "")
+	require.Equal(t, http.StatusOK, newAfterRot.Code)
+	require.Contains(t, readTarGzEntries(t, newAfterRot.Body.Bytes())["credentials/credentials.toml"], boundKey.Key)
+
+	// Rotate subscription WITH key rotation: bound API key secret rotates in place.
+	rotKeyRec := doJSON("POST", "/portal/graphql", userToken, map[string]any{
+		"query": fmt.Sprintf(`mutation{rotateSubscription(projectID:%d,rotateKey:true){subscriptionURL maskedKey keyID}}`, group.ID),
+	})
+	require.Equal(t, http.StatusOK, rotKeyRec.Code, rotKeyRec.Body.String())
+	require.NoError(t, json.Unmarshal(rotKeyRec.Body.Bytes(), &rotBody))
+	newestToken := strings.TrimSuffix(strings.TrimPrefix(rotBody.Data.RotateSubscription.SubscriptionURL, "https://api.zjuam.art/api/sub/"), ".tgz")
+	refreshedKey := db.APIKey.GetX(ctx, boundKey.ID)
+	require.NotEqual(t, boundKey.Key, refreshedKey.Key)
+	require.False(t, refreshedKey.ExposeUpstreamKeyQuota)
+
+	dlNewest := getSub(newestToken+".tgz", "")
+	require.Equal(t, http.StatusOK, dlNewest.Code)
+	require.Contains(t, readTarGzEntries(t, dlNewest.Body.Bytes())["credentials/credentials.toml"], refreshedKey.Key)
+	newestETag := dlNewest.Header().Get("ETag")
+
+	// Disabling the key makes GET /api/sub return 404 even with matching If-None-Match.
+	db.APIKey.UpdateOneID(boundKey.ID).SetStatus(apikey.StatusDisabled).SaveX(ctx)
+	require.Equal(t, http.StatusNotFound, getSub(newestToken+".tgz", newestETag).Code)
+	db.APIKey.UpdateOneID(boundKey.ID).SetStatus(apikey.StatusEnabled).SaveX(ctx)
+	require.Equal(t, http.StatusNotModified, getSub(newestToken+".tgz", newestETag).Code)
+
+	// Removing membership revokes subscription immediately.
+	db.UserProject.Delete().Where(userproject.UserIDEQ(u.ID), userproject.ProjectIDEQ(group.ID)).ExecX(ctx)
+	require.Equal(t, http.StatusNotFound, getSub(newestToken+".tgz", newestETag).Code)
+
+	// Access-log path redaction invariant.
+	require.Equal(t, "/api/sub/[REDACTED].tgz", middleware.RedactSensitivePath("/api/sub/"+newestToken+".tgz"))
+	require.Equal(t, "/api/sub/[REDACTED].tgz", middleware.RedactSensitivePath("/api/sub/anything"))
+	require.Equal(t, "/v1/messages", middleware.RedactSensitivePath("/v1/messages"))
+
+	// Invalid-lookup rate limiting blocks brute-force, ignores spoofed X-Forwarded-For from non-loopback peers, and never penalizes valid lookups.
+	subHandlers.SetInvalidLimiterForTest(middleware.NewIPRateLimiter(0.01, 2))
+	getSubFrom := func(tokenPath, remoteAddr, xff string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/sub/"+tokenPath, nil)
+		req.RemoteAddr = remoteAddr
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	require.Equal(t, http.StatusNotFound, getSubFrom("bad-token", "198.51.100.7:1234", "1.1.1.1").Code)
+	require.Equal(t, http.StatusNotFound, getSubFrom("bad-token-2", "198.51.100.7:1234", "2.2.2.2").Code)
+	require.Equal(t, http.StatusTooManyRequests, getSubFrom("bad-token-3", "198.51.100.7:1234", "3.3.3.3").Code, "spoofed X-Forwarded-For must not bypass external IP rate limit")
+}
+
+func TestLabPortal_QuotaLeakClosureDynamicSettingsAndPoolQuotas(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := enttest.NewEntClient(t, "sqlite3", "file:lab-quotas-"+uuid.NewString()+"?mode=memory&_fk=1")
+	defer db.Close()
+	ctx := ent.NewContext(authz.WithTestBypass(t.Context()), db)
+	cache := xcache.Config{Mode: xcache.ModeMemory}
+
+	system := biz.NewSystemService(biz.SystemServiceParams{Ent: db, CacheConfig: cache})
+	db.System.Create().SetKey(biz.SystemKeySecretKey).SetValue("lab-quotas-jwt").SaveX(ctx)
+	db.System.Create().SetKey(biz.SystemKeyInitialized).SetValue("true").SaveX(ctx)
+	db.System.Create().SetKey(biz.SystemKeyBrandName).SetValue("ZJUAM Lab Portal").SaveX(ctx)
+	db.System.Create().SetKey(biz.SystemKeyBrandLogo).SetValue("data:image/png;base64,iVBORw0KGgo=").SaveX(ctx)
+
+	users := biz.NewUserService(biz.UserServiceParams{Ent: db, CacheConfig: cache})
+	projects := biz.NewProjectService(biz.ProjectServiceParams{Ent: db, CacheConfig: cache})
+	keys := biz.NewAPIKeyService(biz.APIKeyServiceParams{Ent: db, CacheConfig: cache, ProjectService: projects, KeyPrefix: "ah"})
+	defer keys.Stop()
+	auth := biz.NewAuthService(biz.AuthServiceParams{Ent: db, SystemService: system, UserService: users, APIKeyService: keys})
+
+	owner := db.User.Create().SetEmail("owner@zjuam.art").SetPassword("x").SetIsOwner(true).SaveX(ctx)
+	member := db.User.Create().SetEmail("member@zjuam.art").SetPassword("x").SetAccessMode(user.AccessModePortal).SaveX(ctx)
+
+	// Channel 1: Kimi with real rolling 5h/7d percentage ProviderQuotaStatus.
+	kimiCh := db.Channel.Create().
+		SetName("MySub-kimi-internal").
+		SetType(channel.TypeAnthropic).
+		SetStatus(channel.StatusEnabled).
+		SetBaseURL("https://unused.example.test").
+		SetCredentials(objects.ChannelCredentials{APIKey: "kimi-secret"}).
+		SetSupportedModels([]string{"k3.1-pro"}).
+		SetDefaultTestModel("k3.1-pro").
+		SaveX(ctx)
+	future5h := time.Now().UTC().Add(3 * time.Hour)
+	future7d := time.Now().UTC().Add(4 * 24 * time.Hour)
+	db.ProviderQuotaStatus.Create().
+		SetChannelID(kimiCh.ID).
+		SetProviderType("kimi_code").
+		SetStatus(providerquotastatus.StatusAvailable).
+		SetNextCheckAt(time.Now().UTC().Add(5 * time.Minute)).
+		SetNextResetAt(future5h).
+		SetQuotaData(map[string]any{
+			"rows": []any{
+				map[string]any{"label": "5h", "used": 25.0, "limit": 100.0, "reset_at": future5h.Format(time.RFC3339)},
+				map[string]any{"label": "7d", "used": 40.0, "limit": 100.0, "reset_at": future7d.Format(time.RFC3339)},
+			},
+		}).
+		SaveX(ctx)
+
+	// Channel 2: USD wallet channel with raw name "MyRs (1)" and USD balance $72.40/$100.00.
+	remUSD := 72.40
+	usedUSD := 27.60
+	limitUSD := 100.00
+	gemCh := db.Channel.Create().
+		SetName("MyRs (1)").
+		SetType(channel.TypeAnthropic).
+		SetStatus(channel.StatusEnabled).
+		SetBaseURL("https://unused.example.test").
+		SetCredentials(objects.ChannelCredentials{APIKey: "gem-secret"}).
+		SetSupportedModels([]string{"gemini-4-neon", "custom-new-model"}).
+		SetDefaultTestModel("gemini-4-neon").
+		SetSettings(&objects.ChannelSettings{
+			KeyHealthCheck: &objects.ChannelKeyHealthCheck{
+				SharedBalanceSnapshot: &objects.ChannelKeyBalanceSnapshot{
+					Success:   true,
+					CheckedAt: time.Now().UTC(),
+					Remaining: &remUSD,
+					Used:      &usedUSD,
+					Limit:     &limitUSD,
+					PrimaryBalance: &objects.BalanceAmount{
+						Amount:   remUSD,
+						Currency: "USD",
+						Kind:     objects.BalanceAmountKindRemaining,
+					},
+				},
+			},
+		}).
+		SaveX(ctx)
+
+	channels := biz.NewChannelServiceForTest(db)
+	defer channels.Stop()
+	channels.SetEnabledChannelsForTest([]*biz.Channel{{Channel: kimiCh}, {Channel: gemCh}})
+
+	for _, spec := range []struct {
+		id, dev string
+		chID    int
+	}{
+		{"k3.1-pro", "moonshot", kimiCh.ID},
+		{"gemini-4-neon", "google", gemCh.ID},
+		{"custom-new-model", "google", gemCh.ID},
+	} {
+		db.Model.Create().
+			SetModelID(spec.id).
+			SetName(spec.id).
+			SetType(entmodel.TypeChat).
+			SetStatus(entmodel.StatusEnabled).
+			SetDeveloper(spec.dev).
+			SetIcon("OpenAI").
+			SetGroup(spec.dev).
+			SetModelCard(&objects.ModelCard{}).
+			SetSettings(&objects.ModelSettings{
+				Associations: []*objects.ModelAssociation{
+					{Type: "channel_model", ChannelModel: &objects.ChannelModelAssociation{ChannelID: spec.chID, ModelID: spec.id}},
+				},
+			}).
+			SaveX(ctx)
+	}
+
+	allowedModels := []string{"k3.1-pro", "gemini-4-neon", "custom-new-model"}
+	group := db.Project.Create().
+		SetName("Lab Pool").
+		SetProfiles(&objects.ProjectProfiles{
+			ActiveProfile: "p",
+			Profiles:      []objects.ProjectProfile{{Name: "p", ModelIDs: &allowedModels, ChannelIDs: []int{kimiCh.ID, gemCh.ID}}},
+		}).
+		SaveX(ctx)
+	db.UserProject.Create().SetUserID(member.ID).SetProjectID(group.ID).SaveX(ctx)
+
+	// Simulate a legacy portal_managed key that still had expose_upstream_key_quota=true in DB!
+	portalKey := db.APIKey.Create().
+		SetName("Legacy Portal Key").
+		SetKey("ah-portal-forced-true").
+		SetType(apikey.TypePersonal).
+		SetPortalManaged(true).
+		SetExposeUpstreamKeyQuota(true).
+		SetUserID(member.ID).
+		SetProjectID(group.ID).
+		SetScopes([]string{"read_channels", "write_requests"}).
+		SaveX(ctx)
+
+	models := biz.NewModelService(biz.ModelServiceParams{Ent: db, SystemService: system, ChannelService: channels})
+	quota := biz.NewQuotaService(db, system)
+	portal := biz.NewPortalService(biz.PortalServiceParams{Ent: db, Keys: keys, Models: models, Quota: quota, System: system, Auth: auth, Users: users})
+
+	pgql := portalgql.NewGraphqlHandlers(portal, users)
+	agql := gql.NewGraphqlHandlers(gql.Dependencies{Ent: db, AuthService: auth, UserService: users, ProjectService: projects, SystemService: system})
+	sysHandlers := NewSystemHandlers(SystemHandlersParams{SystemService: system})
+	openaiHandlers := &OpenAIHandlers{ChannelService: channels, ModelService: models, SystemService: system, EntClient: db}
+
+	router := gin.New()
+	router.Use(middleware.WithEntClient(db))
+	router.GET("/admin/system/status", sysHandlers.GetSystemStatus)
+	router.GET("/v1/quotas", middleware.WithAPIKeyConfig(auth, nil), openaiHandlers.ListQuotas)
+	router.GET("/v1/key-quotas", middleware.WithAPIKeyConfig(auth, nil), openaiHandlers.KeyQuotas)
+	router.GET("/v1/models", middleware.WithAPIKeyConfig(auth, nil), openaiHandlers.ListModels)
+	router.POST("/portal/graphql", middleware.WithJWTAuth(auth), func(c *gin.Context) { pgql.Graphql.ServeHTTP(c.Writer, c.Request) })
+	router.POST("/admin/graphql", middleware.WithJWTAuth(auth), middleware.WithLegacyUser(), middleware.WithProjectID(), func(c *gin.Context) { agql.Graphql.ServeHTTP(c.Writer, c.Request) })
+
+	// 1. /admin/system/status returns brandName and brandLogo unauthenticated.
+	stReq := httptest.NewRequest(http.MethodGet, "/admin/system/status", nil)
+	stRec := httptest.NewRecorder()
+	router.ServeHTTP(stRec, stReq)
+	require.Equal(t, http.StatusOK, stRec.Code)
+	var stResp SystemStatusResponse
+	require.NoError(t, json.Unmarshal(stRec.Body.Bytes(), &stResp))
+	require.True(t, stResp.IsInitialized)
+	require.Equal(t, "ZJUAM Lab Portal", stResp.BrandName)
+	require.Equal(t, "data:image/png;base64,iVBORw0KGgo=", stResp.BrandLogo)
+
+	// 2. Hard leak closure: portal_managed key is ALWAYS denied /v1/quotas, /v1/key-quotas, and /v1/models?include=all quota fields.
+	for _, path := range []string{"/v1/quotas", "/v1/key-quotas"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer "+portalKey.Key)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusForbidden, rec.Code, path)
+	}
+	mReq := httptest.NewRequest(http.MethodGet, "/v1/models?include=all", nil)
+	mReq.Header.Set("Authorization", "Bearer "+portalKey.Key)
+	mRec := httptest.NewRecorder()
+	router.ServeHTTP(mRec, mReq)
+	require.Equal(t, http.StatusOK, mRec.Code)
+	require.NotContains(t, mRec.Body.String(), "upstream_quota")
+	require.NotContains(t, mRec.Body.String(), "MyRs (1)")
+	require.NotContains(t, mRec.Body.String(), "72.4")
+
+	// 3. /portal/graphql poolQuotas projects real rolling percentage windows for kimi, zero fake bars for USD-only channels, auto-discovers unmatched models, and leaks zero internal names/balances.
+	memberToken, err := auth.GenerateJWTToken(ctx, member)
+	require.NoError(t, err)
+	adminToken, err := auth.GenerateJWTToken(ctx, owner)
+	require.NoError(t, err)
+
+	gqlCall := func(path, token, query string) (int, []byte) {
+		raw, _ := json.Marshal(map[string]any{"query": query})
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-Project-ID", fmt.Sprintf("gid://axonhub/Project/%d", group.ID))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.Bytes()
+	}
+
+	code, raw := gqlCall("/portal/graphql", memberToken, fmt.Sprintf(`{poolQuotas(projectID:%d){slug title badge models expectedQuota availability autoDiscovered windows{key label usageRatio remainingPercent resetAt}}}`, group.ID))
+	require.Equal(t, http.StatusOK, code, string(raw))
+	require.NotContains(t, string(raw), "MySub-kimi-internal")
+	require.NotContains(t, string(raw), "MyRs (1)")
+	require.NotContains(t, string(raw), "72.4")
+	require.NotContains(t, string(raw), "100.0")
+
+	var pqResp struct {
+		Data   struct{ PoolQuotas []*objects.PortalSeriesQuota }
+		Errors json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(raw, &pqResp))
+	require.Empty(t, pqResp.Errors)
+	bySlug := map[string]*objects.PortalSeriesQuota{}
+	for _, s := range pqResp.Data.PoolQuotas {
+		bySlug[s.Slug] = s
+	}
+
+	require.Contains(t, bySlug, "kimi")
+	require.Len(t, bySlug["kimi"].Windows, 2, "kimi must expose its real 5h and 7d rolling meters")
+	require.Equal(t, "5h", bySlug["kimi"].Windows[0].Label)
+	require.InDelta(t, 75.0, bySlug["kimi"].Windows[0].RemainingPercent, 0.1)
+	require.Equal(t, "7d", bySlug["kimi"].Windows[1].Label)
+	require.InDelta(t, 60.0, bySlug["kimi"].Windows[1].RemainingPercent, 0.1)
+
+	require.Contains(t, bySlug, "g4n")
+	require.Empty(t, bySlug["g4n"].Windows, "USD-only channel must NEVER invent fake percentage bars")
+	require.Equal(t, "healthy", bySlug["g4n"].Availability)
+
+	require.Contains(t, bySlug, "auto-custom-new-model", "unmatched authorized model must auto-discover")
+	require.True(t, bySlug["auto-custom-new-model"].AutoDiscovered)
+
+	// 4. Unpublishing a series while autoIncludeUnmatchedModels=true must NOT republish its models as auto-discovered cards (F10).
+	code, raw = gqlCall("/admin/graphql", adminToken, `mutation{updatePortalSettings(input:{
+		announcements:[],
+		guides:[],
+		autoIncludeUnmatchedModels:true,
+		modelSeries:[
+			{slug:"g4n",title:"Gemini 4 Neon",subtitle:"主力",badge:"主力推荐",modelPatterns:["gemini-4-neon"],whenToUse:"主力",expectedQuota:"充裕",statusOverride:"",published:false,order:1},
+			{slug:"kimi",title:"Kimi",subtitle:"长文",badge:"正常",modelPatterns:["k3.1-pro"],whenToUse:"长文",expectedQuota:"滚动窗口",statusOverride:"",published:true,order:2}
+		]
+	}){modelSeries{slug published} autoIncludeUnmatchedModels}}`)
+	require.Equal(t, http.StatusOK, code, string(raw))
+	require.NotContains(t, string(raw), `"errors"`)
+
+	pqStart := time.Now()
+	code, raw = gqlCall("/portal/graphql", memberToken, fmt.Sprintf(`{poolQuotas(projectID:%d){slug autoDiscovered models}}`, group.ID))
+	require.Less(t, time.Since(pqStart), 50*time.Millisecond)
+	require.Equal(t, http.StatusOK, code, string(raw))
+	var unpubResp struct {
+		Data   struct{ PoolQuotas []*objects.PortalSeriesQuota }
+		Errors json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(raw, &unpubResp))
+	require.Empty(t, unpubResp.Errors)
+	unpubSlugs := map[string]bool{}
+	for _, s := range unpubResp.Data.PoolQuotas {
+		unpubSlugs[s.Slug] = s.AutoDiscovered
+	}
+	require.NotContains(t, unpubSlugs, "g4n", "unpublished series must stay hidden")
+	require.NotContains(t, unpubSlugs, "auto-gemini-4-neon", "unpublished series models must NOT be republished as auto-discovered")
+	require.Contains(t, unpubSlugs, "kimi")
+	require.Contains(t, unpubSlugs, "auto-custom-new-model")
+
+	// 5. Admin updates PortalSettings dynamically (custom modelSeries + maintenance override + autoIncludeUnmatchedModels: false + custom onboarding download).
+	code, raw = gqlCall("/admin/graphql", adminToken, `mutation{updatePortalSettings(input:{
+		announcements:[{slug:"maint",title:"维护通知",markdown:"本周五维护",published:true,pinned:true,order:1}],
+		guides:[],
+		autoIncludeUnmatchedModels:false,
+		modelSeries:[{slug:"g4n",title:"Gemini 4 Neon Custom",subtitle:"自定义",badge:"临时维护",modelPatterns:["gemini-4-neon"],whenToUse:"主力",expectedQuota:"动态配置生效",statusOverride:"maintenance",published:true,order:1}],
+		onboarding:{heroTitle:"动态门户",heroSubtitle:"零硬编码",downloads:[{platform:"windows",label:"Win 安装包",url:"https://api.zjuam.art/dl/win.exe",note:"v2"}],quickstartSteps:[],wechatSteps:[],skillsHint:"直接说安装"}
+	}){modelSeries{slug title statusOverride} autoIncludeUnmatchedModels onboarding{heroTitle downloads{url}}}}`)
+	require.Equal(t, http.StatusOK, code, string(raw))
+	require.NotContains(t, string(raw), `"errors"`)
+
+	code, raw = gqlCall("/portal/graphql", memberToken, fmt.Sprintf(`{content{announcements{slug} onboarding{heroTitle downloads{url}}} poolQuotas(projectID:%d){slug title badge availability expectedQuota}}`, group.ID))
+	require.Equal(t, http.StatusOK, code, string(raw))
+	var updatedResp struct {
+		Data struct {
+			Content    objects.PortalSettings
+			PoolQuotas []*objects.PortalSeriesQuota
+		}
+		Errors json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(raw, &updatedResp))
+	require.Empty(t, updatedResp.Errors)
+	require.Equal(t, "动态门户", updatedResp.Data.Content.Onboarding.HeroTitle)
+	require.Len(t, updatedResp.Data.PoolQuotas, 1, "disabled auto-discovery and custom 1-series rule take effect immediately")
+	require.Equal(t, "maintenance", updatedResp.Data.PoolQuotas[0].Availability)
+	require.Equal(t, "动态配置生效", updatedResp.Data.PoolQuotas[0].ExpectedQuota)
+}
+
+func TestLabPortal_SkillsShelfAndTelemetry(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := enttest.NewEntClient(t, "sqlite3", "file:lab-skills-tel-"+uuid.NewString()+"?mode=memory&_fk=1")
+	defer db.Close()
+	ctx := ent.NewContext(authz.WithTestBypass(t.Context()), db)
+	cache := xcache.Config{Mode: xcache.ModeMemory}
+
+	skillsDir := t.TempDir()
+	skillTar := makeTestTarGz(t, map[string]string{"SKILL.md": "# Paper Search\n"})
+	sum := sha256.Sum256(skillTar)
+	skillSHA := hex.EncodeToString(sum[:])
+
+	require.NoError(t, os.WriteFile(filepath.Join(skillsDir, "paper-search-cli.tgz"), skillTar, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(skillsDir, "unlisted-secret.tgz"), skillTar, 0o600))
+	// Include a second listed skill ("delayed-skill") whose archive is initially missing on disk to verify F8 archive-only hot reload.
+	indexJSON := fmt.Sprintf(`{"skills":[{"slug":"paper-search-cli","name":"Paper Search","category":"research","summary":"Search papers","tags":["paper"],"version":"1.0.0","sha256":"%s"},{"slug":"delayed-skill","name":"Delayed Skill","category":"research","summary":"Added later"}]}`, skillSHA)
+	require.NoError(t, os.WriteFile(filepath.Join(skillsDir, "index.json"), []byte(indexJSON), 0o600))
+
+	labCfg := biz.PortalLabConfig{
+		PublicOrigin: "https://api.zjuam.art",
+		SkillsDir:    skillsDir,
+	}
+
+	system := biz.NewSystemService(biz.SystemServiceParams{Ent: db, CacheConfig: cache})
+	db.System.Create().SetKey(biz.SystemKeySecretKey).SetValue("lab-skills-jwt").SaveX(ctx)
+	users := biz.NewUserService(biz.UserServiceParams{Ent: db, CacheConfig: cache})
+	projects := biz.NewProjectService(biz.ProjectServiceParams{Ent: db, CacheConfig: cache})
+	keys := biz.NewAPIKeyService(biz.APIKeyServiceParams{Ent: db, CacheConfig: cache, ProjectService: projects, KeyPrefix: "ah"})
+	defer keys.Stop()
+	// AllowNoAuth=true to prove /v1/kiki/telemetry STILL rejects unauthenticated requests!
+	auth := biz.NewAuthService(biz.AuthServiceParams{Ent: db, SystemService: system, UserService: users, APIKeyService: keys, AllowNoAuth: true, PortalLab: labCfg})
+	portal := biz.NewPortalService(biz.PortalServiceParams{Ent: db, Keys: keys, System: system, Auth: auth, Users: users, PortalLab: labCfg})
+	telemetrySvc := biz.NewKikiTelemetryService(biz.KikiTelemetryServiceParams{Ent: db})
+	telemetrySvc.SetRetentionForTest(3, 1)
+
+	skillsHandlers := NewPortalSkillsHandlers(PortalSkillsHandlersParams{PortalService: portal})
+	telemetryHandlers := NewKikiTelemetryHandlers(KikiTelemetryHandlersParams{AuthService: auth, KikiTelemetryService: telemetrySvc})
+	agql := gql.NewGraphqlHandlers(gql.Dependencies{Ent: db, AuthService: auth, UserService: users, SystemService: system, KikiTelemetryService: telemetrySvc})
+
+	router := gin.New()
+	router.Use(middleware.WithEntClient(db))
+	router.GET("/api/skills/:slug", skillsHandlers.Serve)
+	router.POST("/v1/kiki/telemetry", telemetryHandlers.Ingest)
+	router.POST("/admin/graphql", middleware.WithJWTAuth(auth), middleware.WithLegacyUser(), middleware.WithProjectID(), func(c *gin.Context) { agql.Graphql.ServeHTTP(c.Writer, c.Request) })
+
+	// 1. Skill shelf index + archive + ETag/304 + allowlist/traversal rejection.
+	idxRec := httptest.NewRecorder()
+	router.ServeHTTP(idxRec, httptest.NewRequest(http.MethodGet, "/api/skills/index.json", nil))
+	require.Equal(t, http.StatusOK, idxRec.Code, idxRec.Body.String())
+	var idxResp biz.SkillIndexResult
+	require.NoError(t, json.Unmarshal(idxRec.Body.Bytes(), &idxResp))
+	require.Len(t, idxResp.Skills, 1)
+	require.Equal(t, "paper-search-cli", idxResp.Skills[0].Slug)
+	require.Equal(t, "https://api.zjuam.art/api/skills/paper-search-cli.tgz", idxResp.Skills[0].DownloadURL)
+	require.Equal(t, skillSHA, idxResp.Skills[0].SHA256)
+	require.Equal(t, int64(len(skillTar)), idxResp.Skills[0].SizeBytes)
+
+	dlRec := httptest.NewRecorder()
+	router.ServeHTTP(dlRec, httptest.NewRequest(http.MethodGet, "/api/skills/paper-search-cli.tgz", nil))
+	require.Equal(t, http.StatusOK, dlRec.Code)
+	require.Equal(t, "application/gzip", dlRec.Header().Get("Content-Type"))
+	require.Equal(t, skillTar, dlRec.Body.Bytes())
+
+	// 304 on ETag match
+	req304 := httptest.NewRequest(http.MethodGet, "/api/skills/paper-search-cli.tgz", nil)
+	req304.Header.Set("If-None-Match", dlRec.Header().Get("ETag"))
+	rec304 := httptest.NewRecorder()
+	router.ServeHTTP(rec304, req304)
+	require.Equal(t, http.StatusNotModified, rec304.Code)
+
+	// Unlisted file & path traversal strictly rejected with 404.
+	for _, bad := range []string{"unlisted-secret.tgz", "..%2Findex.json", "Bad_Slug.tgz", "missing.tgz"} {
+		badRec := httptest.NewRecorder()
+		router.ServeHTTP(badRec, httptest.NewRequest(http.MethodGet, "/api/skills/"+bad, nil))
+		require.Equal(t, http.StatusNotFound, badRec.Code, bad)
+	}
+
+	// F8: Adding delayed-skill.tgz WITHOUT modifying index.json must trigger hot-reload immediately.
+	require.NoError(t, os.WriteFile(filepath.Join(skillsDir, "delayed-skill.tgz"), skillTar, 0o600))
+	idxRec2 := httptest.NewRecorder()
+	router.ServeHTTP(idxRec2, httptest.NewRequest(http.MethodGet, "/api/skills/index.json", nil))
+	require.Equal(t, http.StatusOK, idxRec2.Code)
+	var idxResp2 biz.SkillIndexResult
+	require.NoError(t, json.Unmarshal(idxRec2.Body.Bytes(), &idxResp2))
+	require.Len(t, idxResp2.Skills, 2, "archive-only addition on disk must hot-reload without touching index.json")
+
+	// 2. Opt-in telemetry: strict Bearer auth + portal-managed key only + AllowedIps + structured-field scrubbing + hard retention cap.
+	owner := db.User.Create().SetEmail("admin@zjuam.art").SetPassword("x").SetIsOwner(true).SaveX(ctx)
+	member := db.User.Create().SetEmail("student@zjuam.art").SetPassword("x").SetAccessMode(user.AccessModePortal).SetCohort("2026-fall").SaveX(ctx)
+	allowed := []string{"gemini-4-neon"}
+	group := db.Project.Create().SetName("Lab").SetProfiles(&objects.ProjectProfiles{ActiveProfile: "p", Profiles: []objects.ProjectProfile{{Name: "p", ModelIDs: &allowed, ChannelIDs: []int{1}}}}).SaveX(ctx)
+	db.UserProject.Create().SetUserID(member.ID).SetProjectID(group.ID).SaveX(ctx)
+	key := db.APIKey.Create().SetName("Kiki Subscription").SetKey("ah-telemetry-valid-key").SetType(apikey.TypePersonal).SetPortalManaged(true).SetExposeUpstreamKeyQuota(false).SetUserID(member.ID).SetProjectID(group.ID).SaveX(ctx)
+	ordinaryKey := db.APIKey.Create().SetName("Ordinary Key").SetKey("ah-ordinary-non-managed").SetType(apikey.TypeUser).SetPortalManaged(false).SetUserID(owner.ID).SetProjectID(group.ID).SaveX(ctx)
+	svcKey := db.APIKey.Create().SetName("Service Account").SetKey("ah-service-acct-key").SetType(apikey.TypeServiceAccount).SetPortalManaged(false).SetUserID(owner.ID).SetProjectID(group.ID).SaveX(ctx)
+	ipRestrictedKey := db.APIKey.Create().SetName("IP Restricted Portal Key").SetKey("ah-ip-restricted-portal").SetType(apikey.TypePersonal).SetPortalManaged(true).SetAllowedIps([]string{"10.0.0.1"}).SetUserID(member.ID).SetProjectID(group.ID).SaveX(ctx)
+
+	postTel := func(authHeader string, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/kiki/telemetry", strings.NewReader(body))
+		req.RemoteAddr = "198.51.100.9:4321"
+		req.Header.Set("Content-Type", "application/json")
+		if authHeader != "" {
+			req.Header.Set("Authorization", authHeader)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Unauthenticated fails 401 even though AllowNoAuth=true.
+	require.Equal(t, http.StatusUnauthorized, postTel("", `{"events":[{"category":"llm","error_code":"timeout"}]}`).Code)
+	require.Equal(t, http.StatusUnauthorized, postTel("Bearer wrong-key", `{"events":[{"category":"llm","error_code":"timeout"}]}`).Code)
+	// F3: Ordinary, service-account, and IP-restricted keys are rejected 403.
+	require.Equal(t, http.StatusForbidden, postTel("Bearer "+ordinaryKey.Key, `{"events":[{"category":"llm","error_code":"timeout"}]}`).Code)
+	require.Equal(t, http.StatusForbidden, postTel("Bearer "+svcKey.Key, `{"events":[{"category":"llm","error_code":"timeout"}]}`).Code)
+	require.Equal(t, http.StatusForbidden, postTel("Bearer "+ipRestrictedKey.Key, `{"events":[{"category":"llm","error_code":"timeout"}]}`).Code)
+
+	// Invalid category -> 400; oversized body (>64KiB) -> 413.
+	require.Equal(t, http.StatusBadRequest, postTel("Bearer "+key.Key, `{"events":[{"category":"unknown_cat"}]}`).Code)
+	huge := `{"events":[{"category":"llm","message":"` + strings.Repeat("a", 70*1024) + `"}]}`
+	require.Equal(t, http.StatusRequestEntityTooLarge, postTel("Bearer "+key.Key, huge).Code)
+
+	// F4 + F12: Structured fields carrying PII/keys/paths or non-allowlisted OS/Arch are dropped; concurrent writers stay strictly <= retention cap (3).
+	batch := `{"events":[
+		{"kiki_version":"1.2.0","os":"windows","arch":"amd64","category":"llm","event":"stream_fail","error_code":"upstream_502","status_code":502,"model_id":"gemini-4-neon","duration_ms":1200,"message":"Failed sk-secret123456 Bearer tok_abcdefg user@zju.edu.cn C:\\Users\\alice\\docs\\paper.pdf https://api.zjuam.art/api/sub/deadbeef.tgz"},
+		{"kiki_version":"1.2.0","os":"sk-secret-os-value","arch":"sk-secret-arch","category":"tool","event":"/Users/bob/secret.txt","error_code":"C:/Users/alice/doc.pdf","model_id":"alice@zju.edu.cn","tool_name":"sk-leakedkey12345","message":"path /Users/bob/.kiki/config.toml axinv_secretinvite12345"},
+		{"kiki_version":"1.2.1","os":"linux","arch":"amd64","category":"http","event":"conn_reset","error_code":"upstream_502","model_id":"gpt-6.2-sol","message":"error at /home/charlie/work"},
+		{"kiki_version":"1.2.1","os":"linux","arch":"amd64","category":"ui","event":"render_err","error_code":"react_err","message":"fourth event triggers atomic pruning of first"}
+	]}`
+	var wg sync.WaitGroup
+	for i := 0; i < 3; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := postTel("Bearer "+key.Key, batch)
+			require.Equal(t, http.StatusAccepted, r.Code, r.Body.String())
+		}()
+	}
+	wg.Wait()
+
+	// Verify persisted DB rows directly (every structured column + message).
+	persistedRows := db.KikiTelemetryEvent.Query().AllX(ctx)
+	require.LessOrEqual(t, len(persistedRows), 3, "persisted row count must strictly satisfy hard retention cap")
+	for _, row := range persistedRows {
+		for _, field := range []string{row.KikiVersion, row.Os, row.Arch, row.Event, row.ErrorCode, row.ModelID, row.ToolName, row.MessageRedacted} {
+			require.NotContains(t, field, "/Users/bob")
+			require.NotContains(t, field, "C:/Users/alice")
+			require.NotContains(t, field, "alice@zju.edu.cn")
+			require.NotContains(t, field, "sk-leakedkey12345")
+			require.NotContains(t, field, "sk-secret-os")
+			require.NotContains(t, field, "sk-secret-arch")
+		}
+	}
+
+	// Query Admin GraphQL kikiTelemetrySummary selecting EVERY structured field.
+	adminToken, err := auth.GenerateJWTToken(ctx, owner)
+	require.NoError(t, err)
+	rawQ, _ := json.Marshal(map[string]any{"query": `{kikiTelemetrySummary(hours:24,cohort:"2026-fall"){hours totalCount byErrorCode{key count} byCohort{key count} recentEvents{id cohort kikiVersion os arch category event errorCode modelID toolName messageRedacted}}}`})
+	gReq := httptest.NewRequest(http.MethodPost, "/admin/graphql", bytes.NewReader(rawQ))
+	gReq.Header.Set("Content-Type", "application/json")
+	gReq.Header.Set("Authorization", "Bearer "+adminToken)
+	gReq.Header.Set("X-Project-ID", fmt.Sprintf("gid://axonhub/Project/%d", group.ID))
+	gRec := httptest.NewRecorder()
+	router.ServeHTTP(gRec, gReq)
+	require.Equal(t, http.StatusOK, gRec.Code, gRec.Body.String())
+
+	var sumResp struct {
+		Data   struct{ KikiTelemetrySummary objects.KikiTelemetrySummary }
+		Errors json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(gRec.Body.Bytes(), &sumResp))
+	require.Empty(t, sumResp.Errors)
+	require.LessOrEqual(t, sumResp.Data.KikiTelemetrySummary.TotalCount, 3, "atomic retention cap=3 must hold under concurrent writers")
+	require.NotContains(t, gRec.Body.String(), "alice@zju.edu.cn", "PII in structured modelId field must be dropped")
+	require.NotContains(t, gRec.Body.String(), "sk-leakedkey12345", "API key in structured toolName field must be dropped")
+	require.NotContains(t, gRec.Body.String(), "/Users/bob", "POSIX path in structured event field must be dropped")
+	require.NotContains(t, gRec.Body.String(), "C:/Users/alice", "Windows path in structured errorCode field must be dropped")
+	require.NotContains(t, gRec.Body.String(), "sk-secret-os", "non-allowlisted OS must be dropped")
+	require.NotContains(t, gRec.Body.String(), "sk-secret-arch", "non-allowlisted Arch must be dropped")
+	for _, ev := range sumResp.Data.KikiTelemetrySummary.RecentEvents {
+		require.Equal(t, "2026-fall", ev.Cohort)
+		require.NotContains(t, ev.MessageRedacted, "sk-secret123456")
+		require.NotContains(t, ev.MessageRedacted, "axinv_secretinvite12345")
+		require.NotContains(t, ev.MessageRedacted, "/Users/bob")
+		require.NotContains(t, ev.MessageRedacted, "/home/charlie")
+	}
+
+	// Verify ScrubTelemetryMessage directly for all sensitive patterns + 240-rune truncation.
+	scrubbed := biz.ScrubTelemetryMessage("key=sk-abc12345678 Bearer superSecretToken123 mail=alice@zju.edu.cn C:\\Users\\alice\\Desktop\\a.txt /home/bob/x https://api.zjuam.art/api/sub/0123456789.tgz " + strings.Repeat("字", 300))
+	require.NotContains(t, scrubbed, "sk-abc12345678")
+	require.NotContains(t, scrubbed, "superSecretToken123")
+	require.NotContains(t, scrubbed, "alice@zju.edu.cn")
+	require.NotContains(t, scrubbed, `C:\Users\alice`)
+	require.NotContains(t, scrubbed, "/home/bob")
+	require.NotContains(t, scrubbed, "0123456789.tgz")
+	require.LessOrEqual(t, len([]rune(scrubbed)), biz.KikiTelemetryMaxMessageRunes)
+}

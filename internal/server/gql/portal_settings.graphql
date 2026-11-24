@@ -1,6 +1,80 @@
 type PortalDocument { slug: String!, title: String!, markdown: String!, published: Boolean!, pinned: Boolean!, order: Int! }
 input PortalDocumentInput { slug: String!, title: String!, markdown: String!, published: Boolean!, pinned: Boolean!, order: Int! }
-type PortalSettings { announcements: [PortalDocument!]!, guides: [PortalDocument!]! }
-input PortalSettingsInput { announcements: [PortalDocumentInput!]!, guides: [PortalDocumentInput!]! }
+type PortalModelSeriesRule {
+  slug: String!
+  title: String!
+  subtitle: String!
+  badge: String!
+  modelPatterns: [String!]!
+  whenToUse: String!
+  expectedQuota: String!
+  statusOverride: String!
+  published: Boolean!
+  order: Int!
+}
+input PortalModelSeriesRuleInput {
+  slug: String!
+  title: String!
+  subtitle: String! = ""
+  badge: String! = ""
+  modelPatterns: [String!]!
+  whenToUse: String! = ""
+  expectedQuota: String! = ""
+  statusOverride: String! = ""
+  published: Boolean! = true
+  order: Int! = 0
+}
+type PortalDownloadLink {
+  platform: String!
+  label: String!
+  url: String!
+  note: String!
+}
+input PortalDownloadLinkInput {
+  platform: String!
+  label: String!
+  url: String!
+  note: String! = ""
+}
+type PortalOnboardingStep {
+  title: String!
+  description: String!
+  code: String!
+}
+input PortalOnboardingStepInput {
+  title: String!
+  description: String!
+  code: String! = ""
+}
+type PortalOnboardingSettings {
+  heroTitle: String!
+  heroSubtitle: String!
+  downloads: [PortalDownloadLink!]!
+  quickstartSteps: [PortalOnboardingStep!]!
+  wechatSteps: [PortalOnboardingStep!]!
+  skillsHint: String!
+}
+input PortalOnboardingSettingsInput {
+  heroTitle: String! = ""
+  heroSubtitle: String! = ""
+  downloads: [PortalDownloadLinkInput!]! = []
+  quickstartSteps: [PortalOnboardingStepInput!]! = []
+  wechatSteps: [PortalOnboardingStepInput!]! = []
+  skillsHint: String! = ""
+}
+type PortalSettings {
+  announcements: [PortalDocument!]!
+  guides: [PortalDocument!]!
+  modelSeries: [PortalModelSeriesRule!]!
+  autoIncludeUnmatchedModels: Boolean!
+  onboarding: PortalOnboardingSettings!
+}
+input PortalSettingsInput {
+  announcements: [PortalDocumentInput!]!
+  guides: [PortalDocumentInput!]!
+  modelSeries: [PortalModelSeriesRuleInput!]
+  autoIncludeUnmatchedModels: Boolean
+  onboarding: PortalOnboardingSettingsInput
+}
 extend type Query { portalSettings: PortalSettings! }
 extend type Mutation { updatePortalSettings(input: PortalSettingsInput!): PortalSettings! }

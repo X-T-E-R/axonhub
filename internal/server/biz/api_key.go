@@ -498,7 +498,9 @@ func (s *APIKeyService) UpdateAPIKey(ctx context.Context, id int, input ent.Upda
 			update.AppendAllowedIps(appendAllowedIPs)
 		}
 
-		if input.ExposeUpstreamKeyQuota != nil {
+		if apiKey.PortalManaged {
+			update.SetExposeUpstreamKeyQuota(false)
+		} else if input.ExposeUpstreamKeyQuota != nil {
 			update.SetExposeUpstreamKeyQuota(*input.ExposeUpstreamKeyQuota)
 		}
 

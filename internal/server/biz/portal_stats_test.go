@@ -259,12 +259,21 @@ func TestPortalStatsDashboard_CostNullAndZeroRemainDistinct(t *testing.T) {
 
 	zeroDashboard, err := f.portal.Dashboard(f.userContext(f.a), nil, "all", &zeroKey.ID)
 	require.NoError(t, err)
-	require.NotNil(t, zeroDashboard.Cost)
-	require.Equal(t, float64(0), *zeroDashboard.Cost)
-	require.Equal(t, 1, zeroDashboard.PricedCount)
-	require.NotNil(t, dashboardModelsByID(zeroDashboard)["zero-cost"].Cost)
-	require.Equal(t, float64(0), *dashboardModelsByID(zeroDashboard)["zero-cost"].Cost)
-	require.Equal(t, 1, dashboardModelsByID(zeroDashboard)["zero-cost"].PricedCount)
+	require.Nil(t, zeroDashboard.Cost, "portal users must not receive internal USD cost totals")
+	require.Equal(t, 0, zeroDashboard.PricedCount)
+	require.Nil(t, dashboardModelsByID(zeroDashboard)["zero-cost"].Cost)
+	require.Equal(t, 0, dashboardModelsByID(zeroDashboard)["zero-cost"].PricedCount)
+
+	legacyCopy := *f.a
+	legacyCopy.AccessMode = user.AccessModeLegacy
+	legacyZeroDashboard, err := f.portal.Dashboard(f.userContext(&legacyCopy), nil, "all", &zeroKey.ID)
+	require.NoError(t, err)
+	require.NotNil(t, legacyZeroDashboard.Cost)
+	require.Equal(t, float64(0), *legacyZeroDashboard.Cost)
+	require.Equal(t, 1, legacyZeroDashboard.PricedCount)
+	require.NotNil(t, dashboardModelsByID(legacyZeroDashboard)["zero-cost"].Cost)
+	require.Equal(t, float64(0), *dashboardModelsByID(legacyZeroDashboard)["zero-cost"].Cost)
+	require.Equal(t, 1, dashboardModelsByID(legacyZeroDashboard)["zero-cost"].PricedCount)
 }
 
 func TestPortalStatsKeyDTO_QuotaZeroAndUnset(t *testing.T) {

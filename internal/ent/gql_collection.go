@@ -6372,6 +6372,11 @@ func (_q *UserQuery) collectField(ctx context.Context, oneNode bool, opCtx *grap
 				selectedFields = append(selectedFields, user.FieldAccessMode)
 				fieldSeen[user.FieldAccessMode] = struct{}{}
 			}
+		case "cohort":
+			if _, ok := fieldSeen[user.FieldCohort]; !ok {
+				selectedFields = append(selectedFields, user.FieldCohort)
+				fieldSeen[user.FieldCohort] = struct{}{}
+			}
 		case "scopes":
 			if _, ok := fieldSeen[user.FieldScopes]; !ok {
 				selectedFields = append(selectedFields, user.FieldScopes)

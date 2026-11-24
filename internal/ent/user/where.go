@@ -105,6 +105,11 @@ func IsOwner(v bool) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldIsOwner, v))
 }
 
+// Cohort applies equality check predicate on the "cohort" field. It's identical to CohortEQ.
+func Cohort(v string) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldCohort, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldCreatedAt, v))
@@ -673,6 +678,81 @@ func AccessModeIn(vs ...AccessMode) predicate.User {
 // AccessModeNotIn applies the NotIn predicate on the "access_mode" field.
 func AccessModeNotIn(vs ...AccessMode) predicate.User {
 	return predicate.User(sql.FieldNotIn(FieldAccessMode, vs...))
+}
+
+// CohortEQ applies the EQ predicate on the "cohort" field.
+func CohortEQ(v string) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldCohort, v))
+}
+
+// CohortNEQ applies the NEQ predicate on the "cohort" field.
+func CohortNEQ(v string) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldCohort, v))
+}
+
+// CohortIn applies the In predicate on the "cohort" field.
+func CohortIn(vs ...string) predicate.User {
+	return predicate.User(sql.FieldIn(FieldCohort, vs...))
+}
+
+// CohortNotIn applies the NotIn predicate on the "cohort" field.
+func CohortNotIn(vs ...string) predicate.User {
+	return predicate.User(sql.FieldNotIn(FieldCohort, vs...))
+}
+
+// CohortGT applies the GT predicate on the "cohort" field.
+func CohortGT(v string) predicate.User {
+	return predicate.User(sql.FieldGT(FieldCohort, v))
+}
+
+// CohortGTE applies the GTE predicate on the "cohort" field.
+func CohortGTE(v string) predicate.User {
+	return predicate.User(sql.FieldGTE(FieldCohort, v))
+}
+
+// CohortLT applies the LT predicate on the "cohort" field.
+func CohortLT(v string) predicate.User {
+	return predicate.User(sql.FieldLT(FieldCohort, v))
+}
+
+// CohortLTE applies the LTE predicate on the "cohort" field.
+func CohortLTE(v string) predicate.User {
+	return predicate.User(sql.FieldLTE(FieldCohort, v))
+}
+
+// CohortContains applies the Contains predicate on the "cohort" field.
+func CohortContains(v string) predicate.User {
+	return predicate.User(sql.FieldContains(FieldCohort, v))
+}
+
+// CohortHasPrefix applies the HasPrefix predicate on the "cohort" field.
+func CohortHasPrefix(v string) predicate.User {
+	return predicate.User(sql.FieldHasPrefix(FieldCohort, v))
+}
+
+// CohortHasSuffix applies the HasSuffix predicate on the "cohort" field.
+func CohortHasSuffix(v string) predicate.User {
+	return predicate.User(sql.FieldHasSuffix(FieldCohort, v))
+}
+
+// CohortIsNil applies the IsNil predicate on the "cohort" field.
+func CohortIsNil() predicate.User {
+	return predicate.User(sql.FieldIsNull(FieldCohort))
+}
+
+// CohortNotNil applies the NotNil predicate on the "cohort" field.
+func CohortNotNil() predicate.User {
+	return predicate.User(sql.FieldNotNull(FieldCohort))
+}
+
+// CohortEqualFold applies the EqualFold predicate on the "cohort" field.
+func CohortEqualFold(v string) predicate.User {
+	return predicate.User(sql.FieldEqualFold(FieldCohort, v))
+}
+
+// CohortContainsFold applies the ContainsFold predicate on the "cohort" field.
+func CohortContainsFold(v string) predicate.User {
+	return predicate.User(sql.FieldContainsFold(FieldCohort, v))
 }
 
 // ScopesIsNil applies the IsNil predicate on the "scopes" field.

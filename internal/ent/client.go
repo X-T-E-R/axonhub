@@ -25,12 +25,14 @@ import (
 	"github.com/looplj/axonhub/internal/ent/channelprobe"
 	"github.com/looplj/axonhub/internal/ent/compactusagebatch"
 	"github.com/looplj/axonhub/internal/ent/datastorage"
+	"github.com/looplj/axonhub/internal/ent/kikitelemetryevent"
 	"github.com/looplj/axonhub/internal/ent/managedobservabilitystate"
 	"github.com/looplj/axonhub/internal/ent/model"
 	"github.com/looplj/axonhub/internal/ent/observabilitypayload"
 	"github.com/looplj/axonhub/internal/ent/oidcidentity"
 	"github.com/looplj/axonhub/internal/ent/outboundproxy"
 	"github.com/looplj/axonhub/internal/ent/pendingusage"
+	"github.com/looplj/axonhub/internal/ent/portalsubscription"
 	"github.com/looplj/axonhub/internal/ent/project"
 	"github.com/looplj/axonhub/internal/ent/prompt"
 	"github.com/looplj/axonhub/internal/ent/promptprotectionrule"
@@ -73,6 +75,8 @@ type Client struct {
 	CompactUsageBatch *CompactUsageBatchClient
 	// DataStorage is the client for interacting with the DataStorage builders.
 	DataStorage *DataStorageClient
+	// KikiTelemetryEvent is the client for interacting with the KikiTelemetryEvent builders.
+	KikiTelemetryEvent *KikiTelemetryEventClient
 	// ManagedObservabilityState is the client for interacting with the ManagedObservabilityState builders.
 	ManagedObservabilityState *ManagedObservabilityStateClient
 	// Model is the client for interacting with the Model builders.
@@ -85,6 +89,8 @@ type Client struct {
 	OutboundProxy *OutboundProxyClient
 	// PendingUsage is the client for interacting with the PendingUsage builders.
 	PendingUsage *PendingUsageClient
+	// PortalSubscription is the client for interacting with the PortalSubscription builders.
+	PortalSubscription *PortalSubscriptionClient
 	// Project is the client for interacting with the Project builders.
 	Project *ProjectClient
 	// Prompt is the client for interacting with the Prompt builders.
@@ -138,12 +144,14 @@ func (c *Client) init() {
 	c.ChannelProbe = NewChannelProbeClient(c.config)
 	c.CompactUsageBatch = NewCompactUsageBatchClient(c.config)
 	c.DataStorage = NewDataStorageClient(c.config)
+	c.KikiTelemetryEvent = NewKikiTelemetryEventClient(c.config)
 	c.ManagedObservabilityState = NewManagedObservabilityStateClient(c.config)
 	c.Model = NewModelClient(c.config)
 	c.OIDCIdentity = NewOIDCIdentityClient(c.config)
 	c.ObservabilityPayload = NewObservabilityPayloadClient(c.config)
 	c.OutboundProxy = NewOutboundProxyClient(c.config)
 	c.PendingUsage = NewPendingUsageClient(c.config)
+	c.PortalSubscription = NewPortalSubscriptionClient(c.config)
 	c.Project = NewProjectClient(c.config)
 	c.Prompt = NewPromptClient(c.config)
 	c.PromptProtectionRule = NewPromptProtectionRuleClient(c.config)
@@ -261,12 +269,14 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		ChannelProbe:              NewChannelProbeClient(cfg),
 		CompactUsageBatch:         NewCompactUsageBatchClient(cfg),
 		DataStorage:               NewDataStorageClient(cfg),
+		KikiTelemetryEvent:        NewKikiTelemetryEventClient(cfg),
 		ManagedObservabilityState: NewManagedObservabilityStateClient(cfg),
 		Model:                     NewModelClient(cfg),
 		OIDCIdentity:              NewOIDCIdentityClient(cfg),
 		ObservabilityPayload:      NewObservabilityPayloadClient(cfg),
 		OutboundProxy:             NewOutboundProxyClient(cfg),
 		PendingUsage:              NewPendingUsageClient(cfg),
+		PortalSubscription:        NewPortalSubscriptionClient(cfg),
 		Project:                   NewProjectClient(cfg),
 		Prompt:                    NewPromptClient(cfg),
 		PromptProtectionRule:      NewPromptProtectionRuleClient(cfg),
@@ -311,12 +321,14 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		ChannelProbe:              NewChannelProbeClient(cfg),
 		CompactUsageBatch:         NewCompactUsageBatchClient(cfg),
 		DataStorage:               NewDataStorageClient(cfg),
+		KikiTelemetryEvent:        NewKikiTelemetryEventClient(cfg),
 		ManagedObservabilityState: NewManagedObservabilityStateClient(cfg),
 		Model:                     NewModelClient(cfg),
 		OIDCIdentity:              NewOIDCIdentityClient(cfg),
 		ObservabilityPayload:      NewObservabilityPayloadClient(cfg),
 		OutboundProxy:             NewOutboundProxyClient(cfg),
 		PendingUsage:              NewPendingUsageClient(cfg),
+		PortalSubscription:        NewPortalSubscriptionClient(cfg),
 		Project:                   NewProjectClient(cfg),
 		Prompt:                    NewPromptClient(cfg),
 		PromptProtectionRule:      NewPromptProtectionRuleClient(cfg),
@@ -363,12 +375,12 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.APIKey, c.APIKeyProfileTemplate, c.Channel, c.ChannelKeyMonitoringEvent,
 		c.ChannelModelPrice, c.ChannelModelPriceVersion, c.ChannelOverrideTemplate,
-		c.ChannelProbe, c.CompactUsageBatch, c.DataStorage,
+		c.ChannelProbe, c.CompactUsageBatch, c.DataStorage, c.KikiTelemetryEvent,
 		c.ManagedObservabilityState, c.Model, c.OIDCIdentity, c.ObservabilityPayload,
-		c.OutboundProxy, c.PendingUsage, c.Project, c.Prompt, c.PromptProtectionRule,
-		c.ProviderQuotaStatus, c.RegistrationInvite, c.Request, c.RequestExecution,
-		c.Role, c.System, c.Thread, c.Trace, c.UsageLog, c.User, c.UserProject,
-		c.UserRole,
+		c.OutboundProxy, c.PendingUsage, c.PortalSubscription, c.Project, c.Prompt,
+		c.PromptProtectionRule, c.ProviderQuotaStatus, c.RegistrationInvite, c.Request,
+		c.RequestExecution, c.Role, c.System, c.Thread, c.Trace, c.UsageLog, c.User,
+		c.UserProject, c.UserRole,
 	} {
 		n.Use(hooks...)
 	}
@@ -380,12 +392,12 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.APIKey, c.APIKeyProfileTemplate, c.Channel, c.ChannelKeyMonitoringEvent,
 		c.ChannelModelPrice, c.ChannelModelPriceVersion, c.ChannelOverrideTemplate,
-		c.ChannelProbe, c.CompactUsageBatch, c.DataStorage,
+		c.ChannelProbe, c.CompactUsageBatch, c.DataStorage, c.KikiTelemetryEvent,
 		c.ManagedObservabilityState, c.Model, c.OIDCIdentity, c.ObservabilityPayload,
-		c.OutboundProxy, c.PendingUsage, c.Project, c.Prompt, c.PromptProtectionRule,
-		c.ProviderQuotaStatus, c.RegistrationInvite, c.Request, c.RequestExecution,
-		c.Role, c.System, c.Thread, c.Trace, c.UsageLog, c.User, c.UserProject,
-		c.UserRole,
+		c.OutboundProxy, c.PendingUsage, c.PortalSubscription, c.Project, c.Prompt,
+		c.PromptProtectionRule, c.ProviderQuotaStatus, c.RegistrationInvite, c.Request,
+		c.RequestExecution, c.Role, c.System, c.Thread, c.Trace, c.UsageLog, c.User,
+		c.UserProject, c.UserRole,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -414,6 +426,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.CompactUsageBatch.mutate(ctx, m)
 	case *DataStorageMutation:
 		return c.DataStorage.mutate(ctx, m)
+	case *KikiTelemetryEventMutation:
+		return c.KikiTelemetryEvent.mutate(ctx, m)
 	case *ManagedObservabilityStateMutation:
 		return c.ManagedObservabilityState.mutate(ctx, m)
 	case *ModelMutation:
@@ -426,6 +440,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.OutboundProxy.mutate(ctx, m)
 	case *PendingUsageMutation:
 		return c.PendingUsage.mutate(ctx, m)
+	case *PortalSubscriptionMutation:
+		return c.PortalSubscription.mutate(ctx, m)
 	case *ProjectMutation:
 		return c.Project.mutate(ctx, m)
 	case *PromptMutation:
@@ -2109,6 +2125,140 @@ func (c *DataStorageClient) mutate(ctx context.Context, m *DataStorageMutation) 
 	}
 }
 
+// KikiTelemetryEventClient is a client for the KikiTelemetryEvent schema.
+type KikiTelemetryEventClient struct {
+	config
+}
+
+// NewKikiTelemetryEventClient returns a client for the KikiTelemetryEvent from the given config.
+func NewKikiTelemetryEventClient(c config) *KikiTelemetryEventClient {
+	return &KikiTelemetryEventClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `kikitelemetryevent.Hooks(f(g(h())))`.
+func (c *KikiTelemetryEventClient) Use(hooks ...Hook) {
+	c.hooks.KikiTelemetryEvent = append(c.hooks.KikiTelemetryEvent, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `kikitelemetryevent.Intercept(f(g(h())))`.
+func (c *KikiTelemetryEventClient) Intercept(interceptors ...Interceptor) {
+	c.inters.KikiTelemetryEvent = append(c.inters.KikiTelemetryEvent, interceptors...)
+}
+
+// Create returns a builder for creating a KikiTelemetryEvent entity.
+func (c *KikiTelemetryEventClient) Create() *KikiTelemetryEventCreate {
+	mutation := newKikiTelemetryEventMutation(c.config, OpCreate)
+	return &KikiTelemetryEventCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of KikiTelemetryEvent entities.
+func (c *KikiTelemetryEventClient) CreateBulk(builders ...*KikiTelemetryEventCreate) *KikiTelemetryEventCreateBulk {
+	return &KikiTelemetryEventCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *KikiTelemetryEventClient) MapCreateBulk(slice any, setFunc func(*KikiTelemetryEventCreate, int)) *KikiTelemetryEventCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &KikiTelemetryEventCreateBulk{err: fmt.Errorf("calling to KikiTelemetryEventClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*KikiTelemetryEventCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &KikiTelemetryEventCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for KikiTelemetryEvent.
+func (c *KikiTelemetryEventClient) Update() *KikiTelemetryEventUpdate {
+	mutation := newKikiTelemetryEventMutation(c.config, OpUpdate)
+	return &KikiTelemetryEventUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *KikiTelemetryEventClient) UpdateOne(_m *KikiTelemetryEvent) *KikiTelemetryEventUpdateOne {
+	mutation := newKikiTelemetryEventMutation(c.config, OpUpdateOne, withKikiTelemetryEvent(_m))
+	return &KikiTelemetryEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *KikiTelemetryEventClient) UpdateOneID(id int) *KikiTelemetryEventUpdateOne {
+	mutation := newKikiTelemetryEventMutation(c.config, OpUpdateOne, withKikiTelemetryEventID(id))
+	return &KikiTelemetryEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for KikiTelemetryEvent.
+func (c *KikiTelemetryEventClient) Delete() *KikiTelemetryEventDelete {
+	mutation := newKikiTelemetryEventMutation(c.config, OpDelete)
+	return &KikiTelemetryEventDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *KikiTelemetryEventClient) DeleteOne(_m *KikiTelemetryEvent) *KikiTelemetryEventDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *KikiTelemetryEventClient) DeleteOneID(id int) *KikiTelemetryEventDeleteOne {
+	builder := c.Delete().Where(kikitelemetryevent.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &KikiTelemetryEventDeleteOne{builder}
+}
+
+// Query returns a query builder for KikiTelemetryEvent.
+func (c *KikiTelemetryEventClient) Query() *KikiTelemetryEventQuery {
+	return &KikiTelemetryEventQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeKikiTelemetryEvent},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a KikiTelemetryEvent entity by its id.
+func (c *KikiTelemetryEventClient) Get(ctx context.Context, id int) (*KikiTelemetryEvent, error) {
+	return c.Query().Where(kikitelemetryevent.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *KikiTelemetryEventClient) GetX(ctx context.Context, id int) *KikiTelemetryEvent {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *KikiTelemetryEventClient) Hooks() []Hook {
+	hooks := c.hooks.KikiTelemetryEvent
+	return append(hooks[:len(hooks):len(hooks)], kikitelemetryevent.Hooks[:]...)
+}
+
+// Interceptors returns the client interceptors.
+func (c *KikiTelemetryEventClient) Interceptors() []Interceptor {
+	return c.inters.KikiTelemetryEvent
+}
+
+func (c *KikiTelemetryEventClient) mutate(ctx context.Context, m *KikiTelemetryEventMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&KikiTelemetryEventCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&KikiTelemetryEventUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&KikiTelemetryEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&KikiTelemetryEventDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown KikiTelemetryEvent mutation op: %q", m.Op())
+	}
+}
+
 // ManagedObservabilityStateClient is a client for the ManagedObservabilityState schema.
 type ManagedObservabilityStateClient struct {
 	config
@@ -3006,6 +3156,188 @@ func (c *PendingUsageClient) mutate(ctx context.Context, m *PendingUsageMutation
 		return (&PendingUsageDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown PendingUsage mutation op: %q", m.Op())
+	}
+}
+
+// PortalSubscriptionClient is a client for the PortalSubscription schema.
+type PortalSubscriptionClient struct {
+	config
+}
+
+// NewPortalSubscriptionClient returns a client for the PortalSubscription from the given config.
+func NewPortalSubscriptionClient(c config) *PortalSubscriptionClient {
+	return &PortalSubscriptionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `portalsubscription.Hooks(f(g(h())))`.
+func (c *PortalSubscriptionClient) Use(hooks ...Hook) {
+	c.hooks.PortalSubscription = append(c.hooks.PortalSubscription, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `portalsubscription.Intercept(f(g(h())))`.
+func (c *PortalSubscriptionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.PortalSubscription = append(c.inters.PortalSubscription, interceptors...)
+}
+
+// Create returns a builder for creating a PortalSubscription entity.
+func (c *PortalSubscriptionClient) Create() *PortalSubscriptionCreate {
+	mutation := newPortalSubscriptionMutation(c.config, OpCreate)
+	return &PortalSubscriptionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of PortalSubscription entities.
+func (c *PortalSubscriptionClient) CreateBulk(builders ...*PortalSubscriptionCreate) *PortalSubscriptionCreateBulk {
+	return &PortalSubscriptionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *PortalSubscriptionClient) MapCreateBulk(slice any, setFunc func(*PortalSubscriptionCreate, int)) *PortalSubscriptionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &PortalSubscriptionCreateBulk{err: fmt.Errorf("calling to PortalSubscriptionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*PortalSubscriptionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &PortalSubscriptionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for PortalSubscription.
+func (c *PortalSubscriptionClient) Update() *PortalSubscriptionUpdate {
+	mutation := newPortalSubscriptionMutation(c.config, OpUpdate)
+	return &PortalSubscriptionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *PortalSubscriptionClient) UpdateOne(_m *PortalSubscription) *PortalSubscriptionUpdateOne {
+	mutation := newPortalSubscriptionMutation(c.config, OpUpdateOne, withPortalSubscription(_m))
+	return &PortalSubscriptionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *PortalSubscriptionClient) UpdateOneID(id int) *PortalSubscriptionUpdateOne {
+	mutation := newPortalSubscriptionMutation(c.config, OpUpdateOne, withPortalSubscriptionID(id))
+	return &PortalSubscriptionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for PortalSubscription.
+func (c *PortalSubscriptionClient) Delete() *PortalSubscriptionDelete {
+	mutation := newPortalSubscriptionMutation(c.config, OpDelete)
+	return &PortalSubscriptionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *PortalSubscriptionClient) DeleteOne(_m *PortalSubscription) *PortalSubscriptionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *PortalSubscriptionClient) DeleteOneID(id int) *PortalSubscriptionDeleteOne {
+	builder := c.Delete().Where(portalsubscription.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &PortalSubscriptionDeleteOne{builder}
+}
+
+// Query returns a query builder for PortalSubscription.
+func (c *PortalSubscriptionClient) Query() *PortalSubscriptionQuery {
+	return &PortalSubscriptionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypePortalSubscription},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a PortalSubscription entity by its id.
+func (c *PortalSubscriptionClient) Get(ctx context.Context, id int) (*PortalSubscription, error) {
+	return c.Query().Where(portalsubscription.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *PortalSubscriptionClient) GetX(ctx context.Context, id int) *PortalSubscription {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryUser queries the user edge of a PortalSubscription.
+func (c *PortalSubscriptionClient) QueryUser(_m *PortalSubscription) *UserQuery {
+	query := (&UserClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(portalsubscription.Table, portalsubscription.FieldID, id),
+			sqlgraph.To(user.Table, user.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, portalsubscription.UserTable, portalsubscription.UserColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryProject queries the project edge of a PortalSubscription.
+func (c *PortalSubscriptionClient) QueryProject(_m *PortalSubscription) *ProjectQuery {
+	query := (&ProjectClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(portalsubscription.Table, portalsubscription.FieldID, id),
+			sqlgraph.To(project.Table, project.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, portalsubscription.ProjectTable, portalsubscription.ProjectColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryAPIKey queries the api_key edge of a PortalSubscription.
+func (c *PortalSubscriptionClient) QueryAPIKey(_m *PortalSubscription) *APIKeyQuery {
+	query := (&APIKeyClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(portalsubscription.Table, portalsubscription.FieldID, id),
+			sqlgraph.To(apikey.Table, apikey.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, portalsubscription.APIKeyTable, portalsubscription.APIKeyColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *PortalSubscriptionClient) Hooks() []Hook {
+	hooks := c.hooks.PortalSubscription
+	return append(hooks[:len(hooks):len(hooks)], portalsubscription.Hooks[:]...)
+}
+
+// Interceptors returns the client interceptors.
+func (c *PortalSubscriptionClient) Interceptors() []Interceptor {
+	return c.inters.PortalSubscription
+}
+
+func (c *PortalSubscriptionClient) mutate(ctx context.Context, m *PortalSubscriptionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&PortalSubscriptionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&PortalSubscriptionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&PortalSubscriptionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&PortalSubscriptionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown PortalSubscription mutation op: %q", m.Op())
 	}
 }
 
@@ -5797,18 +6129,20 @@ type (
 	hooks struct {
 		APIKey, APIKeyProfileTemplate, Channel, ChannelKeyMonitoringEvent,
 		ChannelModelPrice, ChannelModelPriceVersion, ChannelOverrideTemplate,
-		ChannelProbe, CompactUsageBatch, DataStorage, ManagedObservabilityState, Model,
-		OIDCIdentity, ObservabilityPayload, OutboundProxy, PendingUsage, Project,
-		Prompt, PromptProtectionRule, ProviderQuotaStatus, RegistrationInvite, Request,
+		ChannelProbe, CompactUsageBatch, DataStorage, KikiTelemetryEvent,
+		ManagedObservabilityState, Model, OIDCIdentity, ObservabilityPayload,
+		OutboundProxy, PendingUsage, PortalSubscription, Project, Prompt,
+		PromptProtectionRule, ProviderQuotaStatus, RegistrationInvite, Request,
 		RequestExecution, Role, System, Thread, Trace, UsageLog, User, UserProject,
 		UserRole []ent.Hook
 	}
 	inters struct {
 		APIKey, APIKeyProfileTemplate, Channel, ChannelKeyMonitoringEvent,
 		ChannelModelPrice, ChannelModelPriceVersion, ChannelOverrideTemplate,
-		ChannelProbe, CompactUsageBatch, DataStorage, ManagedObservabilityState, Model,
-		OIDCIdentity, ObservabilityPayload, OutboundProxy, PendingUsage, Project,
-		Prompt, PromptProtectionRule, ProviderQuotaStatus, RegistrationInvite, Request,
+		ChannelProbe, CompactUsageBatch, DataStorage, KikiTelemetryEvent,
+		ManagedObservabilityState, Model, OIDCIdentity, ObservabilityPayload,
+		OutboundProxy, PendingUsage, PortalSubscription, Project, Prompt,
+		PromptProtectionRule, ProviderQuotaStatus, RegistrationInvite, Request,
 		RequestExecution, Role, System, Thread, Trace, UsageLog, User, UserProject,
 		UserRole []ent.Interceptor
 	}

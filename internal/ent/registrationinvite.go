@@ -36,6 +36,10 @@ type RegistrationInvite struct {
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// Revoked holds the value of the "revoked" field.
 	Revoked bool `json:"revoked,omitempty"`
+	// Cohort holds the value of the "cohort" field.
+	Cohort string `json:"cohort,omitempty"`
+	// Note holds the value of the "note" field.
+	Note string `json:"note,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the RegistrationInviteQuery when eager-loading is set.
 	Edges        RegistrationInviteEdges `json:"edges"`
@@ -73,7 +77,7 @@ func (*RegistrationInvite) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case registrationinvite.FieldID, registrationinvite.FieldProjectID, registrationinvite.FieldCreatedByID, registrationinvite.FieldMaxUses, registrationinvite.FieldUsedUses:
 			values[i] = new(sql.NullInt64)
-		case registrationinvite.FieldDigest:
+		case registrationinvite.FieldDigest, registrationinvite.FieldCohort, registrationinvite.FieldNote:
 			values[i] = new(sql.NullString)
 		case registrationinvite.FieldCreatedAt, registrationinvite.FieldUpdatedAt, registrationinvite.FieldExpiresAt:
 			values[i] = new(sql.NullTime)
@@ -153,6 +157,18 @@ func (_m *RegistrationInvite) assignValues(columns []string, values []any) error
 			} else if value.Valid {
 				_m.Revoked = value.Bool
 			}
+		case registrationinvite.FieldCohort:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field cohort", values[i])
+			} else if value.Valid {
+				_m.Cohort = value.String
+			}
+		case registrationinvite.FieldNote:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field note", values[i])
+			} else if value.Valid {
+				_m.Note = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -221,6 +237,12 @@ func (_m *RegistrationInvite) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("revoked=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Revoked))
+	builder.WriteString(", ")
+	builder.WriteString("cohort=")
+	builder.WriteString(_m.Cohort)
+	builder.WriteString(", ")
+	builder.WriteString("note=")
+	builder.WriteString(_m.Note)
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -41,7 +42,7 @@ func AccessLog() gin.HandlerFunc {
 		fields := []log.Field{
 			log.Int("status", status),
 			log.String("method", c.Request.Method),
-			log.String("path", c.Request.URL.Path),
+			log.String("path", RedactSensitivePath(c.Request.URL.Path)),
 			log.Duration("latency", latency),
 			log.String("client_ip", c.ClientIP()),
 		}
@@ -58,4 +59,13 @@ func AccessLog() gin.HandlerFunc {
 
 		log.Error(ctx, "[ACCESS]", fields...)
 	}
+}
+
+// RedactSensitivePath strips bearer-style subscription tokens from logged paths
+// so /api/sub/<token>.tgz never appears in access or panic logs.
+func RedactSensitivePath(path string) string {
+	if strings.HasPrefix(strings.ToLower(path), "/api/sub/") {
+		return "/api/sub/[REDACTED].tgz"
+	}
+	return path
 }

@@ -12140,6 +12140,23 @@ type UserWhereInput struct {
 	AccessModeIn    []user.AccessMode `json:"accessModeIn,omitempty"`
 	AccessModeNotIn []user.AccessMode `json:"accessModeNotIn,omitempty"`
 
+	// "cohort" field predicates.
+	Cohort             *string  `json:"cohort,omitempty"`
+	CohortNEQ          *string  `json:"cohortNEQ,omitempty"`
+	CohortIn           []string `json:"cohortIn,omitempty"`
+	CohortNotIn        []string `json:"cohortNotIn,omitempty"`
+	CohortGT           *string  `json:"cohortGT,omitempty"`
+	CohortGTE          *string  `json:"cohortGTE,omitempty"`
+	CohortLT           *string  `json:"cohortLT,omitempty"`
+	CohortLTE          *string  `json:"cohortLTE,omitempty"`
+	CohortContains     *string  `json:"cohortContains,omitempty"`
+	CohortHasPrefix    *string  `json:"cohortHasPrefix,omitempty"`
+	CohortHasSuffix    *string  `json:"cohortHasSuffix,omitempty"`
+	CohortIsNil        bool     `json:"cohortIsNil,omitempty"`
+	CohortNotNil       bool     `json:"cohortNotNil,omitempty"`
+	CohortEqualFold    *string  `json:"cohortEqualFold,omitempty"`
+	CohortContainsFold *string  `json:"cohortContainsFold,omitempty"`
+
 	// "projects" edge predicates.
 	HasProjects     *bool                `json:"hasProjects,omitempty"`
 	HasProjectsWith []*ProjectWhereInput `json:"hasProjectsWith,omitempty"`
@@ -12581,6 +12598,51 @@ func (i *UserWhereInput) P() (predicate.User, error) {
 	}
 	if len(i.AccessModeNotIn) > 0 {
 		predicates = append(predicates, user.AccessModeNotIn(i.AccessModeNotIn...))
+	}
+	if i.Cohort != nil {
+		predicates = append(predicates, user.CohortEQ(*i.Cohort))
+	}
+	if i.CohortNEQ != nil {
+		predicates = append(predicates, user.CohortNEQ(*i.CohortNEQ))
+	}
+	if len(i.CohortIn) > 0 {
+		predicates = append(predicates, user.CohortIn(i.CohortIn...))
+	}
+	if len(i.CohortNotIn) > 0 {
+		predicates = append(predicates, user.CohortNotIn(i.CohortNotIn...))
+	}
+	if i.CohortGT != nil {
+		predicates = append(predicates, user.CohortGT(*i.CohortGT))
+	}
+	if i.CohortGTE != nil {
+		predicates = append(predicates, user.CohortGTE(*i.CohortGTE))
+	}
+	if i.CohortLT != nil {
+		predicates = append(predicates, user.CohortLT(*i.CohortLT))
+	}
+	if i.CohortLTE != nil {
+		predicates = append(predicates, user.CohortLTE(*i.CohortLTE))
+	}
+	if i.CohortContains != nil {
+		predicates = append(predicates, user.CohortContains(*i.CohortContains))
+	}
+	if i.CohortHasPrefix != nil {
+		predicates = append(predicates, user.CohortHasPrefix(*i.CohortHasPrefix))
+	}
+	if i.CohortHasSuffix != nil {
+		predicates = append(predicates, user.CohortHasSuffix(*i.CohortHasSuffix))
+	}
+	if i.CohortIsNil {
+		predicates = append(predicates, user.CohortIsNil())
+	}
+	if i.CohortNotNil {
+		predicates = append(predicates, user.CohortNotNil())
+	}
+	if i.CohortEqualFold != nil {
+		predicates = append(predicates, user.CohortEqualFold(*i.CohortEqualFold))
+	}
+	if i.CohortContainsFold != nil {
+		predicates = append(predicates, user.CohortContainsFold(*i.CohortContainsFold))
 	}
 
 	if i.HasProjects != nil {

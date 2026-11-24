@@ -4,6 +4,7 @@ package cluster
 
 import (
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -73,6 +74,7 @@ type Config struct {
 	NodeID            string                  `conf:"node_id" yaml:"node_id" json:"node_id"`
 	ControlNode       string                  `conf:"control_node" yaml:"control_node" json:"control_node"`
 	Nodes             map[string]string       `conf:"nodes" yaml:"nodes" json:"nodes"`
+	PeerMeshURLs      map[string]string       `conf:"peer_mesh_urls" yaml:"peer_mesh_urls" json:"peer_mesh_urls"`
 	Channels          map[int]ChannelBinding  `conf:"channels" yaml:"channels" json:"channels"`
 	CompactAccounting CompactAccountingConfig `conf:"compact_accounting" yaml:"compact_accounting" json:"compact_accounting"`
 	runtime           *placementRuntime
@@ -82,7 +84,29 @@ func (c Config) IsControl() bool              { return !c.Enabled || c.NodeID ==
 func (c Config) CompactAccountingActive() bool { return c.Enabled && !c.IsControl() && c.CompactAccounting.Enabled }
 func (c Config) Owner(id int) string          { return c.Binding(id).Owner }
 func (c Config) Owns(id int) bool             { return !c.Enabled || c.Owner(id) == c.NodeID }
+func (c Config) PeerMeshURL(owner string) string {
+	if len(c.PeerMeshURLs) == 0 || strings.TrimSpace(owner) == "" {
+		return ""
+	}
+	return strings.TrimRight(strings.TrimSpace(c.PeerMeshURLs[owner]), "/")
+}
 func (c Config) Validate() error {
+	for peer, rawURL := range c.PeerMeshURLs {
+		if strings.TrimSpace(peer) == "" {
+			return fmt.Errorf("invalid cluster peer_mesh_urls entry: empty peer name")
+		}
+		trimmed := strings.TrimSpace(rawURL)
+		u, err := url.Parse(trimmed)
+		if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+			return fmt.Errorf("invalid cluster peer_mesh_urls entry for %q", peer)
+		}
+		host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+		if host != "localhost" {
+			if _, ipErr := netip.ParseAddr(host); ipErr != nil {
+				return fmt.Errorf("invalid cluster peer_mesh_urls host for %q: must be a mesh IP literal or localhost", peer)
+			}
+		}
+	}
 	if !c.Enabled {
 		return nil
 	}
@@ -94,6 +118,11 @@ func (c Config) Validate() error {
 	}
 	if _, ok := c.Nodes[c.ControlNode]; !ok {
 		return fmt.Errorf("cluster control_node is absent from nodes")
+	}
+	for peer := range c.PeerMeshURLs {
+		if _, ok := c.Nodes[peer]; !ok {
+			return fmt.Errorf("cluster peer_mesh_urls peer %q is absent from nodes", peer)
+		}
 	}
 	for node, origin := range c.Nodes {
 		u, err := url.Parse(origin)

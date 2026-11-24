@@ -111,6 +111,11 @@ type Config struct {
 	API             API             `conf:"api" yaml:"api" json:"api"`
 	IPAccessControl IPAccessControl `conf:"ip_access_control" yaml:"ip_access_control" json:"ip_access_control"`
 
+	// SubscriptionSecret pins the HMAC secret used to derive Kiki dynamic
+	// subscription tokens (env: AXONHUB_SUBSCRIPTION_HMAC_SECRET).
+	SubscriptionSecret string    `conf:"subscription_secret" yaml:"subscription_secret" json:"-"`
+	PortalLab          PortalLab `conf:"portal_lab" yaml:"portal_lab" json:"portal_lab"`
+
 	// MaxMultipartMemory sets the maximum memory for parsing multipart forms (in bytes).
 	// This is important for backup restore which uploads large backup files.
 	// Default: 32 MB. Increase this if you have large backup files.
@@ -158,4 +163,12 @@ type IPAccessControl struct {
 	Enabled     bool     `conf:"enabled" yaml:"enabled" json:"enabled"`
 	AllowedIPs  []string `conf:"allowed_ips" yaml:"allowed_ips" json:"allowed_ips"`
 	RedirectURL string   `conf:"redirect_url" yaml:"redirect_url" json:"redirect_url"`
+}
+
+// PortalLab configures the Lab Portal dynamic subscription base archive,
+// sanitized skill shelf directory, and public portal origin.
+type PortalLab struct {
+	PublicOrigin string `conf:"public_origin" yaml:"public_origin" json:"public_origin"`
+	BasePackPath string `conf:"base_pack_path" yaml:"base_pack_path" json:"base_pack_path"`
+	SkillsDir    string `conf:"skills_dir" yaml:"skills_dir" json:"skills_dir"`
 }

@@ -33,6 +33,10 @@ const (
 	FieldExpiresAt = "expires_at"
 	// FieldRevoked holds the string denoting the revoked field in the database.
 	FieldRevoked = "revoked"
+	// FieldCohort holds the string denoting the cohort field in the database.
+	FieldCohort = "cohort"
+	// FieldNote holds the string denoting the note field in the database.
+	FieldNote = "note"
 	// EdgeProject holds the string denoting the project edge name in mutations.
 	EdgeProject = "project"
 	// Table holds the table name of the registrationinvite in the database.
@@ -58,6 +62,8 @@ var Columns = []string{
 	FieldUsedUses,
 	FieldExpiresAt,
 	FieldRevoked,
+	FieldCohort,
+	FieldNote,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -94,6 +100,14 @@ var (
 	UsedUsesValidator func(int) error
 	// DefaultRevoked holds the default value on creation for the "revoked" field.
 	DefaultRevoked bool
+	// DefaultCohort holds the default value on creation for the "cohort" field.
+	DefaultCohort string
+	// CohortValidator is a validator for the "cohort" field. It is called by the builders before save.
+	CohortValidator func(string) error
+	// DefaultNote holds the default value on creation for the "note" field.
+	DefaultNote string
+	// NoteValidator is a validator for the "note" field. It is called by the builders before save.
+	NoteValidator func(string) error
 )
 
 // OrderOption defines the ordering options for the RegistrationInvite queries.
@@ -147,6 +161,16 @@ func ByExpiresAt(opts ...sql.OrderTermOption) OrderOption {
 // ByRevoked orders the results by the revoked field.
 func ByRevoked(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRevoked, opts...).ToFunc()
+}
+
+// ByCohort orders the results by the cohort field.
+func ByCohort(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCohort, opts...).ToFunc()
+}
+
+// ByNote orders the results by the note field.
+func ByNote(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldNote, opts...).ToFunc()
 }
 
 // ByProjectField orders the results by project field.

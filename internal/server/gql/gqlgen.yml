@@ -19,6 +19,7 @@ schema:
   - analytics.graphql
   - portal_settings.graphql
   - registration.graphql
+  - kiki_telemetry.graphql
 
 omit_gqlgen_version_in_file_notice: true
 
@@ -89,11 +90,33 @@ models:
   PortalSettings:
     model: github.com/looplj/axonhub/internal/objects.PortalSettings
   PortalSettingsInput:
-    model: github.com/looplj/axonhub/internal/objects.PortalSettings
+    model: github.com/looplj/axonhub/internal/objects.PortalSettingsInput
   PortalDocument:
     model: github.com/looplj/axonhub/internal/objects.PortalDocument
   PortalDocumentInput:
     model: github.com/looplj/axonhub/internal/objects.PortalDocument
+  PortalModelSeriesRule:
+    model: github.com/looplj/axonhub/internal/objects.PortalModelSeriesRule
+  PortalModelSeriesRuleInput:
+    model: github.com/looplj/axonhub/internal/objects.PortalModelSeriesRule
+  PortalDownloadLink:
+    model: github.com/looplj/axonhub/internal/objects.PortalDownloadLink
+  PortalDownloadLinkInput:
+    model: github.com/looplj/axonhub/internal/objects.PortalDownloadLink
+  PortalOnboardingStep:
+    model: github.com/looplj/axonhub/internal/objects.PortalOnboardingStep
+  PortalOnboardingStepInput:
+    model: github.com/looplj/axonhub/internal/objects.PortalOnboardingStep
+  PortalOnboardingSettings:
+    model: github.com/looplj/axonhub/internal/objects.PortalOnboardingSettings
+  PortalOnboardingSettingsInput:
+    model: github.com/looplj/axonhub/internal/objects.PortalOnboardingSettings
+  KikiTelemetryBreakdownItem:
+    model: github.com/looplj/axonhub/internal/objects.KikiTelemetryBreakdownItem
+  KikiTelemetryEventItem:
+    model: github.com/looplj/axonhub/internal/objects.KikiTelemetryEventItem
+  KikiTelemetrySummary:
+    model: github.com/looplj/axonhub/internal/objects.KikiTelemetrySummary
   # Defines the ID field as Go 'int'.
   ID:
     model:

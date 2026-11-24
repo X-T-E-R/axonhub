@@ -37,7 +37,9 @@ type SystemHandlers struct {
 
 // SystemStatusResponse 系统状态响应.
 type SystemStatusResponse struct {
-	IsInitialized bool `json:"isInitialized"`
+	IsInitialized bool   `json:"isInitialized"`
+	BrandName     string `json:"brandName,omitempty"`
+	BrandLogo     string `json:"brandLogo,omitempty"`
 }
 
 // HealthResponse 健康检查响应.
@@ -74,17 +76,30 @@ type WebhookDebugResponse struct {
 	Body    json.RawMessage     `json:"body"`
 }
 
-// GetSystemStatus returns the system initialization status.
+// GetSystemStatus returns the system initialization status and public brand
+// metadata so SPA routes can sync title/favicon without calling /admin/graphql.
 func (h *SystemHandlers) GetSystemStatus(c *gin.Context) {
-	isInitialized, err := h.SystemService.IsInitialized(c.Request.Context())
+	ctx := c.Request.Context()
+	isInitialized, err := h.SystemService.IsInitialized(ctx)
 	if err != nil {
-		log.Error(c.Request.Context(), "Failed to check system status", log.Cause(err))
+		log.Error(ctx, "Failed to check system status", log.Cause(err))
 		JSONError(c, http.StatusInternalServerError, errors.New("Failed to check system status"))
 		return
 	}
 
+	brandName, err := h.SystemService.BrandName(ctx)
+	if err != nil {
+		log.Warn(ctx, "Failed to load brand name for status", log.Cause(err))
+	}
+	brandLogo, err := h.SystemService.BrandLogo(ctx)
+	if err != nil {
+		log.Warn(ctx, "Failed to load brand logo for status", log.Cause(err))
+	}
+
 	c.JSON(http.StatusOK, SystemStatusResponse{
 		IsInitialized: isInitialized,
+		BrandName:     brandName,
+		BrandLogo:     brandLogo,
 	})
 }
 

@@ -388,6 +388,54 @@ var (
 			},
 		},
 	}
+	// KikiTelemetryEventsColumns holds the columns for the "kiki_telemetry_events" table.
+	KikiTelemetryEventsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "created_at", Type: field.TypeTime, Default: schema.Expr("CURRENT_TIMESTAMP")},
+		{Name: "updated_at", Type: field.TypeTime, Default: schema.Expr("CURRENT_TIMESTAMP")},
+		{Name: "project_id", Type: field.TypeInt},
+		{Name: "api_key_id", Type: field.TypeInt},
+		{Name: "cohort", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "kiki_version", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "os", Type: field.TypeString, Size: 32, Default: ""},
+		{Name: "arch", Type: field.TypeString, Size: 32, Default: ""},
+		{Name: "category", Type: field.TypeString, Size: 32},
+		{Name: "event", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "error_code", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "status_code", Type: field.TypeInt, Default: 0},
+		{Name: "model_id", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "tool_name", Type: field.TypeString, Size: 128, Default: ""},
+		{Name: "duration_ms", Type: field.TypeInt64, Default: 0},
+		{Name: "message_redacted", Type: field.TypeString, Size: 512, Default: ""},
+	}
+	// KikiTelemetryEventsTable holds the schema information for the "kiki_telemetry_events" table.
+	KikiTelemetryEventsTable = &schema.Table{
+		Name:       "kiki_telemetry_events",
+		Columns:    KikiTelemetryEventsColumns,
+		PrimaryKey: []*schema.Column{KikiTelemetryEventsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "kikitelemetryevent_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{KikiTelemetryEventsColumns[1]},
+			},
+			{
+				Name:    "kikitelemetryevent_cohort_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{KikiTelemetryEventsColumns[5], KikiTelemetryEventsColumns[1]},
+			},
+			{
+				Name:    "kikitelemetryevent_error_code_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{KikiTelemetryEventsColumns[11], KikiTelemetryEventsColumns[1]},
+			},
+			{
+				Name:    "kikitelemetryevent_api_key_id_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{KikiTelemetryEventsColumns[4], KikiTelemetryEventsColumns[1]},
+			},
+		},
+	}
 	// ManagedObservabilityStatesColumns holds the columns for the "managed_observability_states" table.
 	ManagedObservabilityStatesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -598,6 +646,56 @@ var (
 			},
 		},
 	}
+	// PortalSubscriptionsColumns holds the columns for the "portal_subscriptions" table.
+	PortalSubscriptionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "created_at", Type: field.TypeTime, Default: schema.Expr("CURRENT_TIMESTAMP")},
+		{Name: "updated_at", Type: field.TypeTime, Default: schema.Expr("CURRENT_TIMESTAMP")},
+		{Name: "nonce", Type: field.TypeString, Size: 64},
+		{Name: "secret_version", Type: field.TypeInt, Default: 1},
+		{Name: "token_digest", Type: field.TypeString, Unique: true, Size: 64},
+		{Name: "user_id", Type: field.TypeInt},
+		{Name: "project_id", Type: field.TypeInt},
+		{Name: "api_key_id", Type: field.TypeInt},
+	}
+	// PortalSubscriptionsTable holds the schema information for the "portal_subscriptions" table.
+	PortalSubscriptionsTable = &schema.Table{
+		Name:       "portal_subscriptions",
+		Columns:    PortalSubscriptionsColumns,
+		PrimaryKey: []*schema.Column{PortalSubscriptionsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "portal_subscriptions_users_user",
+				Columns:    []*schema.Column{PortalSubscriptionsColumns[6]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "portal_subscriptions_projects_project",
+				Columns:    []*schema.Column{PortalSubscriptionsColumns[7]},
+				RefColumns: []*schema.Column{ProjectsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "portal_subscriptions_api_keys_api_key",
+				Columns:    []*schema.Column{PortalSubscriptionsColumns[8]},
+				RefColumns: []*schema.Column{APIKeysColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "portalsubscription_user_id_project_id",
+				Unique:  true,
+				Columns: []*schema.Column{PortalSubscriptionsColumns[6], PortalSubscriptionsColumns[7]},
+			},
+			{
+				Name:    "portalsubscription_api_key_id",
+				Unique:  false,
+				Columns: []*schema.Column{PortalSubscriptionsColumns[8]},
+			},
+		},
+	}
 	// ProjectsColumns holds the columns for the "projects" table.
 	ProjectsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -731,6 +829,8 @@ var (
 		{Name: "used_uses", Type: field.TypeInt, Default: 0},
 		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
 		{Name: "revoked", Type: field.TypeBool, Default: false},
+		{Name: "cohort", Type: field.TypeString, Size: 64, Default: ""},
+		{Name: "note", Type: field.TypeString, Size: 256, Default: ""},
 		{Name: "project_id", Type: field.TypeInt},
 	}
 	// RegistrationInvitesTable holds the schema information for the "registration_invites" table.
@@ -741,7 +841,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "registration_invites_projects_project",
-				Columns:    []*schema.Column{RegistrationInvitesColumns[9]},
+				Columns:    []*schema.Column{RegistrationInvitesColumns[11]},
 				RefColumns: []*schema.Column{ProjectsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -1188,6 +1288,7 @@ var (
 		{Name: "avatar", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"mysql": "mediumtext"}},
 		{Name: "is_owner", Type: field.TypeBool, Default: false},
 		{Name: "access_mode", Type: field.TypeEnum, Enums: []string{"legacy", "portal"}, Default: "legacy"},
+		{Name: "cohort", Type: field.TypeString, Nullable: true, Size: 64, Default: ""},
 		{Name: "scopes", Type: field.TypeJSON, Nullable: true},
 	}
 	// UsersTable holds the schema information for the "users" table.
@@ -1322,12 +1423,14 @@ var (
 		ChannelProbesTable,
 		CompactUsageBatchesTable,
 		DataStoragesTable,
+		KikiTelemetryEventsTable,
 		ManagedObservabilityStatesTable,
 		ModelsTable,
 		OidcIdentitiesTable,
 		ObservabilityPayloadsTable,
 		OutboundProxiesTable,
 		PendingUsagesTable,
+		PortalSubscriptionsTable,
 		ProjectsTable,
 		PromptsTable,
 		PromptProtectionRulesTable,
@@ -1359,6 +1462,9 @@ func init() {
 	OidcIdentitiesTable.ForeignKeys[0].RefTable = UsersTable
 	ObservabilityPayloadsTable.ForeignKeys[0].RefTable = RequestsTable
 	OutboundProxiesTable.ForeignKeys[0].RefTable = OutboundProxiesTable
+	PortalSubscriptionsTable.ForeignKeys[0].RefTable = UsersTable
+	PortalSubscriptionsTable.ForeignKeys[1].RefTable = ProjectsTable
+	PortalSubscriptionsTable.ForeignKeys[2].RefTable = APIKeysTable
 	ProviderQuotaStatusTable.ForeignKeys[0].RefTable = ChannelsTable
 	RegistrationInvitesTable.ForeignKeys[0].RefTable = ProjectsTable
 	RequestsTable.ForeignKeys[0].RefTable = APIKeysTable

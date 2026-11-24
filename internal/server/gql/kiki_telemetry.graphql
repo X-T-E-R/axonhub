@@ -1,0 +1,37 @@
+type KikiTelemetryBreakdownItem {
+  key: String!
+  count: Int!
+}
+
+type KikiTelemetryEventItem {
+  id: Int!
+  projectID: Int!
+  apiKeyID: Int!
+  cohort: String!
+  kikiVersion: String!
+  os: String!
+  arch: String!
+  category: String!
+  event: String!
+  errorCode: String!
+  statusCode: Int!
+  modelID: String!
+  toolName: String!
+  durationMs: Int!
+  messageRedacted: String!
+  createdAt: Time!
+}
+
+type KikiTelemetrySummary {
+  hours: Int!
+  totalCount: Int!
+  byErrorCode: [KikiTelemetryBreakdownItem!]!
+  byModelID: [KikiTelemetryBreakdownItem!]!
+  byKikiVersion: [KikiTelemetryBreakdownItem!]!
+  byCohort: [KikiTelemetryBreakdownItem!]!
+  recentEvents: [KikiTelemetryEventItem!]!
+}
+
+extend type Query {
+  kikiTelemetrySummary(hours: Int! = 24, cohort: String): KikiTelemetrySummary!
+}

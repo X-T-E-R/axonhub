@@ -25,6 +25,8 @@ func (RegistrationInvite) Fields() []ent.Field {
 		field.Int("used_uses").Default(0).NonNegative(),
 		field.Time("expires_at").Optional().Nillable().Immutable(),
 		field.Bool("revoked").Default(false),
+		field.String("cohort").Default("").MaxLen(64).Immutable(),
+		field.String("note").Default("").MaxLen(256).Immutable(),
 	}
 }
 func (RegistrationInvite) Edges() []ent.Edge {

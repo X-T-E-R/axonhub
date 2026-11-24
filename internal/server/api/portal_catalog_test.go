@@ -150,12 +150,14 @@ func TestPortalCatalogKeyMappingHTTPAndRevocation(t *testing.T) {
 		var actualNames []string
 		for _, ch := range body.Data.ModelChannels {
 			actualNames = append(actualNames, ch.Name)
-			require.True(t, strings.HasPrefix(ch.ID, "channel-"))
+			require.True(t, strings.HasPrefix(ch.ID, "family-"))
+			require.NotEqual(t, "a", ch.Name, "raw internal channel names must not leak to portal")
+			require.NotEqual(t, "b", ch.Name, "raw internal channel names must not leak to portal")
 			require.Len(t, ch.Models, 1)
 			checkMetadata(ch.Models[0])
 		}
-		require.ElementsMatch(t, names, actualNames, "one public model may appear under each authorized channel")
 		if len(names) > 0 {
+			require.Equal(t, []string{"synthetic"}, actualNames, "portal modelChannels groups by developer/family")
 			require.Len(t, compatibility.Data, 1)
 			require.Equal(t, "alias", compatibility.Data[0].ID)
 			require.Len(t, body.Data.Models, 1)
@@ -171,6 +173,7 @@ func TestPortalCatalogKeyMappingHTTPAndRevocation(t *testing.T) {
 				checkedTemplates = true
 			}
 		} else {
+			require.Empty(t, actualNames)
 			require.Empty(t, compatibility.Data)
 			require.Empty(t, body.Data.Models)
 		}

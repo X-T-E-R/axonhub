@@ -15,39 +15,68 @@ import (
 	"github.com/looplj/axonhub/internal/ent/apikey"
 	"github.com/looplj/axonhub/internal/ent/project"
 	"github.com/looplj/axonhub/internal/ent/schema/schematype"
+	"github.com/looplj/axonhub/internal/ent/user"
 	"github.com/looplj/axonhub/internal/ent/userproject"
 	"github.com/looplj/axonhub/internal/objects"
 )
 
 type PortalServiceParams struct {
 	fx.In
-	Ent    *ent.Client
-	Keys   *APIKeyService
-	Models *ModelService
-	Quota  *QuotaService
-	System *SystemService
-	Auth   *AuthService
-	Users  *UserService
+	Ent           *ent.Client
+	Keys          *APIKeyService
+	Models        *ModelService
+	Quota         *QuotaService
+	ProviderQuota *ProviderQuotaService `optional:"true"`
+	System        *SystemService
+	Auth          *AuthService
+	Users         *UserService
+	PortalLab     PortalLabConfig `optional:"true"`
 }
 type PortalService struct {
 	*AbstractService
-	keys   *APIKeyService
-	models *ModelService
-	quota  *QuotaService
-	system *SystemService
-	auth   *AuthService
-	users  *UserService
+	keys          *APIKeyService
+	models        *ModelService
+	quota         *QuotaService
+	providerQuota *ProviderQuotaService
+	system        *SystemService
+	auth          *AuthService
+	users         *UserService
+	portalLab     PortalLabConfig
+	basePack      *basePackCache
+	skillsCache   *skillShelfCache
 }
 
 func NewPortalService(p PortalServiceParams) *PortalService {
-	return &PortalService{AbstractService: &AbstractService{db: p.Ent}, keys: p.Keys, models: p.Models, quota: p.Quota, system: p.System, auth: p.Auth, users: p.Users}
+	return &PortalService{
+		AbstractService: &AbstractService{db: p.Ent},
+		keys:            p.Keys,
+		models:          p.Models,
+		quota:           p.Quota,
+		providerQuota:   p.ProviderQuota,
+		system:          p.System,
+		auth:            p.Auth,
+		users:           p.Users,
+		portalLab:       p.PortalLab,
+		basePack:        &basePackCache{},
+		skillsCache:     newSkillShelfCache(),
+	}
 }
 func (s *PortalService) Me(ctx context.Context) (*objects.PortalIdentity, error) {
 	u, err := portalCurrentUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &objects.PortalIdentity{ID: u.ID, Email: u.Email, FirstName: u.FirstName, LastName: u.LastName, PreferLanguage: u.PreferLanguage, AccessMode: string(u.AccessMode), Avatar: u.Avatar, HasPassword: u.Password != OIDC_ONLY_PLACEHOLDER}, nil
+	return &objects.PortalIdentity{
+		ID:             u.ID,
+		Email:          u.Email,
+		FirstName:      u.FirstName,
+		LastName:       u.LastName,
+		PreferLanguage: u.PreferLanguage,
+		AccessMode:     string(u.AccessMode),
+		Avatar:         u.Avatar,
+		HasPassword:    u.Password != OIDC_ONLY_PLACEHOLDER,
+		Cohort:         u.Cohort,
+	}, nil
 }
 func (s *PortalService) Groups(ctx context.Context) ([]*objects.PortalGroup, error) {
 	u, err := portalCurrentUser(ctx)
@@ -132,9 +161,14 @@ func (s *PortalService) keyDTO(ctx context.Context, k *ent.APIKey) (*objects.Por
 	if err != nil {
 		return nil, err
 	}
+	u, _ := contexts.GetUser(ctx)
+	hideCost := u != nil && u.AccessMode == user.AccessModePortal
 	for _, q := range quotas {
 		row := &objects.PortalQuota{ProfileName: q.ProfileName, Active: k.Profiles.ActiveProfile == q.ProfileName, Requests: q.Quota.Requests, TotalTokens: q.Quota.TotalTokens, UsedRequests: q.Usage.RequestCount, UsedTokens: q.Usage.TotalTokens, UsedCost: q.Usage.TotalCost.String(), Start: q.Window.Start, End: q.Window.End}
-		if q.Quota.Cost != nil {
+		if hideCost {
+			row.UsedCost = ""
+			row.Cost = nil
+		} else if q.Quota.Cost != nil {
 			row.Cost = lo.ToPtr(q.Quota.Cost.String())
 		}
 		dto.Quotas = append(dto.Quotas, row)
@@ -239,7 +273,7 @@ func (s *PortalService) CreateKey(ctx context.Context, projectID int, input obje
 		if exists {
 			return fmt.Errorf("key name already exists in this group")
 		}
-		key, err = client.APIKey.Create().SetUserID(u.ID).SetProjectID(projectID).SetName(strings.TrimSpace(input.Name)).SetKey(secret).SetType(apikey.TypePersonal).SetPortalManaged(true).SetScopes([]string{"read_channels", "write_requests"}).SetAllowedIps(ips).SetProfiles(&objects.APIKeyProfiles{ActiveProfile: "personal", Profiles: []objects.APIKeyProfile{{Name: "personal", ModelIDs: input.ModelIDs}}}).Save(ctx)
+		key, err = client.APIKey.Create().SetUserID(u.ID).SetProjectID(projectID).SetName(strings.TrimSpace(input.Name)).SetKey(secret).SetType(apikey.TypePersonal).SetPortalManaged(true).SetExposeUpstreamKeyQuota(false).SetScopes([]string{"read_channels", "write_requests"}).SetAllowedIps(ips).SetProfiles(&objects.APIKeyProfiles{ActiveProfile: "personal", Profiles: []objects.APIKeyProfile{{Name: "personal", ModelIDs: input.ModelIDs}}}).Save(ctx)
 		return err
 	})
 	if err != nil {

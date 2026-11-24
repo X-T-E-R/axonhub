@@ -12,14 +12,17 @@ import (
 	"github.com/looplj/axonhub/internal/ent/request"
 	"github.com/looplj/axonhub/internal/ent/schema/schematype"
 	"github.com/looplj/axonhub/internal/ent/usagelog"
+	"github.com/looplj/axonhub/internal/ent/user"
 	"github.com/looplj/axonhub/internal/objects"
 	"github.com/samber/lo"
 )
 
 func (s *PortalService) Dashboard(ctx context.Context, projectID *int, period string, keyID *int) (*objects.PortalDashboard, error) {
-	if _, err := portalCurrentUser(ctx); err != nil {
+	u, err := portalCurrentUser(ctx)
+	if err != nil {
 		return nil, err
 	}
+	hideCost := u.AccessMode == user.AccessModePortal
 	ctx = authz.WithSystemBypass(schematype.SkipSoftDelete(ctx), "portal-retained-personal-statistics")
 	keys, err := s.ownKeys(ctx, projectID).All(ctx)
 	if err != nil {
@@ -87,18 +90,25 @@ func (s *PortalService) Dashboard(ctx context.Context, projectID *int, period st
 	}
 	var totalCost float64
 	for _, r := range rows {
-		dto.Models = append(dto.Models, &objects.PortalModelUsage{ModelID: r.ModelID, UsageCount: r.UsageCount, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens, CachedTokens: r.CachedTokens, TotalTokens: r.TotalTokens, PricedCount: r.PricedCount, Cost: r.Cost})
+		modelUsage := &objects.PortalModelUsage{ModelID: r.ModelID, UsageCount: r.UsageCount, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens, CachedTokens: r.CachedTokens, TotalTokens: r.TotalTokens, PricedCount: r.PricedCount, Cost: r.Cost}
+		if hideCost {
+			modelUsage.PricedCount = 0
+			modelUsage.Cost = nil
+		}
+		dto.Models = append(dto.Models, modelUsage)
 		dto.UsageCount += r.UsageCount
 		dto.InputTokens += r.InputTokens
 		dto.OutputTokens += r.OutputTokens
 		dto.CachedTokens += r.CachedTokens
 		dto.TotalTokens += r.TotalTokens
-		dto.PricedCount += r.PricedCount
-		if r.Cost != nil {
-			totalCost += *r.Cost
+		if !hideCost {
+			dto.PricedCount += r.PricedCount
+			if r.Cost != nil {
+				totalCost += *r.Cost
+			}
 		}
 	}
-	if dto.PricedCount > 0 {
+	if !hideCost && dto.PricedCount > 0 {
 		dto.Cost = &totalCost
 	}
 	sort.Slice(dto.Models, func(i, j int) bool { return dto.Models[i].TotalTokens > dto.Models[j].TotalTokens })
@@ -114,7 +124,7 @@ func (s *PortalService) Dashboard(ctx context.Context, projectID *int, period st
 			var cost float64
 			for _, usage := range r.Edges.UsageLogs {
 				tokens += usage.TotalTokens
-				if usage.TotalCost != nil {
+				if !hideCost && usage.TotalCost != nil {
 					cost += *usage.TotalCost
 					row.Cost = &cost
 				}

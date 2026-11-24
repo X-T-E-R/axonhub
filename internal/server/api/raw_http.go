@@ -23,6 +23,7 @@ import (
 	"github.com/looplj/axonhub/internal/pkg/xjson"
 	"github.com/looplj/axonhub/internal/scopes"
 	"github.com/looplj/axonhub/internal/server/biz"
+	"github.com/looplj/axonhub/internal/server/cluster"
 	"github.com/looplj/axonhub/internal/server/middleware"
 	"github.com/looplj/axonhub/llm/httpclient"
 )
@@ -31,14 +32,16 @@ type RawHTTPHandlersParams struct {
 	fx.In
 	ChannelService *biz.ChannelService
 	Ent            *ent.Client
+	Node           cluster.Config `optional:"true"`
 }
 type RawHTTPHandlers struct {
 	channels *biz.ChannelService
 	db       *ent.Client
+	node     cluster.Config
 }
 
 func NewRawHTTPHandlers(p RawHTTPHandlersParams) *RawHTTPHandlers {
-	return &RawHTTPHandlers{p.ChannelService, p.Ent}
+	return &RawHTTPHandlers{channels: p.ChannelService, db: p.Ent, node: p.Node}
 }
 
 func (h *RawHTTPHandlers) Proxy(c *gin.Context) {
@@ -90,6 +93,12 @@ func (h *RawHTTPHandlers) Proxy(c *gin.Context) {
 	if err != nil {
 		var ownerErr *biz.ExecutionOwnerError
 		if errors.As(err, &ownerErr) {
+			if c.GetHeader(MeshHopHeader) != meshHopHeaderLoopFlag && ownerErr.Owner != "" && ownerErr.Owner != h.node.NodeID {
+				if peerURL := h.node.PeerMeshURL(ownerErr.Owner); peerURL != "" {
+					forwardMeshHTTPRequest(c, peerURL)
+					return
+				}
+			}
 			c.Header("Cache-Control", "no-store")
 			c.JSON(http.StatusConflict, gin.H{"error": gin.H{"code": "execution_owner_mismatch", "message": "Raw HTTP channel does not execute on this node."}, "execution": "not_executed"})
 			return

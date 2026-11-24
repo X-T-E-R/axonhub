@@ -2835,7 +2835,7 @@ func (_m *User) Node(ctx context.Context) (node *Node, err error) {
 	node = &Node{
 		ID:     _m.ID,
 		Type:   "User",
-		Fields: make([]*Field, 12),
+		Fields: make([]*Field, 13),
 		Edges:  make([]*Edge, 7),
 	}
 	var buf []byte
@@ -2927,10 +2927,18 @@ func (_m *User) Node(ctx context.Context) (node *Node, err error) {
 		Name:  "access_mode",
 		Value: string(buf),
 	}
-	if buf, err = json.Marshal(_m.Scopes); err != nil {
+	if buf, err = json.Marshal(_m.Cohort); err != nil {
 		return nil, err
 	}
 	node.Fields[11] = &Field{
+		Type:  "string",
+		Name:  "cohort",
+		Value: string(buf),
+	}
+	if buf, err = json.Marshal(_m.Scopes); err != nil {
+		return nil, err
+	}
+	node.Fields[12] = &Field{
 		Type:  "[]string",
 		Name:  "scopes",
 		Value: string(buf),

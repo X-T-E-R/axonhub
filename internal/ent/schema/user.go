@@ -51,6 +51,8 @@ func (User) Fields() []ent.Field {
 		field.Bool("is_owner").Default(false),
 		field.Enum("access_mode").Values("legacy", "portal").Default("legacy").
 			Annotations(entgql.Skip(entgql.SkipMutationCreateInput, entgql.SkipMutationUpdateInput)),
+		field.String("cohort").Default("").MaxLen(64).Optional().
+			Comment("Optional cohort label copied from the registration invite."),
 		field.Strings("scopes").
 			Comment("User scopes in system level: write_channels, read_channels, add_users, read_users, etc.").
 			Default([]string{}).

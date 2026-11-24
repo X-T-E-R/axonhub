@@ -181,6 +181,20 @@ func (_c *UserCreate) SetNillableAccessMode(v *user.AccessMode) *UserCreate {
 	return _c
 }
 
+// SetCohort sets the "cohort" field.
+func (_c *UserCreate) SetCohort(v string) *UserCreate {
+	_c.mutation.SetCohort(v)
+	return _c
+}
+
+// SetNillableCohort sets the "cohort" field if the given value is not nil.
+func (_c *UserCreate) SetNillableCohort(v *string) *UserCreate {
+	if v != nil {
+		_c.SetCohort(*v)
+	}
+	return _c
+}
+
 // SetScopes sets the "scopes" field.
 func (_c *UserCreate) SetScopes(v []string) *UserCreate {
 	_c.mutation.SetScopes(v)
@@ -371,6 +385,10 @@ func (_c *UserCreate) defaults() error {
 		v := user.DefaultAccessMode
 		_c.mutation.SetAccessMode(v)
 	}
+	if _, ok := _c.mutation.Cohort(); !ok {
+		v := user.DefaultCohort
+		_c.mutation.SetCohort(v)
+	}
 	if _, ok := _c.mutation.Scopes(); !ok {
 		v := user.DefaultScopes
 		_c.mutation.SetScopes(v)
@@ -415,6 +433,11 @@ func (_c *UserCreate) check() error {
 	if v, ok := _c.mutation.AccessMode(); ok {
 		if err := user.AccessModeValidator(v); err != nil {
 			return &ValidationError{Name: "access_mode", err: fmt.Errorf(`ent: validator failed for field "User.access_mode": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.Cohort(); ok {
+		if err := user.CohortValidator(v); err != nil {
+			return &ValidationError{Name: "cohort", err: fmt.Errorf(`ent: validator failed for field "User.cohort": %w`, err)}
 		}
 	}
 	return nil
@@ -491,6 +514,10 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.AccessMode(); ok {
 		_spec.SetField(user.FieldAccessMode, field.TypeEnum, value)
 		_node.AccessMode = value
+	}
+	if value, ok := _c.mutation.Cohort(); ok {
+		_spec.SetField(user.FieldCohort, field.TypeString, value)
+		_node.Cohort = value
 	}
 	if value, ok := _c.mutation.Scopes(); ok {
 		_spec.SetField(user.FieldScopes, field.TypeJSON, value)
@@ -812,6 +839,24 @@ func (u *UserUpsert) UpdateAccessMode() *UserUpsert {
 	return u
 }
 
+// SetCohort sets the "cohort" field.
+func (u *UserUpsert) SetCohort(v string) *UserUpsert {
+	u.Set(user.FieldCohort, v)
+	return u
+}
+
+// UpdateCohort sets the "cohort" field to the value that was provided on create.
+func (u *UserUpsert) UpdateCohort() *UserUpsert {
+	u.SetExcluded(user.FieldCohort)
+	return u
+}
+
+// ClearCohort clears the value of the "cohort" field.
+func (u *UserUpsert) ClearCohort() *UserUpsert {
+	u.SetNull(user.FieldCohort)
+	return u
+}
+
 // SetScopes sets the "scopes" field.
 func (u *UserUpsert) SetScopes(v []string) *UserUpsert {
 	u.Set(user.FieldScopes, v)
@@ -1040,6 +1085,27 @@ func (u *UserUpsertOne) SetAccessMode(v user.AccessMode) *UserUpsertOne {
 func (u *UserUpsertOne) UpdateAccessMode() *UserUpsertOne {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateAccessMode()
+	})
+}
+
+// SetCohort sets the "cohort" field.
+func (u *UserUpsertOne) SetCohort(v string) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetCohort(v)
+	})
+}
+
+// UpdateCohort sets the "cohort" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateCohort() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateCohort()
+	})
+}
+
+// ClearCohort clears the value of the "cohort" field.
+func (u *UserUpsertOne) ClearCohort() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearCohort()
 	})
 }
 
@@ -1440,6 +1506,27 @@ func (u *UserUpsertBulk) SetAccessMode(v user.AccessMode) *UserUpsertBulk {
 func (u *UserUpsertBulk) UpdateAccessMode() *UserUpsertBulk {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateAccessMode()
+	})
+}
+
+// SetCohort sets the "cohort" field.
+func (u *UserUpsertBulk) SetCohort(v string) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetCohort(v)
+	})
+}
+
+// UpdateCohort sets the "cohort" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateCohort() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateCohort()
+	})
+}
+
+// ClearCohort clears the value of the "cohort" field.
+func (u *UserUpsertBulk) ClearCohort() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.ClearCohort()
 	})
 }
 

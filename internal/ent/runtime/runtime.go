@@ -15,12 +15,14 @@ import (
 	"github.com/looplj/axonhub/internal/ent/channeloverridetemplate"
 	"github.com/looplj/axonhub/internal/ent/compactusagebatch"
 	"github.com/looplj/axonhub/internal/ent/datastorage"
+	"github.com/looplj/axonhub/internal/ent/kikitelemetryevent"
 	"github.com/looplj/axonhub/internal/ent/managedobservabilitystate"
 	"github.com/looplj/axonhub/internal/ent/model"
 	"github.com/looplj/axonhub/internal/ent/observabilitypayload"
 	"github.com/looplj/axonhub/internal/ent/oidcidentity"
 	"github.com/looplj/axonhub/internal/ent/outboundproxy"
 	"github.com/looplj/axonhub/internal/ent/pendingusage"
+	"github.com/looplj/axonhub/internal/ent/portalsubscription"
 	"github.com/looplj/axonhub/internal/ent/project"
 	"github.com/looplj/axonhub/internal/ent/prompt"
 	"github.com/looplj/axonhub/internal/ent/promptprotectionrule"
@@ -431,6 +433,96 @@ func init() {
 	datastorageDescPrimary := datastorageFields[2].Descriptor()
 	// datastorage.DefaultPrimary holds the default value on creation for the primary field.
 	datastorage.DefaultPrimary = datastorageDescPrimary.Default.(bool)
+	kikitelemetryeventMixin := schema.KikiTelemetryEvent{}.Mixin()
+	kikitelemetryevent.Policy = privacy.NewPolicies(schema.KikiTelemetryEvent{})
+	kikitelemetryevent.Hooks[0] = func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+			if err := kikitelemetryevent.Policy.EvalMutation(ctx, m); err != nil {
+				return nil, err
+			}
+			return next.Mutate(ctx, m)
+		})
+	}
+	kikitelemetryeventMixinFields0 := kikitelemetryeventMixin[0].Fields()
+	_ = kikitelemetryeventMixinFields0
+	kikitelemetryeventFields := schema.KikiTelemetryEvent{}.Fields()
+	_ = kikitelemetryeventFields
+	// kikitelemetryeventDescCreatedAt is the schema descriptor for created_at field.
+	kikitelemetryeventDescCreatedAt := kikitelemetryeventMixinFields0[0].Descriptor()
+	// kikitelemetryevent.DefaultCreatedAt holds the default value on creation for the created_at field.
+	kikitelemetryevent.DefaultCreatedAt = kikitelemetryeventDescCreatedAt.Default.(func() time.Time)
+	// kikitelemetryeventDescUpdatedAt is the schema descriptor for updated_at field.
+	kikitelemetryeventDescUpdatedAt := kikitelemetryeventMixinFields0[1].Descriptor()
+	// kikitelemetryevent.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	kikitelemetryevent.DefaultUpdatedAt = kikitelemetryeventDescUpdatedAt.Default.(func() time.Time)
+	// kikitelemetryevent.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	kikitelemetryevent.UpdateDefaultUpdatedAt = kikitelemetryeventDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// kikitelemetryeventDescCohort is the schema descriptor for cohort field.
+	kikitelemetryeventDescCohort := kikitelemetryeventFields[2].Descriptor()
+	// kikitelemetryevent.DefaultCohort holds the default value on creation for the cohort field.
+	kikitelemetryevent.DefaultCohort = kikitelemetryeventDescCohort.Default.(string)
+	// kikitelemetryevent.CohortValidator is a validator for the "cohort" field. It is called by the builders before save.
+	kikitelemetryevent.CohortValidator = kikitelemetryeventDescCohort.Validators[0].(func(string) error)
+	// kikitelemetryeventDescKikiVersion is the schema descriptor for kiki_version field.
+	kikitelemetryeventDescKikiVersion := kikitelemetryeventFields[3].Descriptor()
+	// kikitelemetryevent.DefaultKikiVersion holds the default value on creation for the kiki_version field.
+	kikitelemetryevent.DefaultKikiVersion = kikitelemetryeventDescKikiVersion.Default.(string)
+	// kikitelemetryevent.KikiVersionValidator is a validator for the "kiki_version" field. It is called by the builders before save.
+	kikitelemetryevent.KikiVersionValidator = kikitelemetryeventDescKikiVersion.Validators[0].(func(string) error)
+	// kikitelemetryeventDescOs is the schema descriptor for os field.
+	kikitelemetryeventDescOs := kikitelemetryeventFields[4].Descriptor()
+	// kikitelemetryevent.DefaultOs holds the default value on creation for the os field.
+	kikitelemetryevent.DefaultOs = kikitelemetryeventDescOs.Default.(string)
+	// kikitelemetryevent.OsValidator is a validator for the "os" field. It is called by the builders before save.
+	kikitelemetryevent.OsValidator = kikitelemetryeventDescOs.Validators[0].(func(string) error)
+	// kikitelemetryeventDescArch is the schema descriptor for arch field.
+	kikitelemetryeventDescArch := kikitelemetryeventFields[5].Descriptor()
+	// kikitelemetryevent.DefaultArch holds the default value on creation for the arch field.
+	kikitelemetryevent.DefaultArch = kikitelemetryeventDescArch.Default.(string)
+	// kikitelemetryevent.ArchValidator is a validator for the "arch" field. It is called by the builders before save.
+	kikitelemetryevent.ArchValidator = kikitelemetryeventDescArch.Validators[0].(func(string) error)
+	// kikitelemetryeventDescCategory is the schema descriptor for category field.
+	kikitelemetryeventDescCategory := kikitelemetryeventFields[6].Descriptor()
+	// kikitelemetryevent.CategoryValidator is a validator for the "category" field. It is called by the builders before save.
+	kikitelemetryevent.CategoryValidator = kikitelemetryeventDescCategory.Validators[0].(func(string) error)
+	// kikitelemetryeventDescEvent is the schema descriptor for event field.
+	kikitelemetryeventDescEvent := kikitelemetryeventFields[7].Descriptor()
+	// kikitelemetryevent.DefaultEvent holds the default value on creation for the event field.
+	kikitelemetryevent.DefaultEvent = kikitelemetryeventDescEvent.Default.(string)
+	// kikitelemetryevent.EventValidator is a validator for the "event" field. It is called by the builders before save.
+	kikitelemetryevent.EventValidator = kikitelemetryeventDescEvent.Validators[0].(func(string) error)
+	// kikitelemetryeventDescErrorCode is the schema descriptor for error_code field.
+	kikitelemetryeventDescErrorCode := kikitelemetryeventFields[8].Descriptor()
+	// kikitelemetryevent.DefaultErrorCode holds the default value on creation for the error_code field.
+	kikitelemetryevent.DefaultErrorCode = kikitelemetryeventDescErrorCode.Default.(string)
+	// kikitelemetryevent.ErrorCodeValidator is a validator for the "error_code" field. It is called by the builders before save.
+	kikitelemetryevent.ErrorCodeValidator = kikitelemetryeventDescErrorCode.Validators[0].(func(string) error)
+	// kikitelemetryeventDescStatusCode is the schema descriptor for status_code field.
+	kikitelemetryeventDescStatusCode := kikitelemetryeventFields[9].Descriptor()
+	// kikitelemetryevent.DefaultStatusCode holds the default value on creation for the status_code field.
+	kikitelemetryevent.DefaultStatusCode = kikitelemetryeventDescStatusCode.Default.(int)
+	// kikitelemetryeventDescModelID is the schema descriptor for model_id field.
+	kikitelemetryeventDescModelID := kikitelemetryeventFields[10].Descriptor()
+	// kikitelemetryevent.DefaultModelID holds the default value on creation for the model_id field.
+	kikitelemetryevent.DefaultModelID = kikitelemetryeventDescModelID.Default.(string)
+	// kikitelemetryevent.ModelIDValidator is a validator for the "model_id" field. It is called by the builders before save.
+	kikitelemetryevent.ModelIDValidator = kikitelemetryeventDescModelID.Validators[0].(func(string) error)
+	// kikitelemetryeventDescToolName is the schema descriptor for tool_name field.
+	kikitelemetryeventDescToolName := kikitelemetryeventFields[11].Descriptor()
+	// kikitelemetryevent.DefaultToolName holds the default value on creation for the tool_name field.
+	kikitelemetryevent.DefaultToolName = kikitelemetryeventDescToolName.Default.(string)
+	// kikitelemetryevent.ToolNameValidator is a validator for the "tool_name" field. It is called by the builders before save.
+	kikitelemetryevent.ToolNameValidator = kikitelemetryeventDescToolName.Validators[0].(func(string) error)
+	// kikitelemetryeventDescDurationMs is the schema descriptor for duration_ms field.
+	kikitelemetryeventDescDurationMs := kikitelemetryeventFields[12].Descriptor()
+	// kikitelemetryevent.DefaultDurationMs holds the default value on creation for the duration_ms field.
+	kikitelemetryevent.DefaultDurationMs = kikitelemetryeventDescDurationMs.Default.(int64)
+	// kikitelemetryeventDescMessageRedacted is the schema descriptor for message_redacted field.
+	kikitelemetryeventDescMessageRedacted := kikitelemetryeventFields[13].Descriptor()
+	// kikitelemetryevent.DefaultMessageRedacted holds the default value on creation for the message_redacted field.
+	kikitelemetryevent.DefaultMessageRedacted = kikitelemetryeventDescMessageRedacted.Default.(string)
+	// kikitelemetryevent.MessageRedactedValidator is a validator for the "message_redacted" field. It is called by the builders before save.
+	kikitelemetryevent.MessageRedactedValidator = kikitelemetryeventDescMessageRedacted.Validators[0].(func(string) error)
 	managedobservabilitystateHooks := schema.ManagedObservabilityState{}.Hooks()
 	managedobservabilitystate.Hooks[0] = managedobservabilitystateHooks[0]
 	managedobservabilitystateFields := schema.ManagedObservabilityState{}.Fields()
@@ -646,6 +738,72 @@ func init() {
 	pendingusageDescID := pendingusageFields[0].Descriptor()
 	// pendingusage.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	pendingusage.IDValidator = pendingusageDescID.Validators[0].(func(string) error)
+	portalsubscriptionMixin := schema.PortalSubscription{}.Mixin()
+	portalsubscription.Policy = privacy.NewPolicies(schema.PortalSubscription{})
+	portalsubscription.Hooks[0] = func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+			if err := portalsubscription.Policy.EvalMutation(ctx, m); err != nil {
+				return nil, err
+			}
+			return next.Mutate(ctx, m)
+		})
+	}
+	portalsubscriptionMixinFields0 := portalsubscriptionMixin[0].Fields()
+	_ = portalsubscriptionMixinFields0
+	portalsubscriptionFields := schema.PortalSubscription{}.Fields()
+	_ = portalsubscriptionFields
+	// portalsubscriptionDescCreatedAt is the schema descriptor for created_at field.
+	portalsubscriptionDescCreatedAt := portalsubscriptionMixinFields0[0].Descriptor()
+	// portalsubscription.DefaultCreatedAt holds the default value on creation for the created_at field.
+	portalsubscription.DefaultCreatedAt = portalsubscriptionDescCreatedAt.Default.(func() time.Time)
+	// portalsubscriptionDescUpdatedAt is the schema descriptor for updated_at field.
+	portalsubscriptionDescUpdatedAt := portalsubscriptionMixinFields0[1].Descriptor()
+	// portalsubscription.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	portalsubscription.DefaultUpdatedAt = portalsubscriptionDescUpdatedAt.Default.(func() time.Time)
+	// portalsubscription.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	portalsubscription.UpdateDefaultUpdatedAt = portalsubscriptionDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// portalsubscriptionDescNonce is the schema descriptor for nonce field.
+	portalsubscriptionDescNonce := portalsubscriptionFields[3].Descriptor()
+	// portalsubscription.NonceValidator is a validator for the "nonce" field. It is called by the builders before save.
+	portalsubscription.NonceValidator = func() func(string) error {
+		validators := portalsubscriptionDescNonce.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(nonce string) error {
+			for _, fn := range fns {
+				if err := fn(nonce); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// portalsubscriptionDescSecretVersion is the schema descriptor for secret_version field.
+	portalsubscriptionDescSecretVersion := portalsubscriptionFields[4].Descriptor()
+	// portalsubscription.DefaultSecretVersion holds the default value on creation for the secret_version field.
+	portalsubscription.DefaultSecretVersion = portalsubscriptionDescSecretVersion.Default.(int)
+	// portalsubscription.SecretVersionValidator is a validator for the "secret_version" field. It is called by the builders before save.
+	portalsubscription.SecretVersionValidator = portalsubscriptionDescSecretVersion.Validators[0].(func(int) error)
+	// portalsubscriptionDescTokenDigest is the schema descriptor for token_digest field.
+	portalsubscriptionDescTokenDigest := portalsubscriptionFields[5].Descriptor()
+	// portalsubscription.TokenDigestValidator is a validator for the "token_digest" field. It is called by the builders before save.
+	portalsubscription.TokenDigestValidator = func() func(string) error {
+		validators := portalsubscriptionDescTokenDigest.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(token_digest string) error {
+			for _, fn := range fns {
+				if err := fn(token_digest); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
 	projectMixin := schema.Project{}.Mixin()
 	project.Policy = privacy.NewPolicies(schema.Project{})
 	project.Hooks[0] = func(next ent.Mutator) ent.Mutator {
@@ -856,6 +1014,18 @@ func init() {
 	registrationinviteDescRevoked := registrationinviteFields[6].Descriptor()
 	// registrationinvite.DefaultRevoked holds the default value on creation for the revoked field.
 	registrationinvite.DefaultRevoked = registrationinviteDescRevoked.Default.(bool)
+	// registrationinviteDescCohort is the schema descriptor for cohort field.
+	registrationinviteDescCohort := registrationinviteFields[7].Descriptor()
+	// registrationinvite.DefaultCohort holds the default value on creation for the cohort field.
+	registrationinvite.DefaultCohort = registrationinviteDescCohort.Default.(string)
+	// registrationinvite.CohortValidator is a validator for the "cohort" field. It is called by the builders before save.
+	registrationinvite.CohortValidator = registrationinviteDescCohort.Validators[0].(func(string) error)
+	// registrationinviteDescNote is the schema descriptor for note field.
+	registrationinviteDescNote := registrationinviteFields[8].Descriptor()
+	// registrationinvite.DefaultNote holds the default value on creation for the note field.
+	registrationinvite.DefaultNote = registrationinviteDescNote.Default.(string)
+	// registrationinvite.NoteValidator is a validator for the "note" field. It is called by the builders before save.
+	registrationinvite.NoteValidator = registrationinviteDescNote.Validators[0].(func(string) error)
 	requestMixin := schema.Request{}.Mixin()
 	request.Policy = privacy.NewPolicies(schema.Request{})
 	request.Hooks[0] = func(next ent.Mutator) ent.Mutator {
@@ -1208,8 +1378,14 @@ func init() {
 	userDescIsOwner := userFields[7].Descriptor()
 	// user.DefaultIsOwner holds the default value on creation for the is_owner field.
 	user.DefaultIsOwner = userDescIsOwner.Default.(bool)
+	// userDescCohort is the schema descriptor for cohort field.
+	userDescCohort := userFields[9].Descriptor()
+	// user.DefaultCohort holds the default value on creation for the cohort field.
+	user.DefaultCohort = userDescCohort.Default.(string)
+	// user.CohortValidator is a validator for the "cohort" field. It is called by the builders before save.
+	user.CohortValidator = userDescCohort.Validators[0].(func(string) error)
 	// userDescScopes is the schema descriptor for scopes field.
-	userDescScopes := userFields[9].Descriptor()
+	userDescScopes := userFields[10].Descriptor()
 	// user.DefaultScopes holds the default value on creation for the scopes field.
 	user.DefaultScopes = userDescScopes.Default.([]string)
 	userprojectMixin := schema.UserProject{}.Mixin()

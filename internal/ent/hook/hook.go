@@ -129,6 +129,18 @@ func (f DataStorageFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value,
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.DataStorageMutation", m)
 }
 
+// The KikiTelemetryEventFunc type is an adapter to allow the use of ordinary
+// function as KikiTelemetryEvent mutator.
+type KikiTelemetryEventFunc func(context.Context, *ent.KikiTelemetryEventMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f KikiTelemetryEventFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.KikiTelemetryEventMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.KikiTelemetryEventMutation", m)
+}
+
 // The ManagedObservabilityStateFunc type is an adapter to allow the use of ordinary
 // function as ManagedObservabilityState mutator.
 type ManagedObservabilityStateFunc func(context.Context, *ent.ManagedObservabilityStateMutation) (ent.Value, error)
@@ -199,6 +211,18 @@ func (f PendingUsageFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PendingUsageMutation", m)
+}
+
+// The PortalSubscriptionFunc type is an adapter to allow the use of ordinary
+// function as PortalSubscription mutator.
+type PortalSubscriptionFunc func(context.Context, *ent.PortalSubscriptionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f PortalSubscriptionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.PortalSubscriptionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PortalSubscriptionMutation", m)
 }
 
 // The ProjectFunc type is an adapter to allow the use of ordinary

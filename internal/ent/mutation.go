@@ -21,12 +21,14 @@ import (
 	"github.com/looplj/axonhub/internal/ent/channelprobe"
 	"github.com/looplj/axonhub/internal/ent/compactusagebatch"
 	"github.com/looplj/axonhub/internal/ent/datastorage"
+	"github.com/looplj/axonhub/internal/ent/kikitelemetryevent"
 	"github.com/looplj/axonhub/internal/ent/managedobservabilitystate"
 	"github.com/looplj/axonhub/internal/ent/model"
 	"github.com/looplj/axonhub/internal/ent/observabilitypayload"
 	"github.com/looplj/axonhub/internal/ent/oidcidentity"
 	"github.com/looplj/axonhub/internal/ent/outboundproxy"
 	"github.com/looplj/axonhub/internal/ent/pendingusage"
+	"github.com/looplj/axonhub/internal/ent/portalsubscription"
 	"github.com/looplj/axonhub/internal/ent/predicate"
 	"github.com/looplj/axonhub/internal/ent/project"
 	"github.com/looplj/axonhub/internal/ent/prompt"
@@ -66,12 +68,14 @@ const (
 	TypeChannelProbe              = "ChannelProbe"
 	TypeCompactUsageBatch         = "CompactUsageBatch"
 	TypeDataStorage               = "DataStorage"
+	TypeKikiTelemetryEvent        = "KikiTelemetryEvent"
 	TypeManagedObservabilityState = "ManagedObservabilityState"
 	TypeModel                     = "Model"
 	TypeOIDCIdentity              = "OIDCIdentity"
 	TypeObservabilityPayload      = "ObservabilityPayload"
 	TypeOutboundProxy             = "OutboundProxy"
 	TypePendingUsage              = "PendingUsage"
+	TypePortalSubscription        = "PortalSubscription"
 	TypeProject                   = "Project"
 	TypePrompt                    = "Prompt"
 	TypePromptProtectionRule      = "PromptProtectionRule"
@@ -11945,6 +11949,1277 @@ func (m *DataStorageMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown DataStorage edge %s", name)
 }
 
+// KikiTelemetryEventMutation represents an operation that mutates the KikiTelemetryEvent nodes in the graph.
+type KikiTelemetryEventMutation struct {
+	config
+	op               Op
+	typ              string
+	id               *int
+	created_at       *time.Time
+	updated_at       *time.Time
+	project_id       *int
+	addproject_id    *int
+	api_key_id       *int
+	addapi_key_id    *int
+	cohort           *string
+	kiki_version     *string
+	os               *string
+	arch             *string
+	category         *string
+	event            *string
+	error_code       *string
+	status_code      *int
+	addstatus_code   *int
+	model_id         *string
+	tool_name        *string
+	duration_ms      *int64
+	addduration_ms   *int64
+	message_redacted *string
+	clearedFields    map[string]struct{}
+	done             bool
+	oldValue         func(context.Context) (*KikiTelemetryEvent, error)
+	predicates       []predicate.KikiTelemetryEvent
+}
+
+var _ ent.Mutation = (*KikiTelemetryEventMutation)(nil)
+
+// kikitelemetryeventOption allows management of the mutation configuration using functional options.
+type kikitelemetryeventOption func(*KikiTelemetryEventMutation)
+
+// newKikiTelemetryEventMutation creates new mutation for the KikiTelemetryEvent entity.
+func newKikiTelemetryEventMutation(c config, op Op, opts ...kikitelemetryeventOption) *KikiTelemetryEventMutation {
+	m := &KikiTelemetryEventMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeKikiTelemetryEvent,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withKikiTelemetryEventID sets the ID field of the mutation.
+func withKikiTelemetryEventID(id int) kikitelemetryeventOption {
+	return func(m *KikiTelemetryEventMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *KikiTelemetryEvent
+		)
+		m.oldValue = func(ctx context.Context) (*KikiTelemetryEvent, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().KikiTelemetryEvent.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withKikiTelemetryEvent sets the old KikiTelemetryEvent of the mutation.
+func withKikiTelemetryEvent(node *KikiTelemetryEvent) kikitelemetryeventOption {
+	return func(m *KikiTelemetryEventMutation) {
+		m.oldValue = func(context.Context) (*KikiTelemetryEvent, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m KikiTelemetryEventMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m KikiTelemetryEventMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *KikiTelemetryEventMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *KikiTelemetryEventMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().KikiTelemetryEvent.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *KikiTelemetryEventMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *KikiTelemetryEventMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *KikiTelemetryEventMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *KikiTelemetryEventMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *KikiTelemetryEventMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *KikiTelemetryEventMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetProjectID sets the "project_id" field.
+func (m *KikiTelemetryEventMutation) SetProjectID(i int) {
+	m.project_id = &i
+	m.addproject_id = nil
+}
+
+// ProjectID returns the value of the "project_id" field in the mutation.
+func (m *KikiTelemetryEventMutation) ProjectID() (r int, exists bool) {
+	v := m.project_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProjectID returns the old "project_id" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldProjectID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProjectID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProjectID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProjectID: %w", err)
+	}
+	return oldValue.ProjectID, nil
+}
+
+// AddProjectID adds i to the "project_id" field.
+func (m *KikiTelemetryEventMutation) AddProjectID(i int) {
+	if m.addproject_id != nil {
+		*m.addproject_id += i
+	} else {
+		m.addproject_id = &i
+	}
+}
+
+// AddedProjectID returns the value that was added to the "project_id" field in this mutation.
+func (m *KikiTelemetryEventMutation) AddedProjectID() (r int, exists bool) {
+	v := m.addproject_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetProjectID resets all changes to the "project_id" field.
+func (m *KikiTelemetryEventMutation) ResetProjectID() {
+	m.project_id = nil
+	m.addproject_id = nil
+}
+
+// SetAPIKeyID sets the "api_key_id" field.
+func (m *KikiTelemetryEventMutation) SetAPIKeyID(i int) {
+	m.api_key_id = &i
+	m.addapi_key_id = nil
+}
+
+// APIKeyID returns the value of the "api_key_id" field in the mutation.
+func (m *KikiTelemetryEventMutation) APIKeyID() (r int, exists bool) {
+	v := m.api_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyID returns the old "api_key_id" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldAPIKeyID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyID: %w", err)
+	}
+	return oldValue.APIKeyID, nil
+}
+
+// AddAPIKeyID adds i to the "api_key_id" field.
+func (m *KikiTelemetryEventMutation) AddAPIKeyID(i int) {
+	if m.addapi_key_id != nil {
+		*m.addapi_key_id += i
+	} else {
+		m.addapi_key_id = &i
+	}
+}
+
+// AddedAPIKeyID returns the value that was added to the "api_key_id" field in this mutation.
+func (m *KikiTelemetryEventMutation) AddedAPIKeyID() (r int, exists bool) {
+	v := m.addapi_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAPIKeyID resets all changes to the "api_key_id" field.
+func (m *KikiTelemetryEventMutation) ResetAPIKeyID() {
+	m.api_key_id = nil
+	m.addapi_key_id = nil
+}
+
+// SetCohort sets the "cohort" field.
+func (m *KikiTelemetryEventMutation) SetCohort(s string) {
+	m.cohort = &s
+}
+
+// Cohort returns the value of the "cohort" field in the mutation.
+func (m *KikiTelemetryEventMutation) Cohort() (r string, exists bool) {
+	v := m.cohort
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCohort returns the old "cohort" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldCohort(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCohort is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCohort requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCohort: %w", err)
+	}
+	return oldValue.Cohort, nil
+}
+
+// ResetCohort resets all changes to the "cohort" field.
+func (m *KikiTelemetryEventMutation) ResetCohort() {
+	m.cohort = nil
+}
+
+// SetKikiVersion sets the "kiki_version" field.
+func (m *KikiTelemetryEventMutation) SetKikiVersion(s string) {
+	m.kiki_version = &s
+}
+
+// KikiVersion returns the value of the "kiki_version" field in the mutation.
+func (m *KikiTelemetryEventMutation) KikiVersion() (r string, exists bool) {
+	v := m.kiki_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKikiVersion returns the old "kiki_version" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldKikiVersion(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKikiVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKikiVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKikiVersion: %w", err)
+	}
+	return oldValue.KikiVersion, nil
+}
+
+// ResetKikiVersion resets all changes to the "kiki_version" field.
+func (m *KikiTelemetryEventMutation) ResetKikiVersion() {
+	m.kiki_version = nil
+}
+
+// SetOs sets the "os" field.
+func (m *KikiTelemetryEventMutation) SetOs(s string) {
+	m.os = &s
+}
+
+// Os returns the value of the "os" field in the mutation.
+func (m *KikiTelemetryEventMutation) Os() (r string, exists bool) {
+	v := m.os
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOs returns the old "os" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldOs(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOs is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOs requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOs: %w", err)
+	}
+	return oldValue.Os, nil
+}
+
+// ResetOs resets all changes to the "os" field.
+func (m *KikiTelemetryEventMutation) ResetOs() {
+	m.os = nil
+}
+
+// SetArch sets the "arch" field.
+func (m *KikiTelemetryEventMutation) SetArch(s string) {
+	m.arch = &s
+}
+
+// Arch returns the value of the "arch" field in the mutation.
+func (m *KikiTelemetryEventMutation) Arch() (r string, exists bool) {
+	v := m.arch
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldArch returns the old "arch" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldArch(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldArch is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldArch requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldArch: %w", err)
+	}
+	return oldValue.Arch, nil
+}
+
+// ResetArch resets all changes to the "arch" field.
+func (m *KikiTelemetryEventMutation) ResetArch() {
+	m.arch = nil
+}
+
+// SetCategory sets the "category" field.
+func (m *KikiTelemetryEventMutation) SetCategory(s string) {
+	m.category = &s
+}
+
+// Category returns the value of the "category" field in the mutation.
+func (m *KikiTelemetryEventMutation) Category() (r string, exists bool) {
+	v := m.category
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCategory returns the old "category" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldCategory(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCategory is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCategory requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCategory: %w", err)
+	}
+	return oldValue.Category, nil
+}
+
+// ResetCategory resets all changes to the "category" field.
+func (m *KikiTelemetryEventMutation) ResetCategory() {
+	m.category = nil
+}
+
+// SetEvent sets the "event" field.
+func (m *KikiTelemetryEventMutation) SetEvent(s string) {
+	m.event = &s
+}
+
+// Event returns the value of the "event" field in the mutation.
+func (m *KikiTelemetryEventMutation) Event() (r string, exists bool) {
+	v := m.event
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEvent returns the old "event" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldEvent(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEvent is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEvent requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEvent: %w", err)
+	}
+	return oldValue.Event, nil
+}
+
+// ResetEvent resets all changes to the "event" field.
+func (m *KikiTelemetryEventMutation) ResetEvent() {
+	m.event = nil
+}
+
+// SetErrorCode sets the "error_code" field.
+func (m *KikiTelemetryEventMutation) SetErrorCode(s string) {
+	m.error_code = &s
+}
+
+// ErrorCode returns the value of the "error_code" field in the mutation.
+func (m *KikiTelemetryEventMutation) ErrorCode() (r string, exists bool) {
+	v := m.error_code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldErrorCode returns the old "error_code" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldErrorCode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldErrorCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldErrorCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldErrorCode: %w", err)
+	}
+	return oldValue.ErrorCode, nil
+}
+
+// ResetErrorCode resets all changes to the "error_code" field.
+func (m *KikiTelemetryEventMutation) ResetErrorCode() {
+	m.error_code = nil
+}
+
+// SetStatusCode sets the "status_code" field.
+func (m *KikiTelemetryEventMutation) SetStatusCode(i int) {
+	m.status_code = &i
+	m.addstatus_code = nil
+}
+
+// StatusCode returns the value of the "status_code" field in the mutation.
+func (m *KikiTelemetryEventMutation) StatusCode() (r int, exists bool) {
+	v := m.status_code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatusCode returns the old "status_code" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldStatusCode(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatusCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatusCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatusCode: %w", err)
+	}
+	return oldValue.StatusCode, nil
+}
+
+// AddStatusCode adds i to the "status_code" field.
+func (m *KikiTelemetryEventMutation) AddStatusCode(i int) {
+	if m.addstatus_code != nil {
+		*m.addstatus_code += i
+	} else {
+		m.addstatus_code = &i
+	}
+}
+
+// AddedStatusCode returns the value that was added to the "status_code" field in this mutation.
+func (m *KikiTelemetryEventMutation) AddedStatusCode() (r int, exists bool) {
+	v := m.addstatus_code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetStatusCode resets all changes to the "status_code" field.
+func (m *KikiTelemetryEventMutation) ResetStatusCode() {
+	m.status_code = nil
+	m.addstatus_code = nil
+}
+
+// SetModelID sets the "model_id" field.
+func (m *KikiTelemetryEventMutation) SetModelID(s string) {
+	m.model_id = &s
+}
+
+// ModelID returns the value of the "model_id" field in the mutation.
+func (m *KikiTelemetryEventMutation) ModelID() (r string, exists bool) {
+	v := m.model_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModelID returns the old "model_id" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldModelID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModelID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModelID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModelID: %w", err)
+	}
+	return oldValue.ModelID, nil
+}
+
+// ResetModelID resets all changes to the "model_id" field.
+func (m *KikiTelemetryEventMutation) ResetModelID() {
+	m.model_id = nil
+}
+
+// SetToolName sets the "tool_name" field.
+func (m *KikiTelemetryEventMutation) SetToolName(s string) {
+	m.tool_name = &s
+}
+
+// ToolName returns the value of the "tool_name" field in the mutation.
+func (m *KikiTelemetryEventMutation) ToolName() (r string, exists bool) {
+	v := m.tool_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldToolName returns the old "tool_name" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldToolName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldToolName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldToolName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldToolName: %w", err)
+	}
+	return oldValue.ToolName, nil
+}
+
+// ResetToolName resets all changes to the "tool_name" field.
+func (m *KikiTelemetryEventMutation) ResetToolName() {
+	m.tool_name = nil
+}
+
+// SetDurationMs sets the "duration_ms" field.
+func (m *KikiTelemetryEventMutation) SetDurationMs(i int64) {
+	m.duration_ms = &i
+	m.addduration_ms = nil
+}
+
+// DurationMs returns the value of the "duration_ms" field in the mutation.
+func (m *KikiTelemetryEventMutation) DurationMs() (r int64, exists bool) {
+	v := m.duration_ms
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDurationMs returns the old "duration_ms" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldDurationMs(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDurationMs is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDurationMs requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDurationMs: %w", err)
+	}
+	return oldValue.DurationMs, nil
+}
+
+// AddDurationMs adds i to the "duration_ms" field.
+func (m *KikiTelemetryEventMutation) AddDurationMs(i int64) {
+	if m.addduration_ms != nil {
+		*m.addduration_ms += i
+	} else {
+		m.addduration_ms = &i
+	}
+}
+
+// AddedDurationMs returns the value that was added to the "duration_ms" field in this mutation.
+func (m *KikiTelemetryEventMutation) AddedDurationMs() (r int64, exists bool) {
+	v := m.addduration_ms
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetDurationMs resets all changes to the "duration_ms" field.
+func (m *KikiTelemetryEventMutation) ResetDurationMs() {
+	m.duration_ms = nil
+	m.addduration_ms = nil
+}
+
+// SetMessageRedacted sets the "message_redacted" field.
+func (m *KikiTelemetryEventMutation) SetMessageRedacted(s string) {
+	m.message_redacted = &s
+}
+
+// MessageRedacted returns the value of the "message_redacted" field in the mutation.
+func (m *KikiTelemetryEventMutation) MessageRedacted() (r string, exists bool) {
+	v := m.message_redacted
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMessageRedacted returns the old "message_redacted" field's value of the KikiTelemetryEvent entity.
+// If the KikiTelemetryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *KikiTelemetryEventMutation) OldMessageRedacted(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMessageRedacted is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMessageRedacted requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMessageRedacted: %w", err)
+	}
+	return oldValue.MessageRedacted, nil
+}
+
+// ResetMessageRedacted resets all changes to the "message_redacted" field.
+func (m *KikiTelemetryEventMutation) ResetMessageRedacted() {
+	m.message_redacted = nil
+}
+
+// Where appends a list predicates to the KikiTelemetryEventMutation builder.
+func (m *KikiTelemetryEventMutation) Where(ps ...predicate.KikiTelemetryEvent) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the KikiTelemetryEventMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *KikiTelemetryEventMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.KikiTelemetryEvent, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *KikiTelemetryEventMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *KikiTelemetryEventMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (KikiTelemetryEvent).
+func (m *KikiTelemetryEventMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *KikiTelemetryEventMutation) Fields() []string {
+	fields := make([]string, 0, 16)
+	if m.created_at != nil {
+		fields = append(fields, kikitelemetryevent.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, kikitelemetryevent.FieldUpdatedAt)
+	}
+	if m.project_id != nil {
+		fields = append(fields, kikitelemetryevent.FieldProjectID)
+	}
+	if m.api_key_id != nil {
+		fields = append(fields, kikitelemetryevent.FieldAPIKeyID)
+	}
+	if m.cohort != nil {
+		fields = append(fields, kikitelemetryevent.FieldCohort)
+	}
+	if m.kiki_version != nil {
+		fields = append(fields, kikitelemetryevent.FieldKikiVersion)
+	}
+	if m.os != nil {
+		fields = append(fields, kikitelemetryevent.FieldOs)
+	}
+	if m.arch != nil {
+		fields = append(fields, kikitelemetryevent.FieldArch)
+	}
+	if m.category != nil {
+		fields = append(fields, kikitelemetryevent.FieldCategory)
+	}
+	if m.event != nil {
+		fields = append(fields, kikitelemetryevent.FieldEvent)
+	}
+	if m.error_code != nil {
+		fields = append(fields, kikitelemetryevent.FieldErrorCode)
+	}
+	if m.status_code != nil {
+		fields = append(fields, kikitelemetryevent.FieldStatusCode)
+	}
+	if m.model_id != nil {
+		fields = append(fields, kikitelemetryevent.FieldModelID)
+	}
+	if m.tool_name != nil {
+		fields = append(fields, kikitelemetryevent.FieldToolName)
+	}
+	if m.duration_ms != nil {
+		fields = append(fields, kikitelemetryevent.FieldDurationMs)
+	}
+	if m.message_redacted != nil {
+		fields = append(fields, kikitelemetryevent.FieldMessageRedacted)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *KikiTelemetryEventMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case kikitelemetryevent.FieldCreatedAt:
+		return m.CreatedAt()
+	case kikitelemetryevent.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case kikitelemetryevent.FieldProjectID:
+		return m.ProjectID()
+	case kikitelemetryevent.FieldAPIKeyID:
+		return m.APIKeyID()
+	case kikitelemetryevent.FieldCohort:
+		return m.Cohort()
+	case kikitelemetryevent.FieldKikiVersion:
+		return m.KikiVersion()
+	case kikitelemetryevent.FieldOs:
+		return m.Os()
+	case kikitelemetryevent.FieldArch:
+		return m.Arch()
+	case kikitelemetryevent.FieldCategory:
+		return m.Category()
+	case kikitelemetryevent.FieldEvent:
+		return m.Event()
+	case kikitelemetryevent.FieldErrorCode:
+		return m.ErrorCode()
+	case kikitelemetryevent.FieldStatusCode:
+		return m.StatusCode()
+	case kikitelemetryevent.FieldModelID:
+		return m.ModelID()
+	case kikitelemetryevent.FieldToolName:
+		return m.ToolName()
+	case kikitelemetryevent.FieldDurationMs:
+		return m.DurationMs()
+	case kikitelemetryevent.FieldMessageRedacted:
+		return m.MessageRedacted()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *KikiTelemetryEventMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case kikitelemetryevent.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case kikitelemetryevent.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case kikitelemetryevent.FieldProjectID:
+		return m.OldProjectID(ctx)
+	case kikitelemetryevent.FieldAPIKeyID:
+		return m.OldAPIKeyID(ctx)
+	case kikitelemetryevent.FieldCohort:
+		return m.OldCohort(ctx)
+	case kikitelemetryevent.FieldKikiVersion:
+		return m.OldKikiVersion(ctx)
+	case kikitelemetryevent.FieldOs:
+		return m.OldOs(ctx)
+	case kikitelemetryevent.FieldArch:
+		return m.OldArch(ctx)
+	case kikitelemetryevent.FieldCategory:
+		return m.OldCategory(ctx)
+	case kikitelemetryevent.FieldEvent:
+		return m.OldEvent(ctx)
+	case kikitelemetryevent.FieldErrorCode:
+		return m.OldErrorCode(ctx)
+	case kikitelemetryevent.FieldStatusCode:
+		return m.OldStatusCode(ctx)
+	case kikitelemetryevent.FieldModelID:
+		return m.OldModelID(ctx)
+	case kikitelemetryevent.FieldToolName:
+		return m.OldToolName(ctx)
+	case kikitelemetryevent.FieldDurationMs:
+		return m.OldDurationMs(ctx)
+	case kikitelemetryevent.FieldMessageRedacted:
+		return m.OldMessageRedacted(ctx)
+	}
+	return nil, fmt.Errorf("unknown KikiTelemetryEvent field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *KikiTelemetryEventMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case kikitelemetryevent.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case kikitelemetryevent.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case kikitelemetryevent.FieldProjectID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProjectID(v)
+		return nil
+	case kikitelemetryevent.FieldAPIKeyID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyID(v)
+		return nil
+	case kikitelemetryevent.FieldCohort:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCohort(v)
+		return nil
+	case kikitelemetryevent.FieldKikiVersion:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKikiVersion(v)
+		return nil
+	case kikitelemetryevent.FieldOs:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOs(v)
+		return nil
+	case kikitelemetryevent.FieldArch:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetArch(v)
+		return nil
+	case kikitelemetryevent.FieldCategory:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCategory(v)
+		return nil
+	case kikitelemetryevent.FieldEvent:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEvent(v)
+		return nil
+	case kikitelemetryevent.FieldErrorCode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetErrorCode(v)
+		return nil
+	case kikitelemetryevent.FieldStatusCode:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatusCode(v)
+		return nil
+	case kikitelemetryevent.FieldModelID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModelID(v)
+		return nil
+	case kikitelemetryevent.FieldToolName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetToolName(v)
+		return nil
+	case kikitelemetryevent.FieldDurationMs:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDurationMs(v)
+		return nil
+	case kikitelemetryevent.FieldMessageRedacted:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMessageRedacted(v)
+		return nil
+	}
+	return fmt.Errorf("unknown KikiTelemetryEvent field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *KikiTelemetryEventMutation) AddedFields() []string {
+	var fields []string
+	if m.addproject_id != nil {
+		fields = append(fields, kikitelemetryevent.FieldProjectID)
+	}
+	if m.addapi_key_id != nil {
+		fields = append(fields, kikitelemetryevent.FieldAPIKeyID)
+	}
+	if m.addstatus_code != nil {
+		fields = append(fields, kikitelemetryevent.FieldStatusCode)
+	}
+	if m.addduration_ms != nil {
+		fields = append(fields, kikitelemetryevent.FieldDurationMs)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *KikiTelemetryEventMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case kikitelemetryevent.FieldProjectID:
+		return m.AddedProjectID()
+	case kikitelemetryevent.FieldAPIKeyID:
+		return m.AddedAPIKeyID()
+	case kikitelemetryevent.FieldStatusCode:
+		return m.AddedStatusCode()
+	case kikitelemetryevent.FieldDurationMs:
+		return m.AddedDurationMs()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *KikiTelemetryEventMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case kikitelemetryevent.FieldProjectID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddProjectID(v)
+		return nil
+	case kikitelemetryevent.FieldAPIKeyID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAPIKeyID(v)
+		return nil
+	case kikitelemetryevent.FieldStatusCode:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddStatusCode(v)
+		return nil
+	case kikitelemetryevent.FieldDurationMs:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddDurationMs(v)
+		return nil
+	}
+	return fmt.Errorf("unknown KikiTelemetryEvent numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *KikiTelemetryEventMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *KikiTelemetryEventMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *KikiTelemetryEventMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown KikiTelemetryEvent nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *KikiTelemetryEventMutation) ResetField(name string) error {
+	switch name {
+	case kikitelemetryevent.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case kikitelemetryevent.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case kikitelemetryevent.FieldProjectID:
+		m.ResetProjectID()
+		return nil
+	case kikitelemetryevent.FieldAPIKeyID:
+		m.ResetAPIKeyID()
+		return nil
+	case kikitelemetryevent.FieldCohort:
+		m.ResetCohort()
+		return nil
+	case kikitelemetryevent.FieldKikiVersion:
+		m.ResetKikiVersion()
+		return nil
+	case kikitelemetryevent.FieldOs:
+		m.ResetOs()
+		return nil
+	case kikitelemetryevent.FieldArch:
+		m.ResetArch()
+		return nil
+	case kikitelemetryevent.FieldCategory:
+		m.ResetCategory()
+		return nil
+	case kikitelemetryevent.FieldEvent:
+		m.ResetEvent()
+		return nil
+	case kikitelemetryevent.FieldErrorCode:
+		m.ResetErrorCode()
+		return nil
+	case kikitelemetryevent.FieldStatusCode:
+		m.ResetStatusCode()
+		return nil
+	case kikitelemetryevent.FieldModelID:
+		m.ResetModelID()
+		return nil
+	case kikitelemetryevent.FieldToolName:
+		m.ResetToolName()
+		return nil
+	case kikitelemetryevent.FieldDurationMs:
+		m.ResetDurationMs()
+		return nil
+	case kikitelemetryevent.FieldMessageRedacted:
+		m.ResetMessageRedacted()
+		return nil
+	}
+	return fmt.Errorf("unknown KikiTelemetryEvent field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *KikiTelemetryEventMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *KikiTelemetryEventMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *KikiTelemetryEventMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *KikiTelemetryEventMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *KikiTelemetryEventMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *KikiTelemetryEventMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *KikiTelemetryEventMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown KikiTelemetryEvent unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *KikiTelemetryEventMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown KikiTelemetryEvent edge %s", name)
+}
+
 // ManagedObservabilityStateMutation represents an operation that mutates the ManagedObservabilityState nodes in the graph.
 type ManagedObservabilityStateMutation struct {
 	config
@@ -18781,6 +20056,892 @@ func (m *PendingUsageMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown PendingUsage edge %s", name)
 }
 
+// PortalSubscriptionMutation represents an operation that mutates the PortalSubscription nodes in the graph.
+type PortalSubscriptionMutation struct {
+	config
+	op                Op
+	typ               string
+	id                *int
+	created_at        *time.Time
+	updated_at        *time.Time
+	nonce             *string
+	secret_version    *int
+	addsecret_version *int
+	token_digest      *string
+	clearedFields     map[string]struct{}
+	user              *int
+	cleareduser       bool
+	project           *int
+	clearedproject    bool
+	api_key           *int
+	clearedapi_key    bool
+	done              bool
+	oldValue          func(context.Context) (*PortalSubscription, error)
+	predicates        []predicate.PortalSubscription
+}
+
+var _ ent.Mutation = (*PortalSubscriptionMutation)(nil)
+
+// portalsubscriptionOption allows management of the mutation configuration using functional options.
+type portalsubscriptionOption func(*PortalSubscriptionMutation)
+
+// newPortalSubscriptionMutation creates new mutation for the PortalSubscription entity.
+func newPortalSubscriptionMutation(c config, op Op, opts ...portalsubscriptionOption) *PortalSubscriptionMutation {
+	m := &PortalSubscriptionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypePortalSubscription,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withPortalSubscriptionID sets the ID field of the mutation.
+func withPortalSubscriptionID(id int) portalsubscriptionOption {
+	return func(m *PortalSubscriptionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *PortalSubscription
+		)
+		m.oldValue = func(ctx context.Context) (*PortalSubscription, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().PortalSubscription.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withPortalSubscription sets the old PortalSubscription of the mutation.
+func withPortalSubscription(node *PortalSubscription) portalsubscriptionOption {
+	return func(m *PortalSubscriptionMutation) {
+		m.oldValue = func(context.Context) (*PortalSubscription, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m PortalSubscriptionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m PortalSubscriptionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *PortalSubscriptionMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *PortalSubscriptionMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().PortalSubscription.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *PortalSubscriptionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *PortalSubscriptionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the PortalSubscription entity.
+// If the PortalSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PortalSubscriptionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *PortalSubscriptionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *PortalSubscriptionMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *PortalSubscriptionMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the PortalSubscription entity.
+// If the PortalSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PortalSubscriptionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *PortalSubscriptionMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetUserID sets the "user_id" field.
+func (m *PortalSubscriptionMutation) SetUserID(i int) {
+	m.user = &i
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *PortalSubscriptionMutation) UserID() (r int, exists bool) {
+	v := m.user
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the PortalSubscription entity.
+// If the PortalSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PortalSubscriptionMutation) OldUserID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *PortalSubscriptionMutation) ResetUserID() {
+	m.user = nil
+}
+
+// SetProjectID sets the "project_id" field.
+func (m *PortalSubscriptionMutation) SetProjectID(i int) {
+	m.project = &i
+}
+
+// ProjectID returns the value of the "project_id" field in the mutation.
+func (m *PortalSubscriptionMutation) ProjectID() (r int, exists bool) {
+	v := m.project
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProjectID returns the old "project_id" field's value of the PortalSubscription entity.
+// If the PortalSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PortalSubscriptionMutation) OldProjectID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProjectID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProjectID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProjectID: %w", err)
+	}
+	return oldValue.ProjectID, nil
+}
+
+// ResetProjectID resets all changes to the "project_id" field.
+func (m *PortalSubscriptionMutation) ResetProjectID() {
+	m.project = nil
+}
+
+// SetAPIKeyID sets the "api_key_id" field.
+func (m *PortalSubscriptionMutation) SetAPIKeyID(i int) {
+	m.api_key = &i
+}
+
+// APIKeyID returns the value of the "api_key_id" field in the mutation.
+func (m *PortalSubscriptionMutation) APIKeyID() (r int, exists bool) {
+	v := m.api_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAPIKeyID returns the old "api_key_id" field's value of the PortalSubscription entity.
+// If the PortalSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PortalSubscriptionMutation) OldAPIKeyID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAPIKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAPIKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAPIKeyID: %w", err)
+	}
+	return oldValue.APIKeyID, nil
+}
+
+// ResetAPIKeyID resets all changes to the "api_key_id" field.
+func (m *PortalSubscriptionMutation) ResetAPIKeyID() {
+	m.api_key = nil
+}
+
+// SetNonce sets the "nonce" field.
+func (m *PortalSubscriptionMutation) SetNonce(s string) {
+	m.nonce = &s
+}
+
+// Nonce returns the value of the "nonce" field in the mutation.
+func (m *PortalSubscriptionMutation) Nonce() (r string, exists bool) {
+	v := m.nonce
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNonce returns the old "nonce" field's value of the PortalSubscription entity.
+// If the PortalSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PortalSubscriptionMutation) OldNonce(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNonce is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNonce requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNonce: %w", err)
+	}
+	return oldValue.Nonce, nil
+}
+
+// ResetNonce resets all changes to the "nonce" field.
+func (m *PortalSubscriptionMutation) ResetNonce() {
+	m.nonce = nil
+}
+
+// SetSecretVersion sets the "secret_version" field.
+func (m *PortalSubscriptionMutation) SetSecretVersion(i int) {
+	m.secret_version = &i
+	m.addsecret_version = nil
+}
+
+// SecretVersion returns the value of the "secret_version" field in the mutation.
+func (m *PortalSubscriptionMutation) SecretVersion() (r int, exists bool) {
+	v := m.secret_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSecretVersion returns the old "secret_version" field's value of the PortalSubscription entity.
+// If the PortalSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PortalSubscriptionMutation) OldSecretVersion(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSecretVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSecretVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSecretVersion: %w", err)
+	}
+	return oldValue.SecretVersion, nil
+}
+
+// AddSecretVersion adds i to the "secret_version" field.
+func (m *PortalSubscriptionMutation) AddSecretVersion(i int) {
+	if m.addsecret_version != nil {
+		*m.addsecret_version += i
+	} else {
+		m.addsecret_version = &i
+	}
+}
+
+// AddedSecretVersion returns the value that was added to the "secret_version" field in this mutation.
+func (m *PortalSubscriptionMutation) AddedSecretVersion() (r int, exists bool) {
+	v := m.addsecret_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSecretVersion resets all changes to the "secret_version" field.
+func (m *PortalSubscriptionMutation) ResetSecretVersion() {
+	m.secret_version = nil
+	m.addsecret_version = nil
+}
+
+// SetTokenDigest sets the "token_digest" field.
+func (m *PortalSubscriptionMutation) SetTokenDigest(s string) {
+	m.token_digest = &s
+}
+
+// TokenDigest returns the value of the "token_digest" field in the mutation.
+func (m *PortalSubscriptionMutation) TokenDigest() (r string, exists bool) {
+	v := m.token_digest
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTokenDigest returns the old "token_digest" field's value of the PortalSubscription entity.
+// If the PortalSubscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PortalSubscriptionMutation) OldTokenDigest(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTokenDigest is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTokenDigest requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTokenDigest: %w", err)
+	}
+	return oldValue.TokenDigest, nil
+}
+
+// ResetTokenDigest resets all changes to the "token_digest" field.
+func (m *PortalSubscriptionMutation) ResetTokenDigest() {
+	m.token_digest = nil
+}
+
+// ClearUser clears the "user" edge to the User entity.
+func (m *PortalSubscriptionMutation) ClearUser() {
+	m.cleareduser = true
+	m.clearedFields[portalsubscription.FieldUserID] = struct{}{}
+}
+
+// UserCleared reports if the "user" edge to the User entity was cleared.
+func (m *PortalSubscriptionMutation) UserCleared() bool {
+	return m.cleareduser
+}
+
+// UserIDs returns the "user" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// UserID instead. It exists only for internal usage by the builders.
+func (m *PortalSubscriptionMutation) UserIDs() (ids []int) {
+	if id := m.user; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetUser resets all changes to the "user" edge.
+func (m *PortalSubscriptionMutation) ResetUser() {
+	m.user = nil
+	m.cleareduser = false
+}
+
+// ClearProject clears the "project" edge to the Project entity.
+func (m *PortalSubscriptionMutation) ClearProject() {
+	m.clearedproject = true
+	m.clearedFields[portalsubscription.FieldProjectID] = struct{}{}
+}
+
+// ProjectCleared reports if the "project" edge to the Project entity was cleared.
+func (m *PortalSubscriptionMutation) ProjectCleared() bool {
+	return m.clearedproject
+}
+
+// ProjectIDs returns the "project" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// ProjectID instead. It exists only for internal usage by the builders.
+func (m *PortalSubscriptionMutation) ProjectIDs() (ids []int) {
+	if id := m.project; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetProject resets all changes to the "project" edge.
+func (m *PortalSubscriptionMutation) ResetProject() {
+	m.project = nil
+	m.clearedproject = false
+}
+
+// ClearAPIKey clears the "api_key" edge to the APIKey entity.
+func (m *PortalSubscriptionMutation) ClearAPIKey() {
+	m.clearedapi_key = true
+	m.clearedFields[portalsubscription.FieldAPIKeyID] = struct{}{}
+}
+
+// APIKeyCleared reports if the "api_key" edge to the APIKey entity was cleared.
+func (m *PortalSubscriptionMutation) APIKeyCleared() bool {
+	return m.clearedapi_key
+}
+
+// APIKeyIDs returns the "api_key" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// APIKeyID instead. It exists only for internal usage by the builders.
+func (m *PortalSubscriptionMutation) APIKeyIDs() (ids []int) {
+	if id := m.api_key; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetAPIKey resets all changes to the "api_key" edge.
+func (m *PortalSubscriptionMutation) ResetAPIKey() {
+	m.api_key = nil
+	m.clearedapi_key = false
+}
+
+// Where appends a list predicates to the PortalSubscriptionMutation builder.
+func (m *PortalSubscriptionMutation) Where(ps ...predicate.PortalSubscription) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the PortalSubscriptionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *PortalSubscriptionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.PortalSubscription, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *PortalSubscriptionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *PortalSubscriptionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (PortalSubscription).
+func (m *PortalSubscriptionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *PortalSubscriptionMutation) Fields() []string {
+	fields := make([]string, 0, 8)
+	if m.created_at != nil {
+		fields = append(fields, portalsubscription.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, portalsubscription.FieldUpdatedAt)
+	}
+	if m.user != nil {
+		fields = append(fields, portalsubscription.FieldUserID)
+	}
+	if m.project != nil {
+		fields = append(fields, portalsubscription.FieldProjectID)
+	}
+	if m.api_key != nil {
+		fields = append(fields, portalsubscription.FieldAPIKeyID)
+	}
+	if m.nonce != nil {
+		fields = append(fields, portalsubscription.FieldNonce)
+	}
+	if m.secret_version != nil {
+		fields = append(fields, portalsubscription.FieldSecretVersion)
+	}
+	if m.token_digest != nil {
+		fields = append(fields, portalsubscription.FieldTokenDigest)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *PortalSubscriptionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case portalsubscription.FieldCreatedAt:
+		return m.CreatedAt()
+	case portalsubscription.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case portalsubscription.FieldUserID:
+		return m.UserID()
+	case portalsubscription.FieldProjectID:
+		return m.ProjectID()
+	case portalsubscription.FieldAPIKeyID:
+		return m.APIKeyID()
+	case portalsubscription.FieldNonce:
+		return m.Nonce()
+	case portalsubscription.FieldSecretVersion:
+		return m.SecretVersion()
+	case portalsubscription.FieldTokenDigest:
+		return m.TokenDigest()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *PortalSubscriptionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case portalsubscription.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case portalsubscription.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case portalsubscription.FieldUserID:
+		return m.OldUserID(ctx)
+	case portalsubscription.FieldProjectID:
+		return m.OldProjectID(ctx)
+	case portalsubscription.FieldAPIKeyID:
+		return m.OldAPIKeyID(ctx)
+	case portalsubscription.FieldNonce:
+		return m.OldNonce(ctx)
+	case portalsubscription.FieldSecretVersion:
+		return m.OldSecretVersion(ctx)
+	case portalsubscription.FieldTokenDigest:
+		return m.OldTokenDigest(ctx)
+	}
+	return nil, fmt.Errorf("unknown PortalSubscription field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *PortalSubscriptionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case portalsubscription.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case portalsubscription.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case portalsubscription.FieldUserID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case portalsubscription.FieldProjectID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProjectID(v)
+		return nil
+	case portalsubscription.FieldAPIKeyID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAPIKeyID(v)
+		return nil
+	case portalsubscription.FieldNonce:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNonce(v)
+		return nil
+	case portalsubscription.FieldSecretVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSecretVersion(v)
+		return nil
+	case portalsubscription.FieldTokenDigest:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTokenDigest(v)
+		return nil
+	}
+	return fmt.Errorf("unknown PortalSubscription field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *PortalSubscriptionMutation) AddedFields() []string {
+	var fields []string
+	if m.addsecret_version != nil {
+		fields = append(fields, portalsubscription.FieldSecretVersion)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *PortalSubscriptionMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case portalsubscription.FieldSecretVersion:
+		return m.AddedSecretVersion()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *PortalSubscriptionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case portalsubscription.FieldSecretVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSecretVersion(v)
+		return nil
+	}
+	return fmt.Errorf("unknown PortalSubscription numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *PortalSubscriptionMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *PortalSubscriptionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *PortalSubscriptionMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown PortalSubscription nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *PortalSubscriptionMutation) ResetField(name string) error {
+	switch name {
+	case portalsubscription.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case portalsubscription.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case portalsubscription.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case portalsubscription.FieldProjectID:
+		m.ResetProjectID()
+		return nil
+	case portalsubscription.FieldAPIKeyID:
+		m.ResetAPIKeyID()
+		return nil
+	case portalsubscription.FieldNonce:
+		m.ResetNonce()
+		return nil
+	case portalsubscription.FieldSecretVersion:
+		m.ResetSecretVersion()
+		return nil
+	case portalsubscription.FieldTokenDigest:
+		m.ResetTokenDigest()
+		return nil
+	}
+	return fmt.Errorf("unknown PortalSubscription field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *PortalSubscriptionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 3)
+	if m.user != nil {
+		edges = append(edges, portalsubscription.EdgeUser)
+	}
+	if m.project != nil {
+		edges = append(edges, portalsubscription.EdgeProject)
+	}
+	if m.api_key != nil {
+		edges = append(edges, portalsubscription.EdgeAPIKey)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *PortalSubscriptionMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case portalsubscription.EdgeUser:
+		if id := m.user; id != nil {
+			return []ent.Value{*id}
+		}
+	case portalsubscription.EdgeProject:
+		if id := m.project; id != nil {
+			return []ent.Value{*id}
+		}
+	case portalsubscription.EdgeAPIKey:
+		if id := m.api_key; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *PortalSubscriptionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 3)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *PortalSubscriptionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *PortalSubscriptionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 3)
+	if m.cleareduser {
+		edges = append(edges, portalsubscription.EdgeUser)
+	}
+	if m.clearedproject {
+		edges = append(edges, portalsubscription.EdgeProject)
+	}
+	if m.clearedapi_key {
+		edges = append(edges, portalsubscription.EdgeAPIKey)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *PortalSubscriptionMutation) EdgeCleared(name string) bool {
+	switch name {
+	case portalsubscription.EdgeUser:
+		return m.cleareduser
+	case portalsubscription.EdgeProject:
+		return m.clearedproject
+	case portalsubscription.EdgeAPIKey:
+		return m.clearedapi_key
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *PortalSubscriptionMutation) ClearEdge(name string) error {
+	switch name {
+	case portalsubscription.EdgeUser:
+		m.ClearUser()
+		return nil
+	case portalsubscription.EdgeProject:
+		m.ClearProject()
+		return nil
+	case portalsubscription.EdgeAPIKey:
+		m.ClearAPIKey()
+		return nil
+	}
+	return fmt.Errorf("unknown PortalSubscription unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *PortalSubscriptionMutation) ResetEdge(name string) error {
+	switch name {
+	case portalsubscription.EdgeUser:
+		m.ResetUser()
+		return nil
+	case portalsubscription.EdgeProject:
+		m.ResetProject()
+		return nil
+	case portalsubscription.EdgeAPIKey:
+		m.ResetAPIKey()
+		return nil
+	}
+	return fmt.Errorf("unknown PortalSubscription edge %s", name)
+}
+
 // ProjectMutation represents an operation that mutates the Project nodes in the graph.
 type ProjectMutation struct {
 	config
@@ -23071,6 +25232,8 @@ type RegistrationInviteMutation struct {
 	addused_uses     *int
 	expires_at       *time.Time
 	revoked          *bool
+	cohort           *string
+	note             *string
 	clearedFields    map[string]struct{}
 	project          *int
 	clearedproject   bool
@@ -23574,6 +25737,78 @@ func (m *RegistrationInviteMutation) ResetRevoked() {
 	m.revoked = nil
 }
 
+// SetCohort sets the "cohort" field.
+func (m *RegistrationInviteMutation) SetCohort(s string) {
+	m.cohort = &s
+}
+
+// Cohort returns the value of the "cohort" field in the mutation.
+func (m *RegistrationInviteMutation) Cohort() (r string, exists bool) {
+	v := m.cohort
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCohort returns the old "cohort" field's value of the RegistrationInvite entity.
+// If the RegistrationInvite object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RegistrationInviteMutation) OldCohort(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCohort is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCohort requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCohort: %w", err)
+	}
+	return oldValue.Cohort, nil
+}
+
+// ResetCohort resets all changes to the "cohort" field.
+func (m *RegistrationInviteMutation) ResetCohort() {
+	m.cohort = nil
+}
+
+// SetNote sets the "note" field.
+func (m *RegistrationInviteMutation) SetNote(s string) {
+	m.note = &s
+}
+
+// Note returns the value of the "note" field in the mutation.
+func (m *RegistrationInviteMutation) Note() (r string, exists bool) {
+	v := m.note
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNote returns the old "note" field's value of the RegistrationInvite entity.
+// If the RegistrationInvite object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RegistrationInviteMutation) OldNote(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNote is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNote requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNote: %w", err)
+	}
+	return oldValue.Note, nil
+}
+
+// ResetNote resets all changes to the "note" field.
+func (m *RegistrationInviteMutation) ResetNote() {
+	m.note = nil
+}
+
 // ClearProject clears the "project" edge to the Project entity.
 func (m *RegistrationInviteMutation) ClearProject() {
 	m.clearedproject = true
@@ -23635,7 +25870,7 @@ func (m *RegistrationInviteMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RegistrationInviteMutation) Fields() []string {
-	fields := make([]string, 0, 9)
+	fields := make([]string, 0, 11)
 	if m.created_at != nil {
 		fields = append(fields, registrationinvite.FieldCreatedAt)
 	}
@@ -23663,6 +25898,12 @@ func (m *RegistrationInviteMutation) Fields() []string {
 	if m.revoked != nil {
 		fields = append(fields, registrationinvite.FieldRevoked)
 	}
+	if m.cohort != nil {
+		fields = append(fields, registrationinvite.FieldCohort)
+	}
+	if m.note != nil {
+		fields = append(fields, registrationinvite.FieldNote)
+	}
 	return fields
 }
 
@@ -23689,6 +25930,10 @@ func (m *RegistrationInviteMutation) Field(name string) (ent.Value, bool) {
 		return m.ExpiresAt()
 	case registrationinvite.FieldRevoked:
 		return m.Revoked()
+	case registrationinvite.FieldCohort:
+		return m.Cohort()
+	case registrationinvite.FieldNote:
+		return m.Note()
 	}
 	return nil, false
 }
@@ -23716,6 +25961,10 @@ func (m *RegistrationInviteMutation) OldField(ctx context.Context, name string) 
 		return m.OldExpiresAt(ctx)
 	case registrationinvite.FieldRevoked:
 		return m.OldRevoked(ctx)
+	case registrationinvite.FieldCohort:
+		return m.OldCohort(ctx)
+	case registrationinvite.FieldNote:
+		return m.OldNote(ctx)
 	}
 	return nil, fmt.Errorf("unknown RegistrationInvite field %s", name)
 }
@@ -23787,6 +26036,20 @@ func (m *RegistrationInviteMutation) SetField(name string, value ent.Value) erro
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetRevoked(v)
+		return nil
+	case registrationinvite.FieldCohort:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCohort(v)
+		return nil
+	case registrationinvite.FieldNote:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNote(v)
 		return nil
 	}
 	return fmt.Errorf("unknown RegistrationInvite field %s", name)
@@ -23911,6 +26174,12 @@ func (m *RegistrationInviteMutation) ResetField(name string) error {
 		return nil
 	case registrationinvite.FieldRevoked:
 		m.ResetRevoked()
+		return nil
+	case registrationinvite.FieldCohort:
+		m.ResetCohort()
+		return nil
+	case registrationinvite.FieldNote:
+		m.ResetNote()
 		return nil
 	}
 	return fmt.Errorf("unknown RegistrationInvite field %s", name)
@@ -35057,6 +37326,7 @@ type UserMutation struct {
 	avatar                            *string
 	is_owner                          *bool
 	access_mode                       *user.AccessMode
+	cohort                            *string
 	scopes                            *[]string
 	appendscopes                      []string
 	clearedFields                     map[string]struct{}
@@ -35649,6 +37919,55 @@ func (m *UserMutation) ResetAccessMode() {
 	m.access_mode = nil
 }
 
+// SetCohort sets the "cohort" field.
+func (m *UserMutation) SetCohort(s string) {
+	m.cohort = &s
+}
+
+// Cohort returns the value of the "cohort" field in the mutation.
+func (m *UserMutation) Cohort() (r string, exists bool) {
+	v := m.cohort
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCohort returns the old "cohort" field's value of the User entity.
+// If the User object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserMutation) OldCohort(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCohort is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCohort requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCohort: %w", err)
+	}
+	return oldValue.Cohort, nil
+}
+
+// ClearCohort clears the value of the "cohort" field.
+func (m *UserMutation) ClearCohort() {
+	m.cohort = nil
+	m.clearedFields[user.FieldCohort] = struct{}{}
+}
+
+// CohortCleared returns if the "cohort" field was cleared in this mutation.
+func (m *UserMutation) CohortCleared() bool {
+	_, ok := m.clearedFields[user.FieldCohort]
+	return ok
+}
+
+// ResetCohort resets all changes to the "cohort" field.
+func (m *UserMutation) ResetCohort() {
+	m.cohort = nil
+	delete(m.clearedFields, user.FieldCohort)
+}
+
 // SetScopes sets the "scopes" field.
 func (m *UserMutation) SetScopes(s []string) {
 	m.scopes = &s
@@ -36126,7 +38445,7 @@ func (m *UserMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UserMutation) Fields() []string {
-	fields := make([]string, 0, 13)
+	fields := make([]string, 0, 14)
 	if m.created_at != nil {
 		fields = append(fields, user.FieldCreatedAt)
 	}
@@ -36163,6 +38482,9 @@ func (m *UserMutation) Fields() []string {
 	if m.access_mode != nil {
 		fields = append(fields, user.FieldAccessMode)
 	}
+	if m.cohort != nil {
+		fields = append(fields, user.FieldCohort)
+	}
 	if m.scopes != nil {
 		fields = append(fields, user.FieldScopes)
 	}
@@ -36198,6 +38520,8 @@ func (m *UserMutation) Field(name string) (ent.Value, bool) {
 		return m.IsOwner()
 	case user.FieldAccessMode:
 		return m.AccessMode()
+	case user.FieldCohort:
+		return m.Cohort()
 	case user.FieldScopes:
 		return m.Scopes()
 	}
@@ -36233,6 +38557,8 @@ func (m *UserMutation) OldField(ctx context.Context, name string) (ent.Value, er
 		return m.OldIsOwner(ctx)
 	case user.FieldAccessMode:
 		return m.OldAccessMode(ctx)
+	case user.FieldCohort:
+		return m.OldCohort(ctx)
 	case user.FieldScopes:
 		return m.OldScopes(ctx)
 	}
@@ -36328,6 +38654,13 @@ func (m *UserMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAccessMode(v)
 		return nil
+	case user.FieldCohort:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCohort(v)
+		return nil
 	case user.FieldScopes:
 		v, ok := value.([]string)
 		if !ok {
@@ -36383,6 +38716,9 @@ func (m *UserMutation) ClearedFields() []string {
 	if m.FieldCleared(user.FieldAvatar) {
 		fields = append(fields, user.FieldAvatar)
 	}
+	if m.FieldCleared(user.FieldCohort) {
+		fields = append(fields, user.FieldCohort)
+	}
 	if m.FieldCleared(user.FieldScopes) {
 		fields = append(fields, user.FieldScopes)
 	}
@@ -36402,6 +38738,9 @@ func (m *UserMutation) ClearField(name string) error {
 	switch name {
 	case user.FieldAvatar:
 		m.ClearAvatar()
+		return nil
+	case user.FieldCohort:
+		m.ClearCohort()
 		return nil
 	case user.FieldScopes:
 		m.ClearScopes()
@@ -36449,6 +38788,9 @@ func (m *UserMutation) ResetField(name string) error {
 		return nil
 	case user.FieldAccessMode:
 		m.ResetAccessMode()
+		return nil
+	case user.FieldCohort:
+		m.ResetCohort()
 		return nil
 	case user.FieldScopes:
 		m.ResetScopes()

@@ -1214,6 +1214,40 @@ type ComplexityRoot struct {
 		User    func(childComplexity int) int
 	}
 
+	KikiTelemetryBreakdownItem struct {
+		Count func(childComplexity int) int
+		Key   func(childComplexity int) int
+	}
+
+	KikiTelemetryEventItem struct {
+		APIKeyID        func(childComplexity int) int
+		Arch            func(childComplexity int) int
+		Category        func(childComplexity int) int
+		Cohort          func(childComplexity int) int
+		CreatedAt       func(childComplexity int) int
+		DurationMs      func(childComplexity int) int
+		ErrorCode       func(childComplexity int) int
+		Event           func(childComplexity int) int
+		ID              func(childComplexity int) int
+		KikiVersion     func(childComplexity int) int
+		MessageRedacted func(childComplexity int) int
+		ModelID         func(childComplexity int) int
+		OS              func(childComplexity int) int
+		ProjectID       func(childComplexity int) int
+		StatusCode      func(childComplexity int) int
+		ToolName        func(childComplexity int) int
+	}
+
+	KikiTelemetrySummary struct {
+		ByCohort      func(childComplexity int) int
+		ByErrorCode   func(childComplexity int) int
+		ByKikiVersion func(childComplexity int) int
+		ByModelID     func(childComplexity int) int
+		Hours         func(childComplexity int) int
+		RecentEvents  func(childComplexity int) int
+		TotalCount    func(childComplexity int) int
+	}
+
 	Model struct {
 		AssociatedChannelCount func(childComplexity int) int
 		CreatedAt              func(childComplexity int) int
@@ -1503,7 +1537,7 @@ type ComplexityRoot struct {
 		UpdateMyPassword                     func(childComplexity int, input UpdateMyPasswordInput) int
 		UpdateOutboundProxy                  func(childComplexity int, id objects.GUID, input biz.OutboundProxyUpdateInput) int
 		UpdatePassThroughSettings            func(childComplexity int, input UpdatePassThroughSettingsInput) int
-		UpdatePortalSettings                 func(childComplexity int, input objects.PortalSettings) int
+		UpdatePortalSettings                 func(childComplexity int, input objects.PortalSettingsInput) int
 		UpdateProject                        func(childComplexity int, id objects.GUID, input ent.UpdateProjectInput) int
 		UpdateProjectProfiles                func(childComplexity int, id objects.GUID, input objects.ProjectProfiles) int
 		UpdateProjectStatus                  func(childComplexity int, id objects.GUID, status project.Status) int
@@ -1654,9 +1688,47 @@ type ComplexityRoot struct {
 		Title     func(childComplexity int) int
 	}
 
+	PortalDownloadLink struct {
+		Label    func(childComplexity int) int
+		Note     func(childComplexity int) int
+		Platform func(childComplexity int) int
+		URL      func(childComplexity int) int
+	}
+
+	PortalModelSeriesRule struct {
+		Badge          func(childComplexity int) int
+		ExpectedQuota  func(childComplexity int) int
+		ModelPatterns  func(childComplexity int) int
+		Order          func(childComplexity int) int
+		Published      func(childComplexity int) int
+		Slug           func(childComplexity int) int
+		StatusOverride func(childComplexity int) int
+		Subtitle       func(childComplexity int) int
+		Title          func(childComplexity int) int
+		WhenToUse      func(childComplexity int) int
+	}
+
+	PortalOnboardingSettings struct {
+		Downloads       func(childComplexity int) int
+		HeroSubtitle    func(childComplexity int) int
+		HeroTitle       func(childComplexity int) int
+		QuickstartSteps func(childComplexity int) int
+		SkillsHint      func(childComplexity int) int
+		WechatSteps     func(childComplexity int) int
+	}
+
+	PortalOnboardingStep struct {
+		Code        func(childComplexity int) int
+		Description func(childComplexity int) int
+		Title       func(childComplexity int) int
+	}
+
 	PortalSettings struct {
-		Announcements func(childComplexity int) int
-		Guides        func(childComplexity int) int
+		Announcements              func(childComplexity int) int
+		AutoIncludeUnmatchedModels func(childComplexity int) int
+		Guides                     func(childComplexity int) int
+		ModelSeries                func(childComplexity int) int
+		Onboarding                 func(childComplexity int) int
 	}
 
 	PriceTier struct {
@@ -1863,6 +1935,7 @@ type ComplexityRoot struct {
 		FastestModels                func(childComplexity int, input FastestChannelsInput) int
 		FetchModels                  func(childComplexity int, input biz.FetchModelsInput) int
 		GetCacheDiagnostics          func(childComplexity int, input *GetCacheDiagnosticsInput) int
+		KikiTelemetrySummary         func(childComplexity int, hours int, cohort *string) int
 		Me                           func(childComplexity int) int
 		ModelPerformanceStats        func(childComplexity int) int
 		Models                       func(childComplexity int, after *entgql.Cursor[int], first *int, before *entgql.Cursor[int], last *int, orderBy *ent.ModelOrder, where *ent.ModelWhereInput) int
@@ -1949,11 +2022,13 @@ type ComplexityRoot struct {
 	}
 
 	RegistrationInvite struct {
+		Cohort    func(childComplexity int) int
 		CreatedAt func(childComplexity int) int
 		ExpiresAt func(childComplexity int) int
 		GroupName func(childComplexity int) int
 		ID        func(childComplexity int) int
 		MaxUses   func(childComplexity int) int
+		Note      func(childComplexity int) int
 		ProjectID func(childComplexity int) int
 		Status    func(childComplexity int) int
 		UsedUses  func(childComplexity int) int
@@ -2534,6 +2609,7 @@ type ComplexityRoot struct {
 		AccessMode               func(childComplexity int) int
 		Avatar                   func(childComplexity int) int
 		ChannelOverrideTemplates func(childComplexity int, after *entgql.Cursor[int], first *int, before *entgql.Cursor[int], last *int, orderBy *ent.ChannelOverrideTemplateOrder, where *ent.ChannelOverrideTemplateWhereInput) int
+		Cohort                   func(childComplexity int) int
 		CreatedAt                func(childComplexity int) int
 		Email                    func(childComplexity int) int
 		FirstName                func(childComplexity int) int
@@ -2879,7 +2955,7 @@ type MutationResolver interface {
 	BulkDisablePromptProtectionRules(ctx context.Context, ids []*objects.GUID) (bool, error)
 	PreviewPromptProtectionRule(ctx context.Context, input PromptProtectionRulePreviewInput) (*PromptProtectionRulePreviewResult, error)
 	SaveChannelModelPrices(ctx context.Context, channelID objects.GUID, input []*biz.SaveChannelModelPriceInput) ([]*ent.ChannelModelPrice, error)
-	UpdatePortalSettings(ctx context.Context, input objects.PortalSettings) (*objects.PortalSettings, error)
+	UpdatePortalSettings(ctx context.Context, input objects.PortalSettingsInput) (*objects.PortalSettings, error)
 	SetInvitationRegistration(ctx context.Context, enabled bool) (bool, error)
 	CreateRegistrationInvite(ctx context.Context, input objects.RegistrationInviteInput) (*objects.GeneratedRegistrationInvite, error)
 	RevokeRegistrationInvite(ctx context.Context, id int) (*objects.RegistrationInvite, error)
@@ -3000,6 +3076,7 @@ type QueryResolver interface {
 	PortalSettings(ctx context.Context) (*objects.PortalSettings, error)
 	RegistrationInvites(ctx context.Context) ([]*objects.RegistrationInvite, error)
 	RegistrationGroups(ctx context.Context) ([]*objects.RegistrationGroup, error)
+	KikiTelemetrySummary(ctx context.Context, hours int, cohort *string) (*objects.KikiTelemetrySummary, error)
 }
 type RequestResolver interface {
 	ID(ctx context.Context, obj *ent.Request) (*objects.GUID, error)
@@ -7574,6 +7651,159 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.InitializeSystemPayload.User(childComplexity), true
 
+	case "KikiTelemetryBreakdownItem.count":
+		if e.complexity.KikiTelemetryBreakdownItem.Count == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryBreakdownItem.Count(childComplexity), true
+	case "KikiTelemetryBreakdownItem.key":
+		if e.complexity.KikiTelemetryBreakdownItem.Key == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryBreakdownItem.Key(childComplexity), true
+
+	case "KikiTelemetryEventItem.apiKeyID":
+		if e.complexity.KikiTelemetryEventItem.APIKeyID == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.APIKeyID(childComplexity), true
+	case "KikiTelemetryEventItem.arch":
+		if e.complexity.KikiTelemetryEventItem.Arch == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.Arch(childComplexity), true
+	case "KikiTelemetryEventItem.category":
+		if e.complexity.KikiTelemetryEventItem.Category == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.Category(childComplexity), true
+	case "KikiTelemetryEventItem.cohort":
+		if e.complexity.KikiTelemetryEventItem.Cohort == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.Cohort(childComplexity), true
+	case "KikiTelemetryEventItem.createdAt":
+		if e.complexity.KikiTelemetryEventItem.CreatedAt == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.CreatedAt(childComplexity), true
+	case "KikiTelemetryEventItem.durationMs":
+		if e.complexity.KikiTelemetryEventItem.DurationMs == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.DurationMs(childComplexity), true
+	case "KikiTelemetryEventItem.errorCode":
+		if e.complexity.KikiTelemetryEventItem.ErrorCode == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.ErrorCode(childComplexity), true
+	case "KikiTelemetryEventItem.event":
+		if e.complexity.KikiTelemetryEventItem.Event == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.Event(childComplexity), true
+	case "KikiTelemetryEventItem.id":
+		if e.complexity.KikiTelemetryEventItem.ID == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.ID(childComplexity), true
+	case "KikiTelemetryEventItem.kikiVersion":
+		if e.complexity.KikiTelemetryEventItem.KikiVersion == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.KikiVersion(childComplexity), true
+	case "KikiTelemetryEventItem.messageRedacted":
+		if e.complexity.KikiTelemetryEventItem.MessageRedacted == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.MessageRedacted(childComplexity), true
+	case "KikiTelemetryEventItem.modelID":
+		if e.complexity.KikiTelemetryEventItem.ModelID == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.ModelID(childComplexity), true
+	case "KikiTelemetryEventItem.os":
+		if e.complexity.KikiTelemetryEventItem.OS == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.OS(childComplexity), true
+	case "KikiTelemetryEventItem.projectID":
+		if e.complexity.KikiTelemetryEventItem.ProjectID == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.ProjectID(childComplexity), true
+	case "KikiTelemetryEventItem.statusCode":
+		if e.complexity.KikiTelemetryEventItem.StatusCode == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.StatusCode(childComplexity), true
+	case "KikiTelemetryEventItem.toolName":
+		if e.complexity.KikiTelemetryEventItem.ToolName == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetryEventItem.ToolName(childComplexity), true
+
+	case "KikiTelemetrySummary.byCohort":
+		if e.complexity.KikiTelemetrySummary.ByCohort == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetrySummary.ByCohort(childComplexity), true
+	case "KikiTelemetrySummary.byErrorCode":
+		if e.complexity.KikiTelemetrySummary.ByErrorCode == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetrySummary.ByErrorCode(childComplexity), true
+	case "KikiTelemetrySummary.byKikiVersion":
+		if e.complexity.KikiTelemetrySummary.ByKikiVersion == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetrySummary.ByKikiVersion(childComplexity), true
+	case "KikiTelemetrySummary.byModelID":
+		if e.complexity.KikiTelemetrySummary.ByModelID == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetrySummary.ByModelID(childComplexity), true
+	case "KikiTelemetrySummary.hours":
+		if e.complexity.KikiTelemetrySummary.Hours == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetrySummary.Hours(childComplexity), true
+	case "KikiTelemetrySummary.recentEvents":
+		if e.complexity.KikiTelemetrySummary.RecentEvents == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetrySummary.RecentEvents(childComplexity), true
+	case "KikiTelemetrySummary.totalCount":
+		if e.complexity.KikiTelemetrySummary.TotalCount == nil {
+			break
+		}
+
+		return e.complexity.KikiTelemetrySummary.TotalCount(childComplexity), true
+
 	case "Model.associatedChannelCount":
 		if e.complexity.Model.AssociatedChannelCount == nil {
 			break
@@ -9464,7 +9694,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Mutation.UpdatePortalSettings(childComplexity, args["input"].(objects.PortalSettings)), true
+		return e.complexity.Mutation.UpdatePortalSettings(childComplexity, args["input"].(objects.PortalSettingsInput)), true
 	case "Mutation.updateProject":
 		if e.complexity.Mutation.UpdateProject == nil {
 			break
@@ -10231,18 +10461,178 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.PortalDocument.Title(childComplexity), true
 
+	case "PortalDownloadLink.label":
+		if e.complexity.PortalDownloadLink.Label == nil {
+			break
+		}
+
+		return e.complexity.PortalDownloadLink.Label(childComplexity), true
+	case "PortalDownloadLink.note":
+		if e.complexity.PortalDownloadLink.Note == nil {
+			break
+		}
+
+		return e.complexity.PortalDownloadLink.Note(childComplexity), true
+	case "PortalDownloadLink.platform":
+		if e.complexity.PortalDownloadLink.Platform == nil {
+			break
+		}
+
+		return e.complexity.PortalDownloadLink.Platform(childComplexity), true
+	case "PortalDownloadLink.url":
+		if e.complexity.PortalDownloadLink.URL == nil {
+			break
+		}
+
+		return e.complexity.PortalDownloadLink.URL(childComplexity), true
+
+	case "PortalModelSeriesRule.badge":
+		if e.complexity.PortalModelSeriesRule.Badge == nil {
+			break
+		}
+
+		return e.complexity.PortalModelSeriesRule.Badge(childComplexity), true
+	case "PortalModelSeriesRule.expectedQuota":
+		if e.complexity.PortalModelSeriesRule.ExpectedQuota == nil {
+			break
+		}
+
+		return e.complexity.PortalModelSeriesRule.ExpectedQuota(childComplexity), true
+	case "PortalModelSeriesRule.modelPatterns":
+		if e.complexity.PortalModelSeriesRule.ModelPatterns == nil {
+			break
+		}
+
+		return e.complexity.PortalModelSeriesRule.ModelPatterns(childComplexity), true
+	case "PortalModelSeriesRule.order":
+		if e.complexity.PortalModelSeriesRule.Order == nil {
+			break
+		}
+
+		return e.complexity.PortalModelSeriesRule.Order(childComplexity), true
+	case "PortalModelSeriesRule.published":
+		if e.complexity.PortalModelSeriesRule.Published == nil {
+			break
+		}
+
+		return e.complexity.PortalModelSeriesRule.Published(childComplexity), true
+	case "PortalModelSeriesRule.slug":
+		if e.complexity.PortalModelSeriesRule.Slug == nil {
+			break
+		}
+
+		return e.complexity.PortalModelSeriesRule.Slug(childComplexity), true
+	case "PortalModelSeriesRule.statusOverride":
+		if e.complexity.PortalModelSeriesRule.StatusOverride == nil {
+			break
+		}
+
+		return e.complexity.PortalModelSeriesRule.StatusOverride(childComplexity), true
+	case "PortalModelSeriesRule.subtitle":
+		if e.complexity.PortalModelSeriesRule.Subtitle == nil {
+			break
+		}
+
+		return e.complexity.PortalModelSeriesRule.Subtitle(childComplexity), true
+	case "PortalModelSeriesRule.title":
+		if e.complexity.PortalModelSeriesRule.Title == nil {
+			break
+		}
+
+		return e.complexity.PortalModelSeriesRule.Title(childComplexity), true
+	case "PortalModelSeriesRule.whenToUse":
+		if e.complexity.PortalModelSeriesRule.WhenToUse == nil {
+			break
+		}
+
+		return e.complexity.PortalModelSeriesRule.WhenToUse(childComplexity), true
+
+	case "PortalOnboardingSettings.downloads":
+		if e.complexity.PortalOnboardingSettings.Downloads == nil {
+			break
+		}
+
+		return e.complexity.PortalOnboardingSettings.Downloads(childComplexity), true
+	case "PortalOnboardingSettings.heroSubtitle":
+		if e.complexity.PortalOnboardingSettings.HeroSubtitle == nil {
+			break
+		}
+
+		return e.complexity.PortalOnboardingSettings.HeroSubtitle(childComplexity), true
+	case "PortalOnboardingSettings.heroTitle":
+		if e.complexity.PortalOnboardingSettings.HeroTitle == nil {
+			break
+		}
+
+		return e.complexity.PortalOnboardingSettings.HeroTitle(childComplexity), true
+	case "PortalOnboardingSettings.quickstartSteps":
+		if e.complexity.PortalOnboardingSettings.QuickstartSteps == nil {
+			break
+		}
+
+		return e.complexity.PortalOnboardingSettings.QuickstartSteps(childComplexity), true
+	case "PortalOnboardingSettings.skillsHint":
+		if e.complexity.PortalOnboardingSettings.SkillsHint == nil {
+			break
+		}
+
+		return e.complexity.PortalOnboardingSettings.SkillsHint(childComplexity), true
+	case "PortalOnboardingSettings.wechatSteps":
+		if e.complexity.PortalOnboardingSettings.WechatSteps == nil {
+			break
+		}
+
+		return e.complexity.PortalOnboardingSettings.WechatSteps(childComplexity), true
+
+	case "PortalOnboardingStep.code":
+		if e.complexity.PortalOnboardingStep.Code == nil {
+			break
+		}
+
+		return e.complexity.PortalOnboardingStep.Code(childComplexity), true
+	case "PortalOnboardingStep.description":
+		if e.complexity.PortalOnboardingStep.Description == nil {
+			break
+		}
+
+		return e.complexity.PortalOnboardingStep.Description(childComplexity), true
+	case "PortalOnboardingStep.title":
+		if e.complexity.PortalOnboardingStep.Title == nil {
+			break
+		}
+
+		return e.complexity.PortalOnboardingStep.Title(childComplexity), true
+
 	case "PortalSettings.announcements":
 		if e.complexity.PortalSettings.Announcements == nil {
 			break
 		}
 
 		return e.complexity.PortalSettings.Announcements(childComplexity), true
+	case "PortalSettings.autoIncludeUnmatchedModels":
+		if e.complexity.PortalSettings.AutoIncludeUnmatchedModels == nil {
+			break
+		}
+
+		return e.complexity.PortalSettings.AutoIncludeUnmatchedModels(childComplexity), true
 	case "PortalSettings.guides":
 		if e.complexity.PortalSettings.Guides == nil {
 			break
 		}
 
 		return e.complexity.PortalSettings.Guides(childComplexity), true
+	case "PortalSettings.modelSeries":
+		if e.complexity.PortalSettings.ModelSeries == nil {
+			break
+		}
+
+		return e.complexity.PortalSettings.ModelSeries(childComplexity), true
+	case "PortalSettings.onboarding":
+		if e.complexity.PortalSettings.Onboarding == nil {
+			break
+		}
+
+		return e.complexity.PortalSettings.Onboarding(childComplexity), true
 
 	case "PriceTier.pricePerUnit":
 		if e.complexity.PriceTier.PricePerUnit == nil {
@@ -11241,6 +11631,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.GetCacheDiagnostics(childComplexity, args["input"].(*GetCacheDiagnosticsInput)), true
+	case "Query.kikiTelemetrySummary":
+		if e.complexity.Query.KikiTelemetrySummary == nil {
+			break
+		}
+
+		args, err := ec.field_Query_kikiTelemetrySummary_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.KikiTelemetrySummary(childComplexity, args["hours"].(int), args["cohort"].(*string)), true
 	case "Query.me":
 		if e.complexity.Query.Me == nil {
 			break
@@ -11780,6 +12181,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.RegistrationGroup.Name(childComplexity), true
 
+	case "RegistrationInvite.cohort":
+		if e.complexity.RegistrationInvite.Cohort == nil {
+			break
+		}
+
+		return e.complexity.RegistrationInvite.Cohort(childComplexity), true
 	case "RegistrationInvite.createdAt":
 		if e.complexity.RegistrationInvite.CreatedAt == nil {
 			break
@@ -11810,6 +12217,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.RegistrationInvite.MaxUses(childComplexity), true
+	case "RegistrationInvite.note":
+		if e.complexity.RegistrationInvite.Note == nil {
+			break
+		}
+
+		return e.complexity.RegistrationInvite.Note(childComplexity), true
 	case "RegistrationInvite.projectID":
 		if e.complexity.RegistrationInvite.ProjectID == nil {
 			break
@@ -14118,6 +14531,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.User.ChannelOverrideTemplates(childComplexity, args["after"].(*entgql.Cursor[int]), args["first"].(*int), args["before"].(*entgql.Cursor[int]), args["last"].(*int), args["orderBy"].(*ent.ChannelOverrideTemplateOrder), args["where"].(*ent.ChannelOverrideTemplateWhereInput)), true
+	case "User.cohort":
+		if e.complexity.User.Cohort == nil {
+			break
+		}
+
+		return e.complexity.User.Cohort(childComplexity), true
 	case "User.createdAt":
 		if e.complexity.User.CreatedAt == nil {
 			break
@@ -14757,6 +15176,10 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 		ec.unmarshalInputOverrideMatchInput,
 		ec.unmarshalInputOverrideOperationInput,
 		ec.unmarshalInputPortalDocumentInput,
+		ec.unmarshalInputPortalDownloadLinkInput,
+		ec.unmarshalInputPortalModelSeriesRuleInput,
+		ec.unmarshalInputPortalOnboardingSettingsInput,
+		ec.unmarshalInputPortalOnboardingStepInput,
 		ec.unmarshalInputPortalSettingsInput,
 		ec.unmarshalInputPriceTierInput,
 		ec.unmarshalInputPricingInput,
@@ -14959,7 +15382,7 @@ func (ec *executionContext) introspectType(name string) (*introspection.Type, er
 	return introspection.WrapTypeFromDef(ec.Schema(), ec.Schema().Types[name]), nil
 }
 
-//go:embed "axonhub.graphql" "ent.graphql" "dashboard.graphql" "scopes.graphql" "me.graphql" "system.graphql" "filter.graphql" "model.graphql" "backup.graphql" "channel_probe.graphql" "prompt.graphql" "prompt_protection_rule.graphql" "price.graphql" "cost.graphql" "analytics.graphql" "portal_settings.graphql" "registration.graphql"
+//go:embed "axonhub.graphql" "ent.graphql" "dashboard.graphql" "scopes.graphql" "me.graphql" "system.graphql" "filter.graphql" "model.graphql" "backup.graphql" "channel_probe.graphql" "prompt.graphql" "prompt_protection_rule.graphql" "price.graphql" "cost.graphql" "analytics.graphql" "portal_settings.graphql" "registration.graphql" "kiki_telemetry.graphql"
 var sourcesFS embed.FS
 
 func sourceData(filename string) string {
@@ -14988,6 +15411,7 @@ var sources = []*ast.Source{
 	{Name: "analytics.graphql", Input: sourceData("analytics.graphql"), BuiltIn: false},
 	{Name: "portal_settings.graphql", Input: sourceData("portal_settings.graphql"), BuiltIn: false},
 	{Name: "registration.graphql", Input: sourceData("registration.graphql"), BuiltIn: false},
+	{Name: "kiki_telemetry.graphql", Input: sourceData("kiki_telemetry.graphql"), BuiltIn: false},
 }
 var parsedSchema = gqlparser.MustLoadSchema(sources...)
 
@@ -16652,7 +17076,7 @@ func (ec *executionContext) field_Mutation_updatePassThroughSettings_args(ctx co
 func (ec *executionContext) field_Mutation_updatePortalSettings_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
-	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input", ec.unmarshalNPortalSettingsInput2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalSettings)
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input", ec.unmarshalNPortalSettingsInput2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalSettingsInput)
 	if err != nil {
 		return nil, err
 	}
@@ -17760,6 +18184,22 @@ func (ec *executionContext) field_Query_getCacheDiagnostics_args(ctx context.Con
 		return nil, err
 	}
 	args["input"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_kikiTelemetrySummary_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "hours", ec.unmarshalNInt2int)
+	if err != nil {
+		return nil, err
+	}
+	args["hours"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "cohort", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["cohort"] = arg1
 	return args, nil
 }
 
@@ -19208,6 +19648,8 @@ func (ec *executionContext) fieldContext_APIKey_user(_ context.Context, field gr
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -34236,6 +34678,8 @@ func (ec *executionContext) fieldContext_ChannelOverrideTemplate_user(_ context.
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -41840,6 +42284,10 @@ func (ec *executionContext) fieldContext_GeneratedRegistrationInvite_invite(_ co
 				return ec.fieldContext_RegistrationInvite_createdAt(ctx, field)
 			case "status":
 				return ec.fieldContext_RegistrationInvite_status(ctx, field)
+			case "cohort":
+				return ec.fieldContext_RegistrationInvite_cohort(ctx, field)
+			case "note":
+				return ec.fieldContext_RegistrationInvite_note(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type RegistrationInvite", field.Name)
 		},
@@ -42154,6 +42602,8 @@ func (ec *executionContext) fieldContext_InitializeSystemPayload_user(_ context.
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -42201,6 +42651,789 @@ func (ec *executionContext) fieldContext_InitializeSystemPayload_token(_ context
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryBreakdownItem_key(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryBreakdownItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryBreakdownItem_key,
+		func(ctx context.Context) (any, error) {
+			return obj.Key, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryBreakdownItem_key(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryBreakdownItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryBreakdownItem_count(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryBreakdownItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryBreakdownItem_count,
+		func(ctx context.Context) (any, error) {
+			return obj.Count, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryBreakdownItem_count(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryBreakdownItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_id(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_id,
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_projectID(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_projectID,
+		func(ctx context.Context) (any, error) {
+			return obj.ProjectID, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_projectID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_apiKeyID(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_apiKeyID,
+		func(ctx context.Context) (any, error) {
+			return obj.APIKeyID, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_apiKeyID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_cohort(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_cohort,
+		func(ctx context.Context) (any, error) {
+			return obj.Cohort, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_cohort(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_kikiVersion(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_kikiVersion,
+		func(ctx context.Context) (any, error) {
+			return obj.KikiVersion, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_kikiVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_os(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_os,
+		func(ctx context.Context) (any, error) {
+			return obj.OS, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_os(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_arch(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_arch,
+		func(ctx context.Context) (any, error) {
+			return obj.Arch, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_arch(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_category(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_category,
+		func(ctx context.Context) (any, error) {
+			return obj.Category, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_category(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_event(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_event,
+		func(ctx context.Context) (any, error) {
+			return obj.Event, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_event(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_errorCode(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_errorCode,
+		func(ctx context.Context) (any, error) {
+			return obj.ErrorCode, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_errorCode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_statusCode(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_statusCode,
+		func(ctx context.Context) (any, error) {
+			return obj.StatusCode, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_statusCode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_modelID(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_modelID,
+		func(ctx context.Context) (any, error) {
+			return obj.ModelID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_modelID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_toolName(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_toolName,
+		func(ctx context.Context) (any, error) {
+			return obj.ToolName, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_toolName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_durationMs(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_durationMs,
+		func(ctx context.Context) (any, error) {
+			return obj.DurationMs, nil
+		},
+		nil,
+		ec.marshalNInt2int64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_durationMs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_messageRedacted(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_messageRedacted,
+		func(ctx context.Context) (any, error) {
+			return obj.MessageRedacted, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_messageRedacted(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetryEventItem_createdAt(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetryEventItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetryEventItem_createdAt,
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetryEventItem_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetryEventItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetrySummary_hours(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetrySummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetrySummary_hours,
+		func(ctx context.Context) (any, error) {
+			return obj.Hours, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetrySummary_hours(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetrySummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetrySummary_totalCount(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetrySummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetrySummary_totalCount,
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetrySummary_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetrySummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetrySummary_byErrorCode(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetrySummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetrySummary_byErrorCode,
+		func(ctx context.Context) (any, error) {
+			return obj.ByErrorCode, nil
+		},
+		nil,
+		ec.marshalNKikiTelemetryBreakdownItem2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetryBreakdownItemᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetrySummary_byErrorCode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetrySummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "key":
+				return ec.fieldContext_KikiTelemetryBreakdownItem_key(ctx, field)
+			case "count":
+				return ec.fieldContext_KikiTelemetryBreakdownItem_count(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type KikiTelemetryBreakdownItem", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetrySummary_byModelID(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetrySummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetrySummary_byModelID,
+		func(ctx context.Context) (any, error) {
+			return obj.ByModelID, nil
+		},
+		nil,
+		ec.marshalNKikiTelemetryBreakdownItem2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetryBreakdownItemᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetrySummary_byModelID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetrySummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "key":
+				return ec.fieldContext_KikiTelemetryBreakdownItem_key(ctx, field)
+			case "count":
+				return ec.fieldContext_KikiTelemetryBreakdownItem_count(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type KikiTelemetryBreakdownItem", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetrySummary_byKikiVersion(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetrySummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetrySummary_byKikiVersion,
+		func(ctx context.Context) (any, error) {
+			return obj.ByKikiVersion, nil
+		},
+		nil,
+		ec.marshalNKikiTelemetryBreakdownItem2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetryBreakdownItemᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetrySummary_byKikiVersion(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetrySummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "key":
+				return ec.fieldContext_KikiTelemetryBreakdownItem_key(ctx, field)
+			case "count":
+				return ec.fieldContext_KikiTelemetryBreakdownItem_count(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type KikiTelemetryBreakdownItem", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetrySummary_byCohort(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetrySummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetrySummary_byCohort,
+		func(ctx context.Context) (any, error) {
+			return obj.ByCohort, nil
+		},
+		nil,
+		ec.marshalNKikiTelemetryBreakdownItem2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetryBreakdownItemᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetrySummary_byCohort(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetrySummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "key":
+				return ec.fieldContext_KikiTelemetryBreakdownItem_key(ctx, field)
+			case "count":
+				return ec.fieldContext_KikiTelemetryBreakdownItem_count(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type KikiTelemetryBreakdownItem", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _KikiTelemetrySummary_recentEvents(ctx context.Context, field graphql.CollectedField, obj *objects.KikiTelemetrySummary) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_KikiTelemetrySummary_recentEvents,
+		func(ctx context.Context) (any, error) {
+			return obj.RecentEvents, nil
+		},
+		nil,
+		ec.marshalNKikiTelemetryEventItem2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetryEventItemᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_KikiTelemetrySummary_recentEvents(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "KikiTelemetrySummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_KikiTelemetryEventItem_id(ctx, field)
+			case "projectID":
+				return ec.fieldContext_KikiTelemetryEventItem_projectID(ctx, field)
+			case "apiKeyID":
+				return ec.fieldContext_KikiTelemetryEventItem_apiKeyID(ctx, field)
+			case "cohort":
+				return ec.fieldContext_KikiTelemetryEventItem_cohort(ctx, field)
+			case "kikiVersion":
+				return ec.fieldContext_KikiTelemetryEventItem_kikiVersion(ctx, field)
+			case "os":
+				return ec.fieldContext_KikiTelemetryEventItem_os(ctx, field)
+			case "arch":
+				return ec.fieldContext_KikiTelemetryEventItem_arch(ctx, field)
+			case "category":
+				return ec.fieldContext_KikiTelemetryEventItem_category(ctx, field)
+			case "event":
+				return ec.fieldContext_KikiTelemetryEventItem_event(ctx, field)
+			case "errorCode":
+				return ec.fieldContext_KikiTelemetryEventItem_errorCode(ctx, field)
+			case "statusCode":
+				return ec.fieldContext_KikiTelemetryEventItem_statusCode(ctx, field)
+			case "modelID":
+				return ec.fieldContext_KikiTelemetryEventItem_modelID(ctx, field)
+			case "toolName":
+				return ec.fieldContext_KikiTelemetryEventItem_toolName(ctx, field)
+			case "durationMs":
+				return ec.fieldContext_KikiTelemetryEventItem_durationMs(ctx, field)
+			case "messageRedacted":
+				return ec.fieldContext_KikiTelemetryEventItem_messageRedacted(ctx, field)
+			case "createdAt":
+				return ec.fieldContext_KikiTelemetryEventItem_createdAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type KikiTelemetryEventItem", field.Name)
 		},
 	}
 	return fc, nil
@@ -48224,6 +49457,8 @@ func (ec *executionContext) fieldContext_Mutation_createUser(ctx context.Context
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -48305,6 +49540,8 @@ func (ec *executionContext) fieldContext_Mutation_updateUser(ctx context.Context
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -48386,6 +49623,8 @@ func (ec *executionContext) fieldContext_Mutation_updateUserStatus(ctx context.C
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -48467,6 +49706,8 @@ func (ec *executionContext) fieldContext_Mutation_setUserAccessMode(ctx context.
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -50337,6 +51578,8 @@ func (ec *executionContext) fieldContext_Mutation_updateMe(ctx context.Context, 
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -52842,7 +54085,7 @@ func (ec *executionContext) _Mutation_updatePortalSettings(ctx context.Context, 
 		ec.fieldContext_Mutation_updatePortalSettings,
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.resolvers.Mutation().UpdatePortalSettings(ctx, fc.Args["input"].(objects.PortalSettings))
+			return ec.resolvers.Mutation().UpdatePortalSettings(ctx, fc.Args["input"].(objects.PortalSettingsInput))
 		},
 		nil,
 		ec.marshalNPortalSettings2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalSettings,
@@ -52863,6 +54106,12 @@ func (ec *executionContext) fieldContext_Mutation_updatePortalSettings(ctx conte
 				return ec.fieldContext_PortalSettings_announcements(ctx, field)
 			case "guides":
 				return ec.fieldContext_PortalSettings_guides(ctx, field)
+			case "modelSeries":
+				return ec.fieldContext_PortalSettings_modelSeries(ctx, field)
+			case "autoIncludeUnmatchedModels":
+				return ec.fieldContext_PortalSettings_autoIncludeUnmatchedModels(ctx, field)
+			case "onboarding":
+				return ec.fieldContext_PortalSettings_onboarding(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type PortalSettings", field.Name)
 		},
@@ -53010,6 +54259,10 @@ func (ec *executionContext) fieldContext_Mutation_revokeRegistrationInvite(ctx c
 				return ec.fieldContext_RegistrationInvite_createdAt(ctx, field)
 			case "status":
 				return ec.fieldContext_RegistrationInvite_status(ctx, field)
+			case "cohort":
+				return ec.fieldContext_RegistrationInvite_cohort(ctx, field)
+			case "note":
+				return ec.fieldContext_RegistrationInvite_note(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type RegistrationInvite", field.Name)
 		},
@@ -53509,6 +54762,8 @@ func (ec *executionContext) fieldContext_OIDCIdentity_user(_ context.Context, fi
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -55531,6 +56786,699 @@ func (ec *executionContext) fieldContext_PortalDocument_order(_ context.Context,
 	return fc, nil
 }
 
+func (ec *executionContext) _PortalDownloadLink_platform(ctx context.Context, field graphql.CollectedField, obj *objects.PortalDownloadLink) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalDownloadLink_platform,
+		func(ctx context.Context) (any, error) {
+			return obj.Platform, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalDownloadLink_platform(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalDownloadLink",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalDownloadLink_label(ctx context.Context, field graphql.CollectedField, obj *objects.PortalDownloadLink) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalDownloadLink_label,
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalDownloadLink_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalDownloadLink",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalDownloadLink_url(ctx context.Context, field graphql.CollectedField, obj *objects.PortalDownloadLink) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalDownloadLink_url,
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalDownloadLink_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalDownloadLink",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalDownloadLink_note(ctx context.Context, field graphql.CollectedField, obj *objects.PortalDownloadLink) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalDownloadLink_note,
+		func(ctx context.Context) (any, error) {
+			return obj.Note, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalDownloadLink_note(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalDownloadLink",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalModelSeriesRule_slug(ctx context.Context, field graphql.CollectedField, obj *objects.PortalModelSeriesRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalModelSeriesRule_slug,
+		func(ctx context.Context) (any, error) {
+			return obj.Slug, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalModelSeriesRule_slug(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalModelSeriesRule",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalModelSeriesRule_title(ctx context.Context, field graphql.CollectedField, obj *objects.PortalModelSeriesRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalModelSeriesRule_title,
+		func(ctx context.Context) (any, error) {
+			return obj.Title, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalModelSeriesRule_title(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalModelSeriesRule",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalModelSeriesRule_subtitle(ctx context.Context, field graphql.CollectedField, obj *objects.PortalModelSeriesRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalModelSeriesRule_subtitle,
+		func(ctx context.Context) (any, error) {
+			return obj.Subtitle, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalModelSeriesRule_subtitle(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalModelSeriesRule",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalModelSeriesRule_badge(ctx context.Context, field graphql.CollectedField, obj *objects.PortalModelSeriesRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalModelSeriesRule_badge,
+		func(ctx context.Context) (any, error) {
+			return obj.Badge, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalModelSeriesRule_badge(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalModelSeriesRule",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalModelSeriesRule_modelPatterns(ctx context.Context, field graphql.CollectedField, obj *objects.PortalModelSeriesRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalModelSeriesRule_modelPatterns,
+		func(ctx context.Context) (any, error) {
+			return obj.ModelPatterns, nil
+		},
+		nil,
+		ec.marshalNString2ᚕstringᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalModelSeriesRule_modelPatterns(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalModelSeriesRule",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalModelSeriesRule_whenToUse(ctx context.Context, field graphql.CollectedField, obj *objects.PortalModelSeriesRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalModelSeriesRule_whenToUse,
+		func(ctx context.Context) (any, error) {
+			return obj.WhenToUse, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalModelSeriesRule_whenToUse(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalModelSeriesRule",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalModelSeriesRule_expectedQuota(ctx context.Context, field graphql.CollectedField, obj *objects.PortalModelSeriesRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalModelSeriesRule_expectedQuota,
+		func(ctx context.Context) (any, error) {
+			return obj.ExpectedQuota, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalModelSeriesRule_expectedQuota(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalModelSeriesRule",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalModelSeriesRule_statusOverride(ctx context.Context, field graphql.CollectedField, obj *objects.PortalModelSeriesRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalModelSeriesRule_statusOverride,
+		func(ctx context.Context) (any, error) {
+			return obj.StatusOverride, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalModelSeriesRule_statusOverride(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalModelSeriesRule",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalModelSeriesRule_published(ctx context.Context, field graphql.CollectedField, obj *objects.PortalModelSeriesRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalModelSeriesRule_published,
+		func(ctx context.Context) (any, error) {
+			return obj.Published, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalModelSeriesRule_published(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalModelSeriesRule",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalModelSeriesRule_order(ctx context.Context, field graphql.CollectedField, obj *objects.PortalModelSeriesRule) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalModelSeriesRule_order,
+		func(ctx context.Context) (any, error) {
+			return obj.Order, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalModelSeriesRule_order(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalModelSeriesRule",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalOnboardingSettings_heroTitle(ctx context.Context, field graphql.CollectedField, obj *objects.PortalOnboardingSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalOnboardingSettings_heroTitle,
+		func(ctx context.Context) (any, error) {
+			return obj.HeroTitle, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalOnboardingSettings_heroTitle(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalOnboardingSettings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalOnboardingSettings_heroSubtitle(ctx context.Context, field graphql.CollectedField, obj *objects.PortalOnboardingSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalOnboardingSettings_heroSubtitle,
+		func(ctx context.Context) (any, error) {
+			return obj.HeroSubtitle, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalOnboardingSettings_heroSubtitle(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalOnboardingSettings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalOnboardingSettings_downloads(ctx context.Context, field graphql.CollectedField, obj *objects.PortalOnboardingSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalOnboardingSettings_downloads,
+		func(ctx context.Context) (any, error) {
+			return obj.Downloads, nil
+		},
+		nil,
+		ec.marshalNPortalDownloadLink2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalDownloadLinkᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalOnboardingSettings_downloads(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalOnboardingSettings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "platform":
+				return ec.fieldContext_PortalDownloadLink_platform(ctx, field)
+			case "label":
+				return ec.fieldContext_PortalDownloadLink_label(ctx, field)
+			case "url":
+				return ec.fieldContext_PortalDownloadLink_url(ctx, field)
+			case "note":
+				return ec.fieldContext_PortalDownloadLink_note(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PortalDownloadLink", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalOnboardingSettings_quickstartSteps(ctx context.Context, field graphql.CollectedField, obj *objects.PortalOnboardingSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalOnboardingSettings_quickstartSteps,
+		func(ctx context.Context) (any, error) {
+			return obj.QuickstartSteps, nil
+		},
+		nil,
+		ec.marshalNPortalOnboardingStep2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingStepᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalOnboardingSettings_quickstartSteps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalOnboardingSettings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "title":
+				return ec.fieldContext_PortalOnboardingStep_title(ctx, field)
+			case "description":
+				return ec.fieldContext_PortalOnboardingStep_description(ctx, field)
+			case "code":
+				return ec.fieldContext_PortalOnboardingStep_code(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PortalOnboardingStep", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalOnboardingSettings_wechatSteps(ctx context.Context, field graphql.CollectedField, obj *objects.PortalOnboardingSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalOnboardingSettings_wechatSteps,
+		func(ctx context.Context) (any, error) {
+			return obj.WechatSteps, nil
+		},
+		nil,
+		ec.marshalNPortalOnboardingStep2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingStepᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalOnboardingSettings_wechatSteps(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalOnboardingSettings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "title":
+				return ec.fieldContext_PortalOnboardingStep_title(ctx, field)
+			case "description":
+				return ec.fieldContext_PortalOnboardingStep_description(ctx, field)
+			case "code":
+				return ec.fieldContext_PortalOnboardingStep_code(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PortalOnboardingStep", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalOnboardingSettings_skillsHint(ctx context.Context, field graphql.CollectedField, obj *objects.PortalOnboardingSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalOnboardingSettings_skillsHint,
+		func(ctx context.Context) (any, error) {
+			return obj.SkillsHint, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalOnboardingSettings_skillsHint(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalOnboardingSettings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalOnboardingStep_title(ctx context.Context, field graphql.CollectedField, obj *objects.PortalOnboardingStep) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalOnboardingStep_title,
+		func(ctx context.Context) (any, error) {
+			return obj.Title, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalOnboardingStep_title(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalOnboardingStep",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalOnboardingStep_description(ctx context.Context, field graphql.CollectedField, obj *objects.PortalOnboardingStep) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalOnboardingStep_description,
+		func(ctx context.Context) (any, error) {
+			return obj.Description, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalOnboardingStep_description(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalOnboardingStep",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalOnboardingStep_code(ctx context.Context, field graphql.CollectedField, obj *objects.PortalOnboardingStep) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalOnboardingStep_code,
+		func(ctx context.Context) (any, error) {
+			return obj.Code, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalOnboardingStep_code(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalOnboardingStep",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _PortalSettings_announcements(ctx context.Context, field graphql.CollectedField, obj *objects.PortalSettings) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -55612,6 +57560,129 @@ func (ec *executionContext) fieldContext_PortalSettings_guides(_ context.Context
 				return ec.fieldContext_PortalDocument_order(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type PortalDocument", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalSettings_modelSeries(ctx context.Context, field graphql.CollectedField, obj *objects.PortalSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalSettings_modelSeries,
+		func(ctx context.Context) (any, error) {
+			return obj.ModelSeries, nil
+		},
+		nil,
+		ec.marshalNPortalModelSeriesRule2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalModelSeriesRuleᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalSettings_modelSeries(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalSettings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "slug":
+				return ec.fieldContext_PortalModelSeriesRule_slug(ctx, field)
+			case "title":
+				return ec.fieldContext_PortalModelSeriesRule_title(ctx, field)
+			case "subtitle":
+				return ec.fieldContext_PortalModelSeriesRule_subtitle(ctx, field)
+			case "badge":
+				return ec.fieldContext_PortalModelSeriesRule_badge(ctx, field)
+			case "modelPatterns":
+				return ec.fieldContext_PortalModelSeriesRule_modelPatterns(ctx, field)
+			case "whenToUse":
+				return ec.fieldContext_PortalModelSeriesRule_whenToUse(ctx, field)
+			case "expectedQuota":
+				return ec.fieldContext_PortalModelSeriesRule_expectedQuota(ctx, field)
+			case "statusOverride":
+				return ec.fieldContext_PortalModelSeriesRule_statusOverride(ctx, field)
+			case "published":
+				return ec.fieldContext_PortalModelSeriesRule_published(ctx, field)
+			case "order":
+				return ec.fieldContext_PortalModelSeriesRule_order(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PortalModelSeriesRule", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalSettings_autoIncludeUnmatchedModels(ctx context.Context, field graphql.CollectedField, obj *objects.PortalSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalSettings_autoIncludeUnmatchedModels,
+		func(ctx context.Context) (any, error) {
+			return obj.AutoIncludeUnmatchedModels, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalSettings_autoIncludeUnmatchedModels(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalSettings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalSettings_onboarding(ctx context.Context, field graphql.CollectedField, obj *objects.PortalSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalSettings_onboarding,
+		func(ctx context.Context) (any, error) {
+			return obj.Onboarding, nil
+		},
+		nil,
+		ec.marshalNPortalOnboardingSettings2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingSettings,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalSettings_onboarding(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalSettings",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "heroTitle":
+				return ec.fieldContext_PortalOnboardingSettings_heroTitle(ctx, field)
+			case "heroSubtitle":
+				return ec.fieldContext_PortalOnboardingSettings_heroSubtitle(ctx, field)
+			case "downloads":
+				return ec.fieldContext_PortalOnboardingSettings_downloads(ctx, field)
+			case "quickstartSteps":
+				return ec.fieldContext_PortalOnboardingSettings_quickstartSteps(ctx, field)
+			case "wechatSteps":
+				return ec.fieldContext_PortalOnboardingSettings_wechatSteps(ctx, field)
+			case "skillsHint":
+				return ec.fieldContext_PortalOnboardingSettings_skillsHint(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PortalOnboardingSettings", field.Name)
 		},
 	}
 	return fc, nil
@@ -63088,6 +65159,12 @@ func (ec *executionContext) fieldContext_Query_portalSettings(_ context.Context,
 				return ec.fieldContext_PortalSettings_announcements(ctx, field)
 			case "guides":
 				return ec.fieldContext_PortalSettings_guides(ctx, field)
+			case "modelSeries":
+				return ec.fieldContext_PortalSettings_modelSeries(ctx, field)
+			case "autoIncludeUnmatchedModels":
+				return ec.fieldContext_PortalSettings_autoIncludeUnmatchedModels(ctx, field)
+			case "onboarding":
+				return ec.fieldContext_PortalSettings_onboarding(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type PortalSettings", field.Name)
 		},
@@ -63135,6 +65212,10 @@ func (ec *executionContext) fieldContext_Query_registrationInvites(_ context.Con
 				return ec.fieldContext_RegistrationInvite_createdAt(ctx, field)
 			case "status":
 				return ec.fieldContext_RegistrationInvite_status(ctx, field)
+			case "cohort":
+				return ec.fieldContext_RegistrationInvite_cohort(ctx, field)
+			case "note":
+				return ec.fieldContext_RegistrationInvite_note(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type RegistrationInvite", field.Name)
 		},
@@ -63173,6 +65254,63 @@ func (ec *executionContext) fieldContext_Query_registrationGroups(_ context.Cont
 			}
 			return nil, fmt.Errorf("no field named %q was found under type RegistrationGroup", field.Name)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_kikiTelemetrySummary(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Query_kikiTelemetrySummary,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.resolvers.Query().KikiTelemetrySummary(ctx, fc.Args["hours"].(int), fc.Args["cohort"].(*string))
+		},
+		nil,
+		ec.marshalNKikiTelemetrySummary2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetrySummary,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Query_kikiTelemetrySummary(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "hours":
+				return ec.fieldContext_KikiTelemetrySummary_hours(ctx, field)
+			case "totalCount":
+				return ec.fieldContext_KikiTelemetrySummary_totalCount(ctx, field)
+			case "byErrorCode":
+				return ec.fieldContext_KikiTelemetrySummary_byErrorCode(ctx, field)
+			case "byModelID":
+				return ec.fieldContext_KikiTelemetrySummary_byModelID(ctx, field)
+			case "byKikiVersion":
+				return ec.fieldContext_KikiTelemetrySummary_byKikiVersion(ctx, field)
+			case "byCohort":
+				return ec.fieldContext_KikiTelemetrySummary_byCohort(ctx, field)
+			case "recentEvents":
+				return ec.fieldContext_KikiTelemetrySummary_recentEvents(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type KikiTelemetrySummary", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_kikiTelemetrySummary_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -63959,6 +66097,64 @@ func (ec *executionContext) _RegistrationInvite_status(ctx context.Context, fiel
 }
 
 func (ec *executionContext) fieldContext_RegistrationInvite_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RegistrationInvite",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RegistrationInvite_cohort(ctx context.Context, field graphql.CollectedField, obj *objects.RegistrationInvite) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_RegistrationInvite_cohort,
+		func(ctx context.Context) (any, error) {
+			return obj.Cohort, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_RegistrationInvite_cohort(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RegistrationInvite",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RegistrationInvite_note(ctx context.Context, field graphql.CollectedField, obj *objects.RegistrationInvite) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_RegistrationInvite_note,
+		func(ctx context.Context) (any, error) {
+			return obj.Note, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_RegistrationInvite_note(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "RegistrationInvite",
 		Field:      field,
@@ -69009,6 +71205,8 @@ func (ec *executionContext) fieldContext_SignInPayload_user(_ context.Context, f
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -76280,6 +78478,35 @@ func (ec *executionContext) fieldContext_User_accessMode(_ context.Context, fiel
 	return fc, nil
 }
 
+func (ec *executionContext) _User_cohort(ctx context.Context, field graphql.CollectedField, obj *ent.User) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_User_cohort,
+		func(ctx context.Context) (any, error) {
+			return obj.Cohort, nil
+		},
+		nil,
+		ec.marshalOString2string,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_User_cohort(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "User",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _User_scopes(ctx context.Context, field graphql.CollectedField, obj *ent.User) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -76826,6 +79053,8 @@ func (ec *executionContext) fieldContext_UserEdge_node(_ context.Context, field 
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -77530,6 +79759,8 @@ func (ec *executionContext) fieldContext_UserProject_user(_ context.Context, fie
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -77929,6 +80160,8 @@ func (ec *executionContext) fieldContext_UserRole_user(_ context.Context, field 
 				return ec.fieldContext_User_isOwner(ctx, field)
 			case "accessMode":
 				return ec.fieldContext_User_accessMode(ctx, field)
+			case "cohort":
+				return ec.fieldContext_User_cohort(ctx, field)
 			case "scopes":
 				return ec.fieldContext_User_scopes(ctx, field)
 			case "projects":
@@ -91593,7 +93826,7 @@ func (ec *executionContext) unmarshalInputCreateUserInput(ctx context.Context, o
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"email", "status", "preferLanguage", "password", "firstName", "lastName", "avatar", "isOwner", "scopes", "projectIDs", "roleIDs"}
+	fieldsInOrder := [...]string{"email", "status", "preferLanguage", "password", "firstName", "lastName", "avatar", "isOwner", "cohort", "scopes", "projectIDs", "roleIDs"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -91656,6 +93889,13 @@ func (ec *executionContext) unmarshalInputCreateUserInput(ctx context.Context, o
 				return it, err
 			}
 			it.IsOwner = data
+		case "cohort":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohort"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Cohort = data
 		case "scopes":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("scopes"))
 			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
@@ -95642,14 +97882,304 @@ func (ec *executionContext) unmarshalInputPortalDocumentInput(ctx context.Contex
 	return it, nil
 }
 
-func (ec *executionContext) unmarshalInputPortalSettingsInput(ctx context.Context, obj any) (objects.PortalSettings, error) {
-	var it objects.PortalSettings
+func (ec *executionContext) unmarshalInputPortalDownloadLinkInput(ctx context.Context, obj any) (objects.PortalDownloadLink, error) {
+	var it objects.PortalDownloadLink
 	asMap := map[string]any{}
 	for k, v := range obj.(map[string]any) {
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"announcements", "guides"}
+	if _, present := asMap["note"]; !present {
+		asMap["note"] = ""
+	}
+
+	fieldsInOrder := [...]string{"platform", "label", "url", "note"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "platform":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("platform"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Platform = data
+		case "label":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("label"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Label = data
+		case "url":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("url"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.URL = data
+		case "note":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("note"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Note = data
+		}
+	}
+
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputPortalModelSeriesRuleInput(ctx context.Context, obj any) (objects.PortalModelSeriesRule, error) {
+	var it objects.PortalModelSeriesRule
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	if _, present := asMap["subtitle"]; !present {
+		asMap["subtitle"] = ""
+	}
+	if _, present := asMap["badge"]; !present {
+		asMap["badge"] = ""
+	}
+	if _, present := asMap["whenToUse"]; !present {
+		asMap["whenToUse"] = ""
+	}
+	if _, present := asMap["expectedQuota"]; !present {
+		asMap["expectedQuota"] = ""
+	}
+	if _, present := asMap["statusOverride"]; !present {
+		asMap["statusOverride"] = ""
+	}
+	if _, present := asMap["published"]; !present {
+		asMap["published"] = true
+	}
+	if _, present := asMap["order"]; !present {
+		asMap["order"] = 0
+	}
+
+	fieldsInOrder := [...]string{"slug", "title", "subtitle", "badge", "modelPatterns", "whenToUse", "expectedQuota", "statusOverride", "published", "order"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "slug":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("slug"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Slug = data
+		case "title":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("title"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Title = data
+		case "subtitle":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("subtitle"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Subtitle = data
+		case "badge":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("badge"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Badge = data
+		case "modelPatterns":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("modelPatterns"))
+			data, err := ec.unmarshalNString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ModelPatterns = data
+		case "whenToUse":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("whenToUse"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.WhenToUse = data
+		case "expectedQuota":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("expectedQuota"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExpectedQuota = data
+		case "statusOverride":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("statusOverride"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.StatusOverride = data
+		case "published":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("published"))
+			data, err := ec.unmarshalNBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Published = data
+		case "order":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("order"))
+			data, err := ec.unmarshalNInt2int(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Order = data
+		}
+	}
+
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputPortalOnboardingSettingsInput(ctx context.Context, obj any) (objects.PortalOnboardingSettings, error) {
+	var it objects.PortalOnboardingSettings
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	if _, present := asMap["heroTitle"]; !present {
+		asMap["heroTitle"] = ""
+	}
+	if _, present := asMap["heroSubtitle"]; !present {
+		asMap["heroSubtitle"] = ""
+	}
+	if _, present := asMap["downloads"]; !present {
+		asMap["downloads"] = []any{}
+	}
+	if _, present := asMap["quickstartSteps"]; !present {
+		asMap["quickstartSteps"] = []any{}
+	}
+	if _, present := asMap["wechatSteps"]; !present {
+		asMap["wechatSteps"] = []any{}
+	}
+	if _, present := asMap["skillsHint"]; !present {
+		asMap["skillsHint"] = ""
+	}
+
+	fieldsInOrder := [...]string{"heroTitle", "heroSubtitle", "downloads", "quickstartSteps", "wechatSteps", "skillsHint"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "heroTitle":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("heroTitle"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.HeroTitle = data
+		case "heroSubtitle":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("heroSubtitle"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.HeroSubtitle = data
+		case "downloads":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("downloads"))
+			data, err := ec.unmarshalNPortalDownloadLinkInput2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalDownloadLinkᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Downloads = data
+		case "quickstartSteps":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("quickstartSteps"))
+			data, err := ec.unmarshalNPortalOnboardingStepInput2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingStepᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.QuickstartSteps = data
+		case "wechatSteps":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("wechatSteps"))
+			data, err := ec.unmarshalNPortalOnboardingStepInput2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingStepᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.WechatSteps = data
+		case "skillsHint":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("skillsHint"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.SkillsHint = data
+		}
+	}
+
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputPortalOnboardingStepInput(ctx context.Context, obj any) (objects.PortalOnboardingStep, error) {
+	var it objects.PortalOnboardingStep
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	if _, present := asMap["code"]; !present {
+		asMap["code"] = ""
+	}
+
+	fieldsInOrder := [...]string{"title", "description", "code"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "title":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("title"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Title = data
+		case "description":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("description"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Description = data
+		case "code":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("code"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Code = data
+		}
+	}
+
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputPortalSettingsInput(ctx context.Context, obj any) (objects.PortalSettingsInput, error) {
+	var it objects.PortalSettingsInput
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"announcements", "guides", "modelSeries", "autoIncludeUnmatchedModels", "onboarding"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -95670,6 +98200,27 @@ func (ec *executionContext) unmarshalInputPortalSettingsInput(ctx context.Contex
 				return it, err
 			}
 			it.Guides = data
+		case "modelSeries":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("modelSeries"))
+			data, err := ec.unmarshalOPortalModelSeriesRuleInput2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalModelSeriesRuleᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ModelSeries = data
+		case "autoIncludeUnmatchedModels":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("autoIncludeUnmatchedModels"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.AutoIncludeUnmatchedModels = data
+		case "onboarding":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("onboarding"))
+			data, err := ec.unmarshalOPortalOnboardingSettingsInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingSettings(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Onboarding = data
 		}
 	}
 
@@ -98875,8 +101426,14 @@ func (ec *executionContext) unmarshalInputRegistrationInviteInput(ctx context.Co
 	if _, present := asMap["maxUses"]; !present {
 		asMap["maxUses"] = 1
 	}
+	if _, present := asMap["cohort"]; !present {
+		asMap["cohort"] = ""
+	}
+	if _, present := asMap["note"]; !present {
+		asMap["note"] = ""
+	}
 
-	fieldsInOrder := [...]string{"projectID", "maxUses", "expiresAt"}
+	fieldsInOrder := [...]string{"projectID", "maxUses", "expiresAt", "cohort", "note"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -98904,6 +101461,20 @@ func (ec *executionContext) unmarshalInputRegistrationInviteInput(ctx context.Co
 				return it, err
 			}
 			it.ExpiresAt = data
+		case "cohort":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohort"))
+			data, err := ec.unmarshalOString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Cohort = data
+		case "note":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("note"))
+			data, err := ec.unmarshalOString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Note = data
 		}
 	}
 
@@ -107183,7 +109754,7 @@ func (ec *executionContext) unmarshalInputUpdateUserInput(ctx context.Context, o
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"email", "status", "preferLanguage", "password", "firstName", "lastName", "avatar", "clearAvatar", "isOwner", "scopes", "appendScopes", "clearScopes", "addProjectIDs", "removeProjectIDs", "clearProjects", "addRoleIDs", "removeRoleIDs", "clearRoles"}
+	fieldsInOrder := [...]string{"email", "status", "preferLanguage", "password", "firstName", "lastName", "avatar", "clearAvatar", "isOwner", "cohort", "clearCohort", "scopes", "appendScopes", "clearScopes", "addProjectIDs", "removeProjectIDs", "clearProjects", "addRoleIDs", "removeRoleIDs", "clearRoles"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -107253,6 +109824,20 @@ func (ec *executionContext) unmarshalInputUpdateUserInput(ctx context.Context, o
 				return it, err
 			}
 			it.IsOwner = data
+		case "cohort":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohort"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Cohort = data
+		case "clearCohort":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("clearCohort"))
+			data, err := ec.unmarshalOBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ClearCohort = data
 		case "scopes":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("scopes"))
 			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
@@ -109799,7 +112384,7 @@ func (ec *executionContext) unmarshalInputUserWhereInput(ctx context.Context, ob
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"not", "and", "or", "id", "idNEQ", "idIn", "idNotIn", "idGT", "idGTE", "idLT", "idLTE", "createdAt", "createdAtNEQ", "createdAtIn", "createdAtNotIn", "createdAtGT", "createdAtGTE", "createdAtLT", "createdAtLTE", "updatedAt", "updatedAtNEQ", "updatedAtIn", "updatedAtNotIn", "updatedAtGT", "updatedAtGTE", "updatedAtLT", "updatedAtLTE", "email", "emailNEQ", "emailIn", "emailNotIn", "emailGT", "emailGTE", "emailLT", "emailLTE", "emailContains", "emailHasPrefix", "emailHasSuffix", "emailEqualFold", "emailContainsFold", "status", "statusNEQ", "statusIn", "statusNotIn", "preferLanguage", "preferLanguageNEQ", "preferLanguageIn", "preferLanguageNotIn", "preferLanguageGT", "preferLanguageGTE", "preferLanguageLT", "preferLanguageLTE", "preferLanguageContains", "preferLanguageHasPrefix", "preferLanguageHasSuffix", "preferLanguageEqualFold", "preferLanguageContainsFold", "firstName", "firstNameNEQ", "firstNameIn", "firstNameNotIn", "firstNameGT", "firstNameGTE", "firstNameLT", "firstNameLTE", "firstNameContains", "firstNameHasPrefix", "firstNameHasSuffix", "firstNameEqualFold", "firstNameContainsFold", "lastName", "lastNameNEQ", "lastNameIn", "lastNameNotIn", "lastNameGT", "lastNameGTE", "lastNameLT", "lastNameLTE", "lastNameContains", "lastNameHasPrefix", "lastNameHasSuffix", "lastNameEqualFold", "lastNameContainsFold", "avatar", "avatarNEQ", "avatarIn", "avatarNotIn", "avatarGT", "avatarGTE", "avatarLT", "avatarLTE", "avatarContains", "avatarHasPrefix", "avatarHasSuffix", "avatarIsNil", "avatarNotNil", "avatarEqualFold", "avatarContainsFold", "isOwner", "isOwnerNEQ", "accessMode", "accessModeNEQ", "accessModeIn", "accessModeNotIn", "hasProjects", "hasProjectsWith", "hasAPIKeys", "hasAPIKeysWith", "hasRoles", "hasRolesWith", "hasChannelOverrideTemplates", "hasChannelOverrideTemplatesWith", "hasOidcIdentities", "hasOidcIdentitiesWith", "hasProjectUsers", "hasProjectUsersWith", "hasUserRoles", "hasUserRolesWith"}
+	fieldsInOrder := [...]string{"not", "and", "or", "id", "idNEQ", "idIn", "idNotIn", "idGT", "idGTE", "idLT", "idLTE", "createdAt", "createdAtNEQ", "createdAtIn", "createdAtNotIn", "createdAtGT", "createdAtGTE", "createdAtLT", "createdAtLTE", "updatedAt", "updatedAtNEQ", "updatedAtIn", "updatedAtNotIn", "updatedAtGT", "updatedAtGTE", "updatedAtLT", "updatedAtLTE", "email", "emailNEQ", "emailIn", "emailNotIn", "emailGT", "emailGTE", "emailLT", "emailLTE", "emailContains", "emailHasPrefix", "emailHasSuffix", "emailEqualFold", "emailContainsFold", "status", "statusNEQ", "statusIn", "statusNotIn", "preferLanguage", "preferLanguageNEQ", "preferLanguageIn", "preferLanguageNotIn", "preferLanguageGT", "preferLanguageGTE", "preferLanguageLT", "preferLanguageLTE", "preferLanguageContains", "preferLanguageHasPrefix", "preferLanguageHasSuffix", "preferLanguageEqualFold", "preferLanguageContainsFold", "firstName", "firstNameNEQ", "firstNameIn", "firstNameNotIn", "firstNameGT", "firstNameGTE", "firstNameLT", "firstNameLTE", "firstNameContains", "firstNameHasPrefix", "firstNameHasSuffix", "firstNameEqualFold", "firstNameContainsFold", "lastName", "lastNameNEQ", "lastNameIn", "lastNameNotIn", "lastNameGT", "lastNameGTE", "lastNameLT", "lastNameLTE", "lastNameContains", "lastNameHasPrefix", "lastNameHasSuffix", "lastNameEqualFold", "lastNameContainsFold", "avatar", "avatarNEQ", "avatarIn", "avatarNotIn", "avatarGT", "avatarGTE", "avatarLT", "avatarLTE", "avatarContains", "avatarHasPrefix", "avatarHasSuffix", "avatarIsNil", "avatarNotNil", "avatarEqualFold", "avatarContainsFold", "isOwner", "isOwnerNEQ", "accessMode", "accessModeNEQ", "accessModeIn", "accessModeNotIn", "cohort", "cohortNEQ", "cohortIn", "cohortNotIn", "cohortGT", "cohortGTE", "cohortLT", "cohortLTE", "cohortContains", "cohortHasPrefix", "cohortHasSuffix", "cohortIsNil", "cohortNotNil", "cohortEqualFold", "cohortContainsFold", "hasProjects", "hasProjectsWith", "hasAPIKeys", "hasAPIKeysWith", "hasRoles", "hasRolesWith", "hasChannelOverrideTemplates", "hasChannelOverrideTemplatesWith", "hasOidcIdentities", "hasOidcIdentitiesWith", "hasProjectUsers", "hasProjectUsersWith", "hasUserRoles", "hasUserRolesWith"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -110566,6 +113151,111 @@ func (ec *executionContext) unmarshalInputUserWhereInput(ctx context.Context, ob
 				return it, err
 			}
 			it.AccessModeNotIn = data
+		case "cohort":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohort"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Cohort = data
+		case "cohortNEQ":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortNEQ"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortNEQ = data
+		case "cohortIn":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortIn"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortIn = data
+		case "cohortNotIn":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortNotIn"))
+			data, err := ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortNotIn = data
+		case "cohortGT":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortGT"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortGT = data
+		case "cohortGTE":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortGTE"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortGTE = data
+		case "cohortLT":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortLT"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortLT = data
+		case "cohortLTE":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortLTE"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortLTE = data
+		case "cohortContains":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortContains"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortContains = data
+		case "cohortHasPrefix":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortHasPrefix"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortHasPrefix = data
+		case "cohortHasSuffix":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortHasSuffix"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortHasSuffix = data
+		case "cohortIsNil":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortIsNil"))
+			data, err := ec.unmarshalOBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortIsNil = data
+		case "cohortNotNil":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortNotNil"))
+			data, err := ec.unmarshalOBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortNotNil = data
+		case "cohortEqualFold":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortEqualFold"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortEqualFold = data
+		case "cohortContainsFold":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cohortContainsFold"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CohortContainsFold = data
 		case "hasProjects":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("hasProjects"))
 			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
@@ -119579,6 +122269,233 @@ func (ec *executionContext) _InitializeSystemPayload(ctx context.Context, sel as
 	return out
 }
 
+var kikiTelemetryBreakdownItemImplementors = []string{"KikiTelemetryBreakdownItem"}
+
+func (ec *executionContext) _KikiTelemetryBreakdownItem(ctx context.Context, sel ast.SelectionSet, obj *objects.KikiTelemetryBreakdownItem) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, kikiTelemetryBreakdownItemImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("KikiTelemetryBreakdownItem")
+		case "key":
+			out.Values[i] = ec._KikiTelemetryBreakdownItem_key(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "count":
+			out.Values[i] = ec._KikiTelemetryBreakdownItem_count(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var kikiTelemetryEventItemImplementors = []string{"KikiTelemetryEventItem"}
+
+func (ec *executionContext) _KikiTelemetryEventItem(ctx context.Context, sel ast.SelectionSet, obj *objects.KikiTelemetryEventItem) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, kikiTelemetryEventItemImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("KikiTelemetryEventItem")
+		case "id":
+			out.Values[i] = ec._KikiTelemetryEventItem_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "projectID":
+			out.Values[i] = ec._KikiTelemetryEventItem_projectID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "apiKeyID":
+			out.Values[i] = ec._KikiTelemetryEventItem_apiKeyID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cohort":
+			out.Values[i] = ec._KikiTelemetryEventItem_cohort(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "kikiVersion":
+			out.Values[i] = ec._KikiTelemetryEventItem_kikiVersion(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "os":
+			out.Values[i] = ec._KikiTelemetryEventItem_os(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "arch":
+			out.Values[i] = ec._KikiTelemetryEventItem_arch(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "category":
+			out.Values[i] = ec._KikiTelemetryEventItem_category(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "event":
+			out.Values[i] = ec._KikiTelemetryEventItem_event(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "errorCode":
+			out.Values[i] = ec._KikiTelemetryEventItem_errorCode(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "statusCode":
+			out.Values[i] = ec._KikiTelemetryEventItem_statusCode(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "modelID":
+			out.Values[i] = ec._KikiTelemetryEventItem_modelID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "toolName":
+			out.Values[i] = ec._KikiTelemetryEventItem_toolName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "durationMs":
+			out.Values[i] = ec._KikiTelemetryEventItem_durationMs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "messageRedacted":
+			out.Values[i] = ec._KikiTelemetryEventItem_messageRedacted(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._KikiTelemetryEventItem_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var kikiTelemetrySummaryImplementors = []string{"KikiTelemetrySummary"}
+
+func (ec *executionContext) _KikiTelemetrySummary(ctx context.Context, sel ast.SelectionSet, obj *objects.KikiTelemetrySummary) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, kikiTelemetrySummaryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("KikiTelemetrySummary")
+		case "hours":
+			out.Values[i] = ec._KikiTelemetrySummary_hours(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "totalCount":
+			out.Values[i] = ec._KikiTelemetrySummary_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "byErrorCode":
+			out.Values[i] = ec._KikiTelemetrySummary_byErrorCode(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "byModelID":
+			out.Values[i] = ec._KikiTelemetrySummary_byModelID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "byKikiVersion":
+			out.Values[i] = ec._KikiTelemetrySummary_byKikiVersion(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "byCohort":
+			out.Values[i] = ec._KikiTelemetrySummary_byCohort(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "recentEvents":
+			out.Values[i] = ec._KikiTelemetrySummary_recentEvents(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var modelImplementors = []string{"Model", "Node"}
 
 func (ec *executionContext) _Model(ctx context.Context, sel ast.SelectionSet, obj *ent.Model) graphql.Marshaler {
@@ -122816,6 +125733,257 @@ func (ec *executionContext) _PortalDocument(ctx context.Context, sel ast.Selecti
 	return out
 }
 
+var portalDownloadLinkImplementors = []string{"PortalDownloadLink"}
+
+func (ec *executionContext) _PortalDownloadLink(ctx context.Context, sel ast.SelectionSet, obj *objects.PortalDownloadLink) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, portalDownloadLinkImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PortalDownloadLink")
+		case "platform":
+			out.Values[i] = ec._PortalDownloadLink_platform(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "label":
+			out.Values[i] = ec._PortalDownloadLink_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "url":
+			out.Values[i] = ec._PortalDownloadLink_url(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "note":
+			out.Values[i] = ec._PortalDownloadLink_note(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var portalModelSeriesRuleImplementors = []string{"PortalModelSeriesRule"}
+
+func (ec *executionContext) _PortalModelSeriesRule(ctx context.Context, sel ast.SelectionSet, obj *objects.PortalModelSeriesRule) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, portalModelSeriesRuleImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PortalModelSeriesRule")
+		case "slug":
+			out.Values[i] = ec._PortalModelSeriesRule_slug(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "title":
+			out.Values[i] = ec._PortalModelSeriesRule_title(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "subtitle":
+			out.Values[i] = ec._PortalModelSeriesRule_subtitle(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "badge":
+			out.Values[i] = ec._PortalModelSeriesRule_badge(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "modelPatterns":
+			out.Values[i] = ec._PortalModelSeriesRule_modelPatterns(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "whenToUse":
+			out.Values[i] = ec._PortalModelSeriesRule_whenToUse(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "expectedQuota":
+			out.Values[i] = ec._PortalModelSeriesRule_expectedQuota(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "statusOverride":
+			out.Values[i] = ec._PortalModelSeriesRule_statusOverride(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "published":
+			out.Values[i] = ec._PortalModelSeriesRule_published(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "order":
+			out.Values[i] = ec._PortalModelSeriesRule_order(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var portalOnboardingSettingsImplementors = []string{"PortalOnboardingSettings"}
+
+func (ec *executionContext) _PortalOnboardingSettings(ctx context.Context, sel ast.SelectionSet, obj *objects.PortalOnboardingSettings) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, portalOnboardingSettingsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PortalOnboardingSettings")
+		case "heroTitle":
+			out.Values[i] = ec._PortalOnboardingSettings_heroTitle(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "heroSubtitle":
+			out.Values[i] = ec._PortalOnboardingSettings_heroSubtitle(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "downloads":
+			out.Values[i] = ec._PortalOnboardingSettings_downloads(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "quickstartSteps":
+			out.Values[i] = ec._PortalOnboardingSettings_quickstartSteps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "wechatSteps":
+			out.Values[i] = ec._PortalOnboardingSettings_wechatSteps(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "skillsHint":
+			out.Values[i] = ec._PortalOnboardingSettings_skillsHint(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var portalOnboardingStepImplementors = []string{"PortalOnboardingStep"}
+
+func (ec *executionContext) _PortalOnboardingStep(ctx context.Context, sel ast.SelectionSet, obj *objects.PortalOnboardingStep) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, portalOnboardingStepImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PortalOnboardingStep")
+		case "title":
+			out.Values[i] = ec._PortalOnboardingStep_title(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "description":
+			out.Values[i] = ec._PortalOnboardingStep_description(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "code":
+			out.Values[i] = ec._PortalOnboardingStep_code(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var portalSettingsImplementors = []string{"PortalSettings"}
 
 func (ec *executionContext) _PortalSettings(ctx context.Context, sel ast.SelectionSet, obj *objects.PortalSettings) graphql.Marshaler {
@@ -122834,6 +126002,21 @@ func (ec *executionContext) _PortalSettings(ctx context.Context, sel ast.Selecti
 			}
 		case "guides":
 			out.Values[i] = ec._PortalSettings_guides(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "modelSeries":
+			out.Values[i] = ec._PortalSettings_modelSeries(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "autoIncludeUnmatchedModels":
+			out.Values[i] = ec._PortalSettings_autoIncludeUnmatchedModels(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "onboarding":
+			out.Values[i] = ec._PortalSettings_onboarding(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -126553,6 +129736,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "kikiTelemetrySummary":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_kikiTelemetrySummary(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "__type":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Query___type(ctx, field)
@@ -126857,6 +130062,16 @@ func (ec *executionContext) _RegistrationInvite(ctx context.Context, sel ast.Sel
 			}
 		case "status":
 			out.Values[i] = ec._RegistrationInvite_status(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cohort":
+			out.Values[i] = ec._RegistrationInvite_cohort(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "note":
+			out.Values[i] = ec._RegistrationInvite_note(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -132803,6 +136018,8 @@ func (ec *executionContext) _User(ctx context.Context, sel ast.SelectionSet, obj
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "cohort":
+			out.Values[i] = ec._User_cohort(ctx, field, obj)
 		case "scopes":
 			out.Values[i] = ec._User_scopes(ctx, field, obj)
 		case "projects":
@@ -137778,6 +140995,128 @@ func (ec *executionContext) marshalNJSONRawMessageInput2githubᚗcomᚋloopljᚋ
 	return v
 }
 
+func (ec *executionContext) marshalNKikiTelemetryBreakdownItem2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetryBreakdownItemᚄ(ctx context.Context, sel ast.SelectionSet, v []*objects.KikiTelemetryBreakdownItem) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNKikiTelemetryBreakdownItem2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetryBreakdownItem(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNKikiTelemetryBreakdownItem2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetryBreakdownItem(ctx context.Context, sel ast.SelectionSet, v *objects.KikiTelemetryBreakdownItem) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._KikiTelemetryBreakdownItem(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNKikiTelemetryEventItem2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetryEventItemᚄ(ctx context.Context, sel ast.SelectionSet, v []*objects.KikiTelemetryEventItem) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNKikiTelemetryEventItem2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetryEventItem(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNKikiTelemetryEventItem2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetryEventItem(ctx context.Context, sel ast.SelectionSet, v *objects.KikiTelemetryEventItem) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._KikiTelemetryEventItem(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNKikiTelemetrySummary2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetrySummary(ctx context.Context, sel ast.SelectionSet, v objects.KikiTelemetrySummary) graphql.Marshaler {
+	return ec._KikiTelemetrySummary(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNKikiTelemetrySummary2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐKikiTelemetrySummary(ctx context.Context, sel ast.SelectionSet, v *objects.KikiTelemetrySummary) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._KikiTelemetrySummary(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNLoadApiKeyProfileTemplateInput2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋserverᚋgqlᚐLoadAPIKeyProfileTemplateInput(ctx context.Context, v any) (LoadAPIKeyProfileTemplateInput, error) {
 	res, err := ec.unmarshalInputLoadApiKeyProfileTemplateInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -138903,6 +142242,223 @@ func (ec *executionContext) unmarshalNPortalDocumentInput2ᚖgithubᚗcomᚋloop
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) marshalNPortalDownloadLink2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalDownloadLinkᚄ(ctx context.Context, sel ast.SelectionSet, v []*objects.PortalDownloadLink) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNPortalDownloadLink2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalDownloadLink(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPortalDownloadLink2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalDownloadLink(ctx context.Context, sel ast.SelectionSet, v *objects.PortalDownloadLink) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PortalDownloadLink(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNPortalDownloadLinkInput2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalDownloadLinkᚄ(ctx context.Context, v any) ([]*objects.PortalDownloadLink, error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*objects.PortalDownloadLink, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNPortalDownloadLinkInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalDownloadLink(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNPortalDownloadLinkInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalDownloadLink(ctx context.Context, v any) (*objects.PortalDownloadLink, error) {
+	res, err := ec.unmarshalInputPortalDownloadLinkInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNPortalModelSeriesRule2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalModelSeriesRuleᚄ(ctx context.Context, sel ast.SelectionSet, v []*objects.PortalModelSeriesRule) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNPortalModelSeriesRule2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalModelSeriesRule(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPortalModelSeriesRule2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalModelSeriesRule(ctx context.Context, sel ast.SelectionSet, v *objects.PortalModelSeriesRule) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PortalModelSeriesRule(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNPortalModelSeriesRuleInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalModelSeriesRule(ctx context.Context, v any) (*objects.PortalModelSeriesRule, error) {
+	res, err := ec.unmarshalInputPortalModelSeriesRuleInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNPortalOnboardingSettings2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingSettings(ctx context.Context, sel ast.SelectionSet, v *objects.PortalOnboardingSettings) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PortalOnboardingSettings(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPortalOnboardingStep2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingStepᚄ(ctx context.Context, sel ast.SelectionSet, v []*objects.PortalOnboardingStep) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNPortalOnboardingStep2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingStep(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPortalOnboardingStep2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingStep(ctx context.Context, sel ast.SelectionSet, v *objects.PortalOnboardingStep) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PortalOnboardingStep(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNPortalOnboardingStepInput2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingStepᚄ(ctx context.Context, v any) ([]*objects.PortalOnboardingStep, error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*objects.PortalOnboardingStep, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNPortalOnboardingStepInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingStep(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNPortalOnboardingStepInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingStep(ctx context.Context, v any) (*objects.PortalOnboardingStep, error) {
+	res, err := ec.unmarshalInputPortalOnboardingStepInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) marshalNPortalSettings2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalSettings(ctx context.Context, sel ast.SelectionSet, v objects.PortalSettings) graphql.Marshaler {
 	return ec._PortalSettings(ctx, sel, &v)
 }
@@ -138917,7 +142473,7 @@ func (ec *executionContext) marshalNPortalSettings2ᚖgithubᚗcomᚋloopljᚋax
 	return ec._PortalSettings(ctx, sel, v)
 }
 
-func (ec *executionContext) unmarshalNPortalSettingsInput2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalSettings(ctx context.Context, v any) (objects.PortalSettings, error) {
+func (ec *executionContext) unmarshalNPortalSettingsInput2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalSettingsInput(ctx context.Context, v any) (objects.PortalSettingsInput, error) {
 	res, err := ec.unmarshalInputPortalSettingsInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
 }
@@ -146863,6 +150419,32 @@ func (ec *executionContext) unmarshalOOverrideOperationInput2ᚕgithubᚗcomᚋl
 		}
 	}
 	return res, nil
+}
+
+func (ec *executionContext) unmarshalOPortalModelSeriesRuleInput2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalModelSeriesRuleᚄ(ctx context.Context, v any) ([]*objects.PortalModelSeriesRule, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*objects.PortalModelSeriesRule, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNPortalModelSeriesRuleInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalModelSeriesRule(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalOPortalOnboardingSettingsInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalOnboardingSettings(ctx context.Context, v any) (*objects.PortalOnboardingSettings, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputPortalOnboardingSettingsInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) marshalOProject2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋentᚐProject(ctx context.Context, sel ast.SelectionSet, v *ent.Project) graphql.Marshaler {

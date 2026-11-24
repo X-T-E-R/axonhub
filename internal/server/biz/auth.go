@@ -59,7 +59,8 @@ type AuthServiceParams struct {
 	UserService   *UserService
 	OIDCService   *OIDCService
 	Ent           *ent.Client
-	AllowNoAuth   bool `name:"allow_no_auth"`
+	AllowNoAuth   bool            `name:"allow_no_auth"`
+	PortalLab     PortalLabConfig `optional:"true"`
 }
 
 func NewAuthService(params AuthServiceParams) *AuthService {
@@ -72,6 +73,7 @@ func NewAuthService(params AuthServiceParams) *AuthService {
 		UserService:   params.UserService,
 		OIDCService:   params.OIDCService,
 		AllowNoAuth:   params.AllowNoAuth,
+		PortalLab:     params.PortalLab,
 	}
 }
 
@@ -83,6 +85,7 @@ type AuthService struct {
 	UserService   *UserService
 	OIDCService   *OIDCService
 	AllowNoAuth   bool
+	PortalLab     PortalLabConfig
 }
 
 // GenerateSecretKey generates a random secret key for JWT.

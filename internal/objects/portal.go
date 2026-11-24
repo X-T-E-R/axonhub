@@ -12,6 +12,7 @@ type PortalIdentity struct {
 	AccessMode     string `json:"accessMode"`
 	Avatar         string `json:"avatar"`
 	HasPassword    bool   `json:"hasPassword"`
+	Cohort         string `json:"cohort"`
 }
 type PortalGroup struct {
 	ID       int    `json:"id"`
@@ -27,9 +28,92 @@ type PortalDocument struct {
 	Pinned    bool   `json:"pinned"`
 	Order     int    `json:"order"`
 }
+type PortalModelSeriesRule struct {
+	Slug           string   `json:"slug"`
+	Title          string   `json:"title"`
+	Subtitle       string   `json:"subtitle"`
+	Badge          string   `json:"badge"`
+	ModelPatterns  []string `json:"modelPatterns"`
+	WhenToUse      string   `json:"whenToUse"`
+	ExpectedQuota  string   `json:"expectedQuota"`
+	StatusOverride string   `json:"statusOverride"`
+	Published      bool     `json:"published"`
+	Order          int      `json:"order"`
+}
+type PortalDownloadLink struct {
+	Platform string `json:"platform"`
+	Label    string `json:"label"`
+	URL      string `json:"url"`
+	Note     string `json:"note"`
+}
+type PortalOnboardingStep struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Code        string `json:"code"`
+}
+type PortalOnboardingSettings struct {
+	HeroTitle       string                  `json:"heroTitle"`
+	HeroSubtitle    string                  `json:"heroSubtitle"`
+	Downloads       []*PortalDownloadLink   `json:"downloads"`
+	QuickstartSteps []*PortalOnboardingStep `json:"quickstartSteps"`
+	WechatSteps     []*PortalOnboardingStep `json:"wechatSteps"`
+	SkillsHint      string                  `json:"skillsHint"`
+}
 type PortalSettings struct {
-	Announcements []*PortalDocument `json:"announcements"`
-	Guides        []*PortalDocument `json:"guides"`
+	Announcements              []*PortalDocument         `json:"announcements"`
+	Guides                     []*PortalDocument         `json:"guides"`
+	ModelSeries                []*PortalModelSeriesRule  `json:"modelSeries"`
+	AutoIncludeUnmatchedModels bool                      `json:"autoIncludeUnmatchedModels"`
+	Onboarding                 *PortalOnboardingSettings `json:"onboarding"`
+}
+type PortalSettingsInput struct {
+	Announcements              []*PortalDocument         `json:"announcements"`
+	Guides                     []*PortalDocument         `json:"guides"`
+	ModelSeries                []*PortalModelSeriesRule  `json:"modelSeries,omitempty"`
+	AutoIncludeUnmatchedModels *bool                     `json:"autoIncludeUnmatchedModels,omitempty"`
+	Onboarding                 *PortalOnboardingSettings `json:"onboarding,omitempty"`
+}
+type PortalSubscriptionView struct {
+	SubscriptionURL string    `json:"subscriptionURL"`
+	KikiSchemeURL   string    `json:"kikiSchemeURL"`
+	CLICommand      string    `json:"cliCommand"`
+	MaskedKey       string    `json:"maskedKey"`
+	KeyID           int       `json:"keyID"`
+	Cohort          string    `json:"cohort"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+}
+type PortalQuotaWindow struct {
+	Key              string     `json:"key"`
+	Label            string     `json:"label"`
+	UsageRatio       float64    `json:"usageRatio"`
+	RemainingPercent float64    `json:"remainingPercent"`
+	ResetAt          *time.Time `json:"resetAt,omitempty"`
+}
+type PortalSeriesQuota struct {
+	Slug           string               `json:"slug"`
+	Title          string               `json:"title"`
+	Subtitle       string               `json:"subtitle"`
+	Badge          string               `json:"badge"`
+	Models         []string             `json:"models"`
+	WhenToUse      string               `json:"whenToUse"`
+	ExpectedQuota  string               `json:"expectedQuota"`
+	Availability   string               `json:"availability"`
+	AutoDiscovered bool                 `json:"autoDiscovered"`
+	Windows        []*PortalQuotaWindow `json:"windows"`
+	NextResetAt    *time.Time           `json:"nextResetAt,omitempty"`
+	UpdatedAt      *time.Time           `json:"updatedAt,omitempty"`
+}
+type PortalSkillItem struct {
+	Slug            string   `json:"slug"`
+	Name            string   `json:"name"`
+	Category        string   `json:"category"`
+	Summary         string   `json:"summary"`
+	Tags            []string `json:"tags"`
+	Version         string   `json:"version"`
+	SHA256          string   `json:"sha256"`
+	SizeBytes       int64    `json:"sizeBytes"`
+	DownloadURL     string   `json:"downloadURL"`
+	AIInstallPrompt string   `json:"aiInstallPrompt"`
 }
 type PortalKey struct {
 	ID         int            `json:"id"`
