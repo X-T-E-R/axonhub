@@ -16,7 +16,9 @@ export default function PortalProfile() {
   const { data: providers = [] } = useOIDCProviders();
   const [firstName, setFirstName] = useState(user?.firstName || '');
   const [lastName, setLastName] = useState(user?.lastName || '');
-  const [preferLanguage, setLanguage] = useState(user?.preferLanguage || 'en');
+  const [preferLanguage, setLanguage] = useState(
+    user?.preferLanguage?.toLowerCase().startsWith('en') ? 'en' : 'zh'
+  );
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const profile = useMutation({

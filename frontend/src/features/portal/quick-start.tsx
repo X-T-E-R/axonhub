@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
+import { ArrowUpRight, ShieldAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { CodeBlock } from '@/components/ai-elements/code-block';
+import { cn } from '@/lib/utils';
 import {
   type PortalKey,
   type PortalModel,
@@ -16,14 +18,33 @@ import {
   usePortalQuery,
 } from './data';
 import { usePortalGroup } from './layout';
-import { resolveGatewayDataOrigin } from './portal-helpers';
+import {
+  deriveModelAccessPolicy,
+  formatApiFormatLabels,
+  resolveGatewayDataOrigin,
+  type ModelAccessTier,
+} from './portal-helpers';
 import { accessTemplates } from './templates';
+
+type QuickStartScopeFilter = 'all' | 'api_allowed' | 'external_harness';
+
+const ACCESS_TIER_BADGE_STYLE: Record<ModelAccessTier, string> = {
+  api_allowed:
+    'border-emerald-700/25 bg-emerald-500/10 text-emerald-900 dark:border-emerald-400/30 dark:text-emerald-300',
+  codex_harness: 'border-primary/30 bg-primary/10 text-foreground',
+  kiki_only:
+    'border-amber-700/25 bg-amber-500/10 text-amber-900 dark:border-amber-400/30 dark:text-amber-300',
+  harness_only: 'border-border/80 bg-secondary/80 text-muted-foreground',
+  internal_auto: 'border-border/80 bg-secondary/80 text-muted-foreground',
+  cloud_media: 'border-primary/30 bg-primary/10 text-foreground',
+};
 
 export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[]; initialModel?: PortalModel; channelID?: string }) {
   const { t } = useTranslation();
   const group = usePortalGroup();
   const enabledKeys = keys.filter((k) => k.status === 'enabled');
   const [keyID, setKeyID] = useState<number | null>(enabledKeys[0]?.id ?? null);
+  const [scopeFilter, setScopeFilter] = useState<QuickStartScopeFilter>('all');
   const models = usePortalQuery<{ models: PortalModel[] }>(
     'key-models',
     MODELS_QUERY,
@@ -36,9 +57,20 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
     { projectID: group?.id, keyID },
     !!group?.member && !!channelID
   );
-  const availableModels = channelID
+  const rawAvailableModels = channelID
     ? channels.data?.modelChannels.find((channel) => channel.id === channelID)?.models
     : models.data?.models;
+
+  const availableModels = useMemo(() => {
+    const list = rawAvailableModels ?? [];
+    if (scopeFilter === 'all') return list;
+    return list.filter((m) => {
+      const policy = deriveModelAccessPolicy(m.id, m.apiFormats, m.type);
+      if (scopeFilter === 'api_allowed') return policy.accessTier === 'api_allowed';
+      return policy.accessTier === 'codex_harness' || policy.accessTier === 'harness_only';
+    });
+  }, [rawAvailableModels, scopeFilter]);
+
   const [modelID, setModelID] = useState(initialModel?.id || '');
   const [templateID, setTemplateID] = useState('');
   const mounted = useRef(true);
@@ -51,11 +83,15 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
   useEffect(() => {
     if (!enabledKeys.some((k) => k.id === keyID)) setKeyID(enabledKeys[0]?.id ?? null);
   }, [keys, keyID]);
-  const model = availableModels?.find((m) => m.id === modelID) || availableModels?.[0];
+
+  const model = availableModels.find((m) => m.id === modelID) || availableModels[0];
+  const policy = model ? deriveModelAccessPolicy(model.id, model.apiFormats, model.type) : null;
+  const liveFormatLabels = model ? formatApiFormatLabels(model.apiFormats, model.type) : [];
   const templates = model ? accessTemplates(model) : [];
   const template = templates.find((tpl) => tpl.id === templateID) || templates[0];
   const selectedKey = enabledKeys.find((k) => k.id === keyID);
   const base = resolveGatewayDataOrigin(window.location.origin);
+
   async function copyCode() {
     try {
       const { revealKey } = selectedKey
@@ -68,102 +104,211 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
       toast.error(error instanceof Error ? error.message : t('portal.copyFailed'));
     }
   }
+
   return (
-    <Card className='min-w-0 rounded-2xl'>
-      <CardHeader>
-        <CardTitle>{t('portal.quickStart')}</CardTitle>
+    <Card className='border-border/75 bg-card min-w-0 rounded-xl shadow-none' data-testid='portal-quick-start'>
+      <CardHeader className='flex flex-col gap-3 pb-4 sm:flex-row sm:items-center sm:justify-between'>
+        <CardTitle className='text-base font-semibold'>{t('portal.quickStart')}</CardTitle>
+        <div
+          role='tablist'
+          aria-label={t('portal.accessBoundaryLabel')}
+          data-testid='quickstart-scope-filter'
+          className='bg-secondary/80 inline-flex flex-wrap items-center gap-1 rounded-lg p-1'
+        >
+          {(
+            [
+              { id: 'all', labelKey: 'portal.filterScopeAll' },
+              { id: 'api_allowed', labelKey: 'portal.filterScopeApi' },
+              { id: 'external_harness', labelKey: 'portal.filterScopeHarness' },
+            ] as const
+          ).map((tab) => {
+            const active = scopeFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type='button'
+                role='tab'
+                aria-selected={active}
+                onClick={() => {
+                  setScopeFilter(tab.id);
+                  setModelID('');
+                  setTemplateID('');
+                }}
+                className={cn(
+                  'min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors',
+                  active ? 'bg-background text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {t(tab.labelKey)}
+              </button>
+            );
+          })}
+        </div>
       </CardHeader>
-      <CardContent className='grid min-w-0 gap-6 md:grid-cols-[minmax(180px,1fr)_minmax(0,2fr)]'>
-        <div className='space-y-4'>
-          <div className='space-y-2'>
-            <Label htmlFor='quick-key'>{t('portal.key')}</Label>
-            <select
-              id='quick-key'
-              className='bg-background w-full rounded-md border p-2 text-sm'
-              value={keyID ?? ''}
-              onChange={(e) => {
-                setKeyID(Number(e.target.value));
-                setModelID('');
-                setTemplateID('');
-              }}
-            >
-              <option value='' disabled>
-                {t('portal.noKeys')}
-              </option>
-              {enabledKeys.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.name}
+
+      <CardContent className='space-y-5'>
+        <div className='grid min-w-0 gap-6 md:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)]'>
+          <div className='space-y-4'>
+            <div className='space-y-2'>
+              <Label htmlFor='quick-key'>{t('portal.key')}</Label>
+              <select
+                id='quick-key'
+                className='bg-background border-border h-10 w-full rounded-md border px-2.5 text-sm'
+                value={keyID ?? ''}
+                onChange={(e) => {
+                  setKeyID(Number(e.target.value));
+                  setModelID('');
+                  setTemplateID('');
+                }}
+              >
+                <option value='' disabled>
+                  {t('portal.noKeys')}
                 </option>
-              ))}
-            </select>
-          </div>
-          {!enabledKeys.length && (
-            <Button asChild>
-              <Link to='/portal/keys'>{t('portal.createKey')}</Link>
-            </Button>
-          )}
-          <div className='space-y-2'>
-            <Label htmlFor='quick-model'>{t('portal.model')}</Label>
-            <select
-              id='quick-model'
-              className='bg-background w-full rounded-md border p-2 text-sm'
-              value={model?.id || ''}
-              onChange={(e) => {
-                setModelID(e.target.value);
-                setTemplateID('');
-              }}
-            >
-              <option value='' disabled>
-                {t('portal.noModels')}
-              </option>
-              {availableModels?.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.id}
+                {enabledKeys.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {!enabledKeys.length && (
+              <Button asChild size='sm'>
+                <Link to='/portal/keys'>{t('portal.createKey')}</Link>
+              </Button>
+            )}
+
+            <div className='space-y-2'>
+              <Label htmlFor='quick-model'>{t('portal.model')}</Label>
+              <select
+                id='quick-model'
+                data-testid='quickstart-model-select'
+                className='bg-background border-border h-10 w-full rounded-md border px-2.5 text-sm'
+                value={model?.id || ''}
+                onChange={(e) => {
+                  setModelID(e.target.value);
+                  setTemplateID('');
+                }}
+              >
+                <option value='' disabled>
+                  {t('portal.noModels')}
                 </option>
-              ))}
-            </select>
+                {availableModels.map((m) => {
+                  const p = deriveModelAccessPolicy(m.id, m.apiFormats, m.type);
+                  const fmts = formatApiFormatLabels(m.apiFormats, m.type).join(' / ');
+                  return (
+                    <option key={m.id} value={m.id}>
+                      {m.id}
+                      {fmts ? ` · ${fmts}` : ''} · {t(p.shortLabelKey)}
+                    </option>
+                  );
+                })}
+              </select>
+
+              {policy && (
+                <div className='flex flex-wrap items-center gap-1.5 pt-1' data-testid='quickstart-model-policy'>
+                  {liveFormatLabels.map((fmt) => (
+                    <span
+                      key={fmt}
+                      className='border-border/80 bg-background text-muted-foreground rounded border px-2 py-0.5 font-mono text-[11px]'
+                    >
+                      {fmt}
+                    </span>
+                  ))}
+                  <span
+                    className={cn(
+                      'rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+                      ACCESS_TIER_BADGE_STYLE[policy.accessTier]
+                    )}
+                  >
+                    {t(policy.badgeKey)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <Label>{t('portal.baseURL')}</Label>
+              <p className='text-muted-foreground mt-1.5 font-mono text-xs break-all'>{base}</p>
+            </div>
           </div>
-          <div>
-            <Label>{t('portal.baseURL')}</Label>
-            <p className='text-muted-foreground mt-2 font-mono text-xs break-all'>{base}</p>
+
+          <div className='min-w-0 space-y-3'>
+            {policy?.accessTier === 'kiki_only' ? (
+              <div
+                data-testid='quickstart-kiki-only-notice'
+                className='border-amber-700/25 bg-amber-500/5 space-y-3 rounded-lg border p-4 sm:p-5'
+              >
+                <div className='flex items-start gap-2.5'>
+                  <ShieldAlert className='mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400' aria-hidden='true' />
+                  <div className='space-y-1.5'>
+                    <h3 className='text-foreground text-sm font-semibold'>{t('portal.kikiOnlyBlockTitle')}</h3>
+                    <p className='text-muted-foreground max-w-[40ic] text-xs leading-relaxed sm:text-sm'>
+                      {t('portal.kikiOnlyBlockDesc')}
+                    </p>
+                  </div>
+                </div>
+                <div className='flex flex-wrap items-center gap-3 pt-1'>
+                  <Button asChild size='sm'>
+                    <Link to='/portal'>{t('portal.goToKikiSetup')}</Link>
+                  </Button>
+                  <Link
+                    to='/portal/guides'
+                    search={{ doc: 'external-harness-and-safety' }}
+                    className='text-primary inline-flex items-center gap-1 text-xs font-medium underline-offset-4 hover:underline'
+                  >
+                    <span>{t('portal.viewExternalSafetyGuide')}</span>
+                    <ArrowUpRight className='size-3.5' aria-hidden='true' />
+                  </Link>
+                </div>
+              </div>
+            ) : templates.length > 0 ? (
+              <>
+                <div className='flex flex-wrap items-center gap-2'>
+                  <Label htmlFor='quick-protocol' className='sr-only'>
+                    {t('portal.protocol')}
+                  </Label>
+                  <select
+                    id='quick-protocol'
+                    value={template?.id}
+                    onChange={(e) => setTemplateID(e.target.value)}
+                    className='bg-background border-border h-9 rounded-md border px-2.5 text-sm'
+                  >
+                    {templates.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.label}
+                      </option>
+                    ))}
+                  </select>
+                  <Button size='sm' variant='outline' className='h-9' onClick={() => void copyCode()}>
+                    {t('portal.copyCode')}
+                  </Button>
+                </div>
+                <CodeBlock
+                  key={`${model?.id}:${template.id}:${selectedKey?.id}`}
+                  code={template.code(base, model!.id, selectedKey?.maskedKey || '$AXONHUB_API_KEY')}
+                  language={template.language}
+                  className='max-w-full overflow-x-auto'
+                />
+              </>
+            ) : (
+              <p className='text-muted-foreground py-8 text-sm'>
+                {(channelID ? channels.error : models.error)?.message ||
+                  t((channelID ? channels.isLoading : models.isLoading) ? 'portal.models' : 'portal.noTemplate')}
+              </p>
+            )}
           </div>
         </div>
-        <div className='min-w-0 space-y-3'>
-          {templates.length > 0 ? (
-            <>
-              <div className='flex flex-wrap items-center gap-2'>
-                <Label htmlFor='quick-protocol' className='sr-only'>
-                  {t('portal.protocol')}
-                </Label>
-                <select
-                  id='quick-protocol'
-                  value={template?.id}
-                  onChange={(e) => setTemplateID(e.target.value)}
-                  className='bg-background rounded-md border p-2 text-sm'
-                >
-                  {templates.map((tpl) => (
-                    <option key={tpl.id} value={tpl.id}>
-                      {tpl.label}
-                    </option>
-                  ))}
-                </select>
-                <Button size='sm' variant='outline' onClick={() => void copyCode()}>
-                  {t('portal.copyCode')}
-                </Button>
-              </div>
-              <CodeBlock
-                key={`${model?.id}:${template.id}:${selectedKey?.id}`}
-                code={template.code(base, model!.id, selectedKey?.maskedKey || '$AXONHUB_API_KEY')}
-                language={template.language}
-                className='max-w-full overflow-x-auto'
-              />
-            </>
-          ) : (
-            <p className='text-muted-foreground py-8 text-sm'>
-              {(channelID ? channels.error : models.error)?.message ||
-                t((channelID ? channels.isLoading : models.isLoading) ? 'portal.models' : 'portal.noTemplate')}
-            </p>
-          )}
+
+        <div className='border-border/60 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs'>
+          <p className='text-muted-foreground max-w-[48ic] leading-relaxed'>{t('portal.safetyRedlineShort')}</p>
+          <Link
+            to='/portal/guides'
+            search={{ doc: 'external-harness-and-safety' }}
+            className='text-primary inline-flex shrink-0 items-center gap-1 font-medium underline-offset-4 hover:underline'
+          >
+            <span>{t('portal.viewExternalSafetyGuide')}</span>
+            <ArrowUpRight className='size-3.5' aria-hidden='true' />
+          </Link>
         </div>
       </CardContent>
     </Card>

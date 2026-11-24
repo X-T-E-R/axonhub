@@ -1,17 +1,13 @@
-import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { ArrowUpRight, Bell } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bell, Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Skeleton } from '@/components/ui/skeleton';
-import { TimePeriodSelector, type TimePeriod } from '@/components/time-period-selector';
+import { Button } from '@/components/ui/button';
 import {
   CONTENT_QUERY,
-  DASHBOARD_QUERY,
   POOL_QUOTAS_QUERY,
   SKILLS_QUERY,
   SUBSCRIPTION_QUERY,
   type PortalContent,
-  type PortalDashboard,
   type PortalKey,
   type PortalSeriesQuota,
   type PortalSkillItem,
@@ -21,7 +17,7 @@ import {
 } from './data';
 import { PortalEmpty, PortalError, usePortalGroup } from './layout';
 import { OnboardingSpine } from './onboarding-spine';
-import { PoolQuotaLedger } from './pool-quota-ledger';
+import { PortalTipsPanel } from './portal-tips-panel';
 import { SkillsSpotlight } from './skills-spotlight';
 
 export function KeyQuota({ item }: { item: PortalKey }) {
@@ -60,8 +56,6 @@ export function KeyQuota({ item }: { item: PortalKey }) {
 export default function PortalOverview() {
   const { t } = useTranslation();
   const group = usePortalGroup();
-  const [timePeriod, setTimePeriod] = useState<TimePeriod>('month');
-  const period = timePeriod === 'allTime' ? 'all' : timePeriod === 'day' ? 'today' : timePeriod;
 
   const content = usePortalQuery<{ content: PortalContent }>('content', CONTENT_QUERY);
   const subscription = usePortalQuery<{ subscription: PortalSubscriptionView }>(
@@ -77,12 +71,6 @@ export default function PortalOverview() {
     !!group?.member
   );
   const skillsQuery = usePortalQuery<{ skills: PortalSkillItem[] }>('skills', SKILLS_QUERY, {}, true);
-  const stats = usePortalQuery<{ dashboard: PortalDashboard }>(
-    'dashboard',
-    DASHBOARD_QUERY,
-    { projectID: group?.id, period },
-    !!group
-  );
 
   if (!group) return <PortalEmpty title={t('portal.noGroups')} description={t('portal.noGroupsHelp')} />;
 
@@ -99,11 +87,16 @@ export default function PortalOverview() {
   }
 
   const pinnedAnnouncements = (content.data?.content.announcements ?? []).filter((a) => a.pinned);
-  const dash = stats.data?.dashboard;
-  const successRate = dash && dash.requests > 0 ? ((dash.successfulRequests / dash.requests) * 100).toFixed(1) : null;
+  const seriesList = poolQuotas.data?.poolQuotas ?? [];
+  const curatedSeries = seriesList.filter((s) => !s.autoDiscovered);
+  const leadModels = (curatedSeries.length ? curatedSeries : seriesList)
+    .slice(0, 2)
+    .map((s) => s.title)
+    .join(' / ');
+  const skills = skillsQuery.data?.skills ?? [];
 
   return (
-    <div className='space-y-12'>
+    <div className='space-y-9 pb-8'>
       {/* Pinned Announcement Hairline Strip (only when published & pinned) */}
       {pinnedAnnouncements.length > 0 && (
         <div className='border-border/70 space-y-2 border-b pb-4'>
@@ -124,7 +117,7 @@ export default function PortalOverview() {
         </div>
       )}
 
-      {/* Primary Protagonist: 3-Step Kiki Onboarding & Dynamic Subscription Spine */}
+      {/* Section 1 (Primary Stage): Dynamic Subscription Panel & 3-Step Onboarding Spine */}
       <OnboardingSpine
         projectID={group.id}
         callable={group.callable}
@@ -133,96 +126,47 @@ export default function PortalOverview() {
         subscription={subscription.data?.subscription}
         subscriptionLoading={subscription.isLoading}
         subscriptionError={subscription.error instanceof Error ? subscription.error : null}
-        hideSkillsHint={(skillsQuery.data?.skills.length ?? 0) > 0}
+        hideSkillsHint
+        hideWechatInline
       />
 
-      {/* Warm Inset Editorial Skills Spotlight (Featured AIGC Detector, SCI Search, Writing & Media) */}
-      <SkillsSpotlight skills={skillsQuery.data?.skills ?? []} />
+      {/* Section 2 (Bounded Two-Column Workspace): Featured Skills Spotlight + Structured Practical Tips */}
+      <div className='grid gap-6 lg:grid-cols-2 lg:items-stretch'>
+        <SkillsSpotlight skills={skills} />
+        <PortalTipsPanel
+          wechatSteps={content.data?.content.onboarding.wechatSteps ?? []}
+          guides={content.data?.content.guides ?? []}
+        />
+      </div>
 
-      {/* Dynamic Model Series Guide & Cropped Quota Ledger */}
-      <section aria-labelledby='portal-quotas-heading' className='space-y-4'>
-        <div className='flex flex-wrap items-end justify-between gap-3'>
-          <div className='space-y-1'>
-            <h2 id='portal-quotas-heading' className='text-foreground text-xl leading-[1.3] font-semibold'>
-              {t('portal.modelSeriesHeading')}
-            </h2>
-            <p className='text-muted-foreground max-w-[38ic] text-sm leading-relaxed'>{t('portal.modelSeriesSubtitle')}</p>
-          </div>
-          <Link
-            to='/portal/models'
-            className='text-primary inline-flex min-h-9 items-center gap-1 text-sm font-medium underline-offset-4 hover:underline'
-          >
-            <span>{t('portal.viewAllModels')}</span>
-            <ArrowUpRight className='size-4' aria-hidden='true' />
-          </Link>
-        </div>
-
-        {poolQuotas.isLoading ? (
-          <div className='space-y-3'>
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className='h-20 w-full' />
-            ))}
-          </div>
-        ) : poolQuotas.error ? (
-          <PortalError error={poolQuotas.error} retry={() => void poolQuotas.refetch()} />
-        ) : (
-          <PoolQuotaLedger series={poolQuotas.data?.poolQuotas ?? []} />
-        )}
-
-        {/* Restrained Editorial Addendum: Cloud-Managed Multimodal Media Plugins */}
-        <div
-          data-testid='portal-multimodal-media-note'
-          className='border-border/60 flex flex-col justify-between gap-2 border-b pb-5 sm:flex-row sm:items-baseline sm:gap-6'
-        >
-          <div className='min-w-0 space-y-1'>
-            <p className='text-foreground text-sm font-medium'>{t('portal.multimodalMediaTitle')}</p>
-            <p className='text-muted-foreground max-w-[44ic] text-xs leading-relaxed sm:text-sm'>
-              {t('portal.multimodalMediaDesc')}
+      {/* Section 3 (Clean Bounded Closing Strip): Models Pool Directory Entry -> /portal/models */}
+      <section
+        aria-label={t('portal.modelSeriesHeading')}
+        data-testid='portal-models-entry-bar'
+        className='border-border/75 bg-secondary/45 flex flex-col gap-3 rounded-xl border px-5 py-4 sm:flex-row sm:items-center sm:justify-between'
+      >
+        <div className='flex min-w-0 items-center gap-3'>
+          <span className='bg-background border-border/70 flex size-9 shrink-0 items-center justify-center rounded-lg border'>
+            <Layers className='text-primary size-4' aria-hidden='true' />
+          </span>
+          <div className='min-w-0 space-y-0.5'>
+            <p className='text-foreground text-sm font-semibold'>
+              {t('portal.modelsEntrySummary', { count: curatedSeries.length || seriesList.length || 9 })}
             </p>
+            {leadModels && (
+              <p className='text-muted-foreground truncate text-xs'>
+                {t('portal.modelsEntryLeads', { models: leadModels })}
+              </p>
+            )}
           </div>
-          <Link
-            to='/portal/skills'
-            className='text-primary inline-flex min-h-8 shrink-0 items-center gap-1 text-xs font-medium underline-offset-4 hover:underline sm:text-sm'
-          >
-            <span>{t('portal.browseSkills')}</span>
-            <ArrowUpRight className='size-3.5' aria-hidden='true' />
+        </div>
+
+        <Button asChild variant='outline' className='h-10 shrink-0 px-4 text-sm font-medium'>
+          <Link to='/portal/models'>
+            <span>{t('portal.modelsEntryCta')}</span>
+            <ArrowRight className='ml-1.5 size-4' aria-hidden='true' />
           </Link>
-        </div>
-      </section>
-
-      {/* Quiet Personal Activity Summary Strip (No 4-Card KPI Wall) */}
-      <section aria-labelledby='portal-activity-heading' className='space-y-4'>
-        <div className='flex flex-wrap items-center justify-between gap-3'>
-          <h2 id='portal-activity-heading' className='text-foreground text-base font-semibold'>
-            {t('portal.personalActivity')}
-          </h2>
-          <TimePeriodSelector value={timePeriod} onChange={setTimePeriod} />
-        </div>
-
-        {stats.isLoading ? (
-          <Skeleton className='h-20 w-full' />
-        ) : dash ? (
-          <dl className='bg-secondary/55 grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl px-5 py-4 sm:grid-cols-4'>
-            <div className='space-y-1'>
-              <dt className='text-muted-foreground text-xs'>{t('portal.requests')}</dt>
-              <dd className='text-foreground font-mono text-lg font-semibold tabular-nums'>{dash.requests.toLocaleString()}</dd>
-            </div>
-            <div className='space-y-1'>
-              <dt className='text-muted-foreground text-xs'>{t('dashboard.cards.successRate')}</dt>
-              <dd className='text-foreground font-mono text-lg font-semibold tabular-nums'>
-                {successRate !== null ? `${successRate}%` : '—'}
-              </dd>
-            </div>
-            <div className='space-y-1'>
-              <dt className='text-muted-foreground text-xs'>{t('portal.input')} Token</dt>
-              <dd className='text-foreground font-mono text-lg font-semibold tabular-nums'>{dash.inputTokens.toLocaleString()}</dd>
-            </div>
-            <div className='space-y-1'>
-              <dt className='text-muted-foreground text-xs'>{t('portal.output')} Token</dt>
-              <dd className='text-foreground font-mono text-lg font-semibold tabular-nums'>{dash.outputTokens.toLocaleString()}</dd>
-            </div>
-          </dl>
-        ) : null}
+        </Button>
       </section>
     </div>
   );

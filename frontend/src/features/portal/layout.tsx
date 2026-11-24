@@ -24,6 +24,7 @@ import { useSystemStatus } from '@/features/auth/data/initialization';
 import { GROUPS_QUERY, usePortalQuery, type PortalGroup } from './data';
 import { PortalBrandMark } from './brand-mark';
 import { managementLandingPath } from './entry';
+import { cohortLabelKey } from './portal-helpers';
 
 const GroupContext = createContext<PortalGroup | undefined>(undefined);
 export const usePortalGroup = () => useContext(GroupContext);
@@ -109,14 +110,16 @@ export function PortalLayout({ children }: { children?: React.ReactNode }) {
     </nav>
   );
 
+  const cohortDisplay = user?.cohort ? (cohortLabelKey(user.cohort) ? t(cohortLabelKey(user.cohort)!) : user.cohort) : '';
+
   const renderAccountFooter = (onNavigate?: () => void) => (
     <div className='border-border/60 space-y-2 border-t pt-4'>
       <div className='px-2'>
         <div className='flex items-center gap-2'>
           <span className='text-foreground truncate text-sm font-medium'>{displayName}</span>
-          {user?.cohort && (
-            <span className='bg-secondary text-secondary-foreground shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px]'>
-              {user.cohort}
+          {cohortDisplay && (
+            <span className='bg-secondary text-secondary-foreground shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium'>
+              {cohortDisplay}
             </span>
           )}
         </div>
@@ -208,9 +211,9 @@ export function PortalLayout({ children }: { children?: React.ReactNode }) {
           </div>
         </header>
 
-        {/* Body Shell: Quiet Left Desktop Rail + Open Editorial Main Canvas */}
+        {/* Body Shell: Sticky Viewport-Pinned Left Desktop Rail + Open Editorial Main Canvas */}
         <div className='mx-auto flex w-full max-w-[1360px] flex-1'>
-          <aside className='border-border/60 hidden w-56 shrink-0 flex-col justify-between border-r px-3 py-6 md:flex'>
+          <aside className='border-border/60 sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-56 shrink-0 flex-col justify-between overflow-y-auto border-r px-3 py-6 md:flex'>
             {renderNavLinks()}
             {renderAccountFooter()}
           </aside>

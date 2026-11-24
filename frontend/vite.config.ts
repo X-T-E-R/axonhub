@@ -7,6 +7,10 @@ import tanstackRouter from '@tanstack/router-plugin/vite';
 
 // https://vite.dev/config/
 const proxyConfig = {
+  '/install.sh': {
+    target: process.env.VITE_API_URL || 'http://localhost:8090',
+    changeOrigin: true,
+  },
   '/api': {
     target: process.env.VITE_API_URL || 'http://localhost:8090',
     changeOrigin: true,

@@ -4,58 +4,75 @@ import { UPDATE_ME_MUTATION } from '@/gql/users';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
+import { portalRequest } from '@/features/portal/data';
+
+const UPDATE_PORTAL_LANGUAGE_MUTATION = `mutation UpdatePortalLanguage($preferLanguage: String) {
+  updateProfile(preferLanguage: $preferLanguage) {
+    id
+  }
+}`;
+
+function normalizeLanguageCode(lang?: string | null): 'zh' | 'en' {
+  if (!lang) return 'zh';
+  return lang.toLowerCase().startsWith('en') ? 'en' : 'zh';
+}
 
 export function useLanguage() {
   const { i18n, t } = useTranslation();
   const auth = useAuthStore((state) => state.auth);
   const queryClient = useQueryClient();
 
-  // Mutation for updating user language preference
   const updateLanguageMutation = useMutation({
     mutationFn: async (language: string) => {
       if (!auth.user) {
         throw new Error('User not authenticated');
+      }
+      const isPortalContext =
+        auth.user.accessMode === 'portal' ||
+        (typeof window !== 'undefined' && window.location.pathname.startsWith('/portal'));
+
+      if (isPortalContext) {
+        await portalRequest(UPDATE_PORTAL_LANGUAGE_MUTATION, { preferLanguage: language });
+        return { preferLanguage: language };
       }
 
       const response = (await graphqlRequest(UPDATE_ME_MUTATION, {
         input: {
           preferLanguage: language,
         },
-      })) as { updateMe: any };
-      return response.updateMe;
+      })) as { updateMe: { preferLanguage?: string } };
+      return { preferLanguage: response.updateMe?.preferLanguage || language };
     },
-    onSuccess: (updatedUser, language) => {
-      // Update the auth store with new language preference
+    onSuccess: (updatedUser, requestedLanguage) => {
+      const nextLang = normalizeLanguageCode(updatedUser.preferLanguage || requestedLanguage);
       if (auth.user) {
         auth.setUser({
           ...auth.user,
-          preferLanguage: updatedUser.preferLanguage,
+          preferLanguage: nextLang,
         });
       }
-
-      // Invalidate and refetch user data
-      queryClient.invalidateQueries({ queryKey: ['me'] });
-
-      const languageName = updatedUser.preferLanguage === 'en' ? 'English' : '中文';
+      void queryClient.invalidateQueries({ queryKey: ['me'] });
+      const languageName = nextLang === 'en' ? 'English' : '中文';
       toast.success(t('language.changeSuccess', { language: languageName }));
     },
-    onError: (error: any) => {
+    onError: (error: Error) => {
       toast.error(t('language.changeError', { error: error.message }));
-      // Revert i18n language on error
       if (auth.user?.preferLanguage) {
-        i18n.changeLanguage(auth.user.preferLanguage);
+        void i18n.changeLanguage(normalizeLanguageCode(auth.user.preferLanguage));
       }
     },
   });
 
   const changeLanguage = async (language: string) => {
+    const normalized = normalizeLanguageCode(language);
     try {
-      // Immediately change the UI language for better UX
-      await i18n.changeLanguage(language);
+      await i18n.changeLanguage(normalized);
 
-      // Update user preference in the backend if user is authenticated
       if (auth.user && auth.accessToken) {
-        updateLanguageMutation.mutate(language);
+        updateLanguageMutation.mutate(normalized);
+      } else {
+        const languageName = normalized === 'en' ? 'English' : '中文';
+        toast.success(t('language.changeSuccess', { language: languageName }));
       }
     } catch (error) {
       toast.error(t('language.changeError', { error: String(error) }));
@@ -63,13 +80,14 @@ export function useLanguage() {
   };
 
   const initializeLanguage = (userLanguage?: string) => {
-    if (userLanguage && userLanguage !== i18n.language) {
-      i18n.changeLanguage(userLanguage);
+    const normalized = normalizeLanguageCode(userLanguage);
+    if (userLanguage && normalized !== normalizeLanguageCode(i18n.language)) {
+      void i18n.changeLanguage(normalized);
     }
   };
 
   return {
-    currentLanguage: i18n.language,
+    currentLanguage: normalizeLanguageCode(i18n.language),
     changeLanguage,
     initializeLanguage,
     isUpdating: updateLanguageMutation.isPending,

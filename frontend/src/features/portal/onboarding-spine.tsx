@@ -37,6 +37,7 @@ import {
   DEFAULT_KIKI_RELEASES_URL,
   buildKikiSubscribeSchemeURL,
   buildOSInstallCommand,
+  cohortLabelKey,
   interpolateSubscriptionCommand,
   isSubscriptionDependentCommand,
   maskSubscriptionURL,
@@ -53,12 +54,14 @@ interface OnboardingSpineProps {
   subscriptionLoading?: boolean;
   subscriptionError?: Error | null;
   hideSkillsHint?: boolean;
+  hideWechatInline?: boolean;
 }
 
 const OS_TABS: { id: PortalOSTarget; labelKey: string }[] = [
   { id: 'windows', labelKey: 'portal.osWindows' },
   { id: 'macos', labelKey: 'portal.osMacOS' },
   { id: 'linux', labelKey: 'portal.osLinux' },
+  { id: 'android', labelKey: 'portal.osAndroid' },
 ];
 
 export function OnboardingSpine({
@@ -70,6 +73,7 @@ export function OnboardingSpine({
   subscriptionLoading,
   subscriptionError,
   hideSkillsHint = false,
+  hideWechatInline = false,
 }: OnboardingSpineProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -160,7 +164,14 @@ export function OnboardingSpine({
     windows: 'portal.osTipWindows',
     macos: 'portal.osTipMacOS',
     linux: 'portal.osTipLinux',
+    android: 'portal.osTipAndroid',
   };
+
+  const cohortDisplay = subscription?.cohort
+    ? cohortLabelKey(subscription.cohort)
+      ? t(cohortLabelKey(subscription.cohort)!)
+      : subscription.cohort
+    : '';
 
   return (
     <section aria-labelledby='portal-onboarding-heading' className='space-y-7'>
@@ -228,9 +239,9 @@ export function OnboardingSpine({
                 {t('portal.rotateSubscription')}
               </Button>
             </div>
-            {subscription.cohort && (
-              <span className='bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 font-mono text-xs font-medium'>
-                {subscription.cohort}
+            {cohortDisplay && (
+              <span className='bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 text-xs font-medium'>
+                {cohortDisplay}
               </span>
             )}
           </div>
@@ -288,8 +299,8 @@ export function OnboardingSpine({
         <ol className='relative max-w-3xl space-y-8 before:bg-border/80 before:absolute before:top-4 before:bottom-4 before:left-[13px] before:w-px'>
           {configuredSteps.map((step, idx) => {
             const requiresSub = isSubscriptionDependentCommand(step.code);
-            // Hide subscription CLI snippets on Windows/macOS desktop tabs so desktop onboarding stays zero-CLI
-            const showStepCode = Boolean(step.code && (!requiresSub || (hasLiveSubscription && isLinuxHeadless)));
+            // Strictly zero terminal code blocks on Windows / macOS / Android tabs (CLI only on Linux)
+            const showStepCode = Boolean(step.code && isLinuxHeadless && (!requiresSub || hasLiveSubscription));
             const stepCopyCmd = showStepCode
               ? requiresSub
                 ? interpolateSubscriptionCommand(step.code, subURL)
@@ -376,31 +387,46 @@ export function OnboardingSpine({
                         </div>
                       </div>
 
-                      {downloads.length > 0 && (
+                      {osTab === 'android' ? (
                         <div className='flex flex-wrap gap-2.5' data-testid='kiki-download-links'>
-                          {downloads.map((dl, dlIdx) => (
-                            <a
-                              key={`${dl.platform}-${dlIdx}`}
-                              href={dl.url}
-                              target={/^https?:\/\//i.test(dl.url) ? '_blank' : undefined}
-                              rel={/^https?:\/\//i.test(dl.url) ? 'noopener noreferrer' : undefined}
-                              data-primary={dl.isPrimary ? 'true' : 'false'}
-                              className={cn(
-                                'inline-flex min-h-10 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors',
-                                dl.isPrimary
-                                  ? 'border-primary/45 bg-primary/10 text-foreground hover:bg-primary/15'
-                                  : 'border-border/80 bg-background text-muted-foreground hover:bg-secondary/70 hover:text-foreground'
-                              )}
-                            >
-                              <Download
-                                className={cn('size-4 shrink-0', dl.isPrimary ? 'text-primary' : 'text-muted-foreground')}
-                                aria-hidden='true'
-                              />
-                              <span>{dl.label}</span>
-                              {dl.note && <span className='text-muted-foreground text-xs font-normal'>· {dl.note}</span>}
-                            </a>
-                          ))}
+                          <button
+                            type='button'
+                            disabled
+                            aria-disabled='true'
+                            data-testid='android-download-disabled'
+                            className='border-border/70 bg-secondary/55 text-muted-foreground inline-flex min-h-10 cursor-not-allowed items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium opacity-75'
+                          >
+                            <Download className='size-4 shrink-0' aria-hidden='true' />
+                            <span>{t('portal.androidDownloadDisabledLabel')}</span>
+                          </button>
                         </div>
+                      ) : (
+                        downloads.length > 0 && (
+                          <div className='flex flex-wrap gap-2.5' data-testid='kiki-download-links'>
+                            {downloads.map((dl, dlIdx) => (
+                              <a
+                                key={`${dl.platform}-${dlIdx}`}
+                                href={dl.url}
+                                target={/^https?:\/\//i.test(dl.url) ? '_blank' : undefined}
+                                rel={/^https?:\/\//i.test(dl.url) ? 'noopener noreferrer' : undefined}
+                                data-primary={dl.isPrimary ? 'true' : 'false'}
+                                className={cn(
+                                  'inline-flex min-h-10 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors',
+                                  dl.isPrimary
+                                    ? 'border-primary/45 bg-primary/10 text-foreground hover:bg-primary/15'
+                                    : 'border-border/80 bg-background text-muted-foreground hover:bg-secondary/70 hover:text-foreground'
+                                )}
+                              >
+                                <Download
+                                  className={cn('size-4 shrink-0', dl.isPrimary ? 'text-primary' : 'text-muted-foreground')}
+                                  aria-hidden='true'
+                                />
+                                <span>{dl.label}</span>
+                                {dl.note && <span className='text-muted-foreground text-xs font-normal'>· {dl.note}</span>}
+                              </a>
+                            ))}
+                          </div>
+                        )
                       )}
 
                       <p className='text-muted-foreground max-w-[40ic] text-xs leading-relaxed'>{t(osTipKey[osTab])}</p>
@@ -482,9 +508,10 @@ export function OnboardingSpine({
         </ol>
       )}
 
-      {/* Dynamic Collapsible WeChat Kiki Personal Assistant Guide + Skills Hint */}
-      <div className='max-w-3xl space-y-4'>
-        {wechatSteps.length > 0 && (
+      {/* Dynamic Collapsible WeChat Kiki Personal Assistant Guide + Skills Hint (hidden when elevated to Tips/Spotlight) */}
+      {((!hideWechatInline && wechatSteps.length > 0) || (!hideSkillsHint && onboarding?.skillsHint)) && (
+        <div className='max-w-3xl space-y-4'>
+          {!hideWechatInline && wechatSteps.length > 0 && (
           <Collapsible open={wechatOpen} onOpenChange={setWechatOpen} className='border-border/70 border-y py-3'>
             <CollapsibleTrigger asChild>
               <button
@@ -536,19 +563,20 @@ export function OnboardingSpine({
           </Collapsible>
         )}
 
-        {!hideSkillsHint && onboarding?.skillsHint && (
-          <div className='flex flex-wrap items-center justify-between gap-3 text-sm'>
-            <p className='text-muted-foreground max-w-[36ic] text-xs leading-relaxed sm:text-sm'>{onboarding.skillsHint}</p>
-            <Link
-              to='/portal/skills'
-              className='text-primary inline-flex min-h-9 shrink-0 items-center gap-1 text-sm font-medium underline-offset-4 hover:underline'
-            >
-              <span>{t('portal.browseSkills')}</span>
-              <ArrowUpRight className='size-4' aria-hidden='true' />
-            </Link>
-          </div>
-        )}
-      </div>
+          {!hideSkillsHint && onboarding?.skillsHint && (
+            <div className='flex flex-wrap items-center justify-between gap-3 text-sm'>
+              <p className='text-muted-foreground max-w-[36ic] text-xs leading-relaxed sm:text-sm'>{onboarding.skillsHint}</p>
+              <Link
+                to='/portal/skills'
+                className='text-primary inline-flex min-h-9 shrink-0 items-center gap-1 text-sm font-medium underline-offset-4 hover:underline'
+              >
+                <span>{t('portal.browseSkills')}</span>
+                <ArrowUpRight className='size-4' aria-hidden='true' />
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Rotate Subscription Confirmation Dialog */}
       <Dialog open={rotateDialogOpen} onOpenChange={setRotateDialogOpen}>

@@ -4,14 +4,16 @@ import { ArrowRight, Check, Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import type { PortalSkillItem } from './data';
 import { selectFeaturedSkills } from './portal-helpers';
 
 interface SkillsSpotlightProps {
   skills: PortalSkillItem[];
+  className?: string;
 }
 
-export function SkillsSpotlight({ skills }: SkillsSpotlightProps) {
+export function SkillsSpotlight({ skills, className }: SkillsSpotlightProps) {
   const { t } = useTranslation();
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
   const featured = selectFeaturedSkills(skills, 4);
@@ -33,7 +35,7 @@ export function SkillsSpotlight({ skills }: SkillsSpotlightProps) {
     <section
       aria-labelledby='portal-skills-spotlight-heading'
       data-testid='portal-skills-spotlight'
-      className='border-border/75 bg-card rounded-xl border px-5 py-5 sm:px-6 sm:py-6'
+      className={cn('border-border/75 bg-card flex h-full flex-col rounded-xl border px-5 py-5 sm:px-6 sm:py-6', className)}
     >
       <div className='flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between'>
         <div className='space-y-1'>

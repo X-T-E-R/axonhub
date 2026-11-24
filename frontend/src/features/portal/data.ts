@@ -97,6 +97,7 @@ export interface PortalSeriesQuota {
   subtitle: string;
   badge: string;
   models: string[];
+  apiFormats?: string[];
   whenToUse: string;
   expectedQuota: string;
   availability: 'abundant' | 'healthy' | 'limited' | 'maintenance' | 'unavailable' | 'unknown' | string;

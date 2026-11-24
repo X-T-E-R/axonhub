@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { format } from 'date-fns';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { IconArchive, IconCheck, IconEdit, IconRefresh, IconUserCheck, IconUserOff } from '@tabler/icons-react';
-import { BarChart3 } from 'lucide-react';
+import { ArrowUpRight, BarChart3, ShieldAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -92,6 +93,7 @@ function KeyEditor({ item, onClose }: { item: PortalKey | null; onClose: () => v
               portalContainer={container}
             />
             <p className='text-muted-foreground text-xs'>{t('portal.followGroup')}</p>
+            <p className='text-muted-foreground text-xs leading-relaxed'>{t('portal.keyEditorPolicyHint')}</p>
           </div>
           <div className='space-y-2'>
             <Label htmlFor='key-ips'>{t('portal.allowedIPs')}</Label>
@@ -212,6 +214,34 @@ export default function PortalKeys() {
         <Button disabled={!group.callable} onClick={() => setEditor(null)}>
           {t('portal.createKey')}
         </Button>
+      </div>
+
+      {/* Simple 2-Line Gateway & Policy Note (QuickStart lives on /portal/models) */}
+      <div
+        data-testid='keys-safety-redline'
+        className='border-border/75 bg-secondary/45 flex flex-col gap-2 rounded-xl border px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-4'
+      >
+        <div className='flex items-start gap-2.5'>
+          <ShieldAlert className='text-primary mt-0.5 size-4 shrink-0' aria-hidden='true' />
+          <p className='text-muted-foreground max-w-[54ic] leading-relaxed'>{t('portal.keysSimpleGuide')}</p>
+        </div>
+        <div className='flex shrink-0 flex-wrap items-center gap-3'>
+          <Link
+            to='/portal/models'
+            className='text-primary inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline'
+          >
+            <span>{t('portal.navModels')}</span>
+            <ArrowUpRight className='size-3.5' aria-hidden='true' />
+          </Link>
+          <Link
+            to='/portal/guides'
+            search={{ doc: 'external-harness-and-safety' }}
+            className='text-muted-foreground hover:text-primary inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline'
+          >
+            <span>{t('portal.viewExternalSafetyGuide')}</span>
+            <ArrowUpRight className='size-3.5' aria-hidden='true' />
+          </Link>
+        </div>
       </div>
       {action.error && (
         <p role='alert' className='text-destructive text-sm'>

@@ -140,6 +140,8 @@ export const authApi = {
     confirmPassword: string;
     firstName: string;
     lastName: string;
+    fullName?: string;
+    labGroup?: 'ren-group' | 'cao-group';
     inviteCode: string;
   }): Promise<{ success: boolean }> => apiRequest('/admin/auth/signup', { method: 'POST', body: data }),
   signIn: (data: {

@@ -362,10 +362,16 @@ const {
   filterDownloadsByOS,
   resolveOSDownloads,
   resolveGatewayDataOrigin,
+  splitFullName,
+  cohortLabelKey,
   toQuotaBarWindows,
-  deriveSeriesCapabilities,
+  formatApiFormatLabels,
+  resolveSeriesWireFormatLabels,
+  deriveModelAccessPolicy,
   extractSeriesContextBadge,
+  classifySeriesFamily,
   groupModelSeries,
+  annotatePortalSeries,
   buildBatchSkillInstallPrompt,
   selectFeaturedSkills,
   formatSkillSize,
@@ -393,10 +399,15 @@ test('OS install command, kiki://subscribe deep-link, gateway data origin split,
   assert.equal(isSubscriptionDependentCommand('kiki space subscribe "https://api.zjuam.art/api/sub/<your_sub_token>.tgz"'), true);
   assert.equal(isSubscriptionDependentCommand('kiki --version'), false);
 
-  // Desktop Windows/macOS are zero-CLI GUI; only Linux returns terminal install command
+  // Desktop Windows/macOS/Android are zero-CLI; only Linux returns terminal install command using subscription origin
   assert.equal(buildOSInstallCommand('windows', sub), '');
   assert.equal(buildOSInstallCommand('macos', sub), '');
+  assert.equal(buildOSInstallCommand('android', sub), '');
   assert.match(buildOSInstallCommand('linux', sub), new RegExp(`https://kiki\\.zjuam\\.art/install\\.sh.*--apply "${sub}"`));
+  assert.match(
+    buildOSInstallCommand('linux', 'https://custom.lab.edu/api/sub/abc.tgz'),
+    /^curl -fsSL https:\/\/custom\.lab\.edu\/install\.sh \| bash -s -- --apply "https:\/\/custom\.lab\.edu\/api\/sub\/abc\.tgz"$/
+  );
   assert.equal(buildOSInstallCommand('linux', ''), '');
 
   // Official Kiki desktop deep-link contract (`mode=auto|once`)
@@ -407,38 +418,78 @@ test('OS install command, kiki://subscribe deep-link, gateway data origin split,
 
   const dataOrigin = resolveGatewayDataOrigin('https://kiki.zjuam.art');
   assert.equal(dataOrigin, 'https://api.zjuam.art');
-  assert.equal(resolveGatewayDataOrigin('http://127.0.0.1:5173'), 'http://127.0.0.1:5173');
+  assert.equal(resolveGatewayDataOrigin('http://127.0.0.1:18190'), 'https://api.zjuam.art');
+  assert.equal(resolveGatewayDataOrigin('https://custom.example.org'), 'https://custom.example.org');
   const responsesTemplates = accessTemplates({
     id: 'gpt-6.2-sol',
     type: 'chat',
     apiFormats: ['openai/responses'],
   });
-  assert.match(responsesTemplates[0].code(dataOrigin, 'gpt-6.2-sol', 'sk-test'), /https:\/\/api\.zjuam\.art\/v1\/responses/);
+  assert.deepEqual(
+    responsesTemplates.map((t) => t.id),
+    ['codex'],
+    'GPT models must only expose Codex CLI template, never raw curl scripts'
+  );
+  assert.match(responsesTemplates[0].code(dataOrigin, 'gpt-6.2-sol', 'sk-test'), /https:\/\/api\.zjuam\.art\/v1/);
 });
 
-test('model capability derivation and tier/family grouping stay data-driven', () => {
-  const sample = [
-    { slug: 'gemini-4-neon', title: 'Gemini 4 Neon', subtitle: '主力默认 · 700k 全模态', badge: '主力推荐', models: ['gemini-4-neon'], whenToUse: '日常开发与多模态看图', expectedQuota: '', availability: 'abundant', windows: [], autoDiscovered: false },
-    { slug: 'gpt-6-2-sol', title: 'GPT-6.2 Sol', subtitle: '深度严密推理 · 600k xhigh', badge: '长期稳定', models: ['gpt-6.2-sol'], whenToUse: '硬核算法与代码审查', expectedQuota: '', availability: 'healthy', windows: [], autoDiscovered: false },
-    { slug: 'kimi-k3-1-pro', title: 'Kimi K3.1 Pro', subtitle: '1M 超长上下文长文综述', badge: '1M 长文', models: ['k3.1-pro'], whenToUse: '超长中文综述精读', expectedQuota: '', availability: 'healthy', windows: [], autoDiscovered: false },
-    { slug: 'qwen-auto', title: 'qwen-3.5-coder', subtitle: 'Other', badge: '自动发现', models: ['qwen-3.5-coder'], whenToUse: '', expectedQuota: '', availability: 'unknown', windows: [], autoDiscovered: true },
-  ];
-  assert.equal(extractSeriesContextBadge(sample[0]), '700k');
-  assert.equal(extractSeriesContextBadge(sample[2]), '1M');
-  assert.ok(deriveSeriesCapabilities(sample[0]).includes('daily'));
-  assert.ok(deriveSeriesCapabilities(sample[0]).includes('multimodal'));
-  assert.ok(deriveSeriesCapabilities(sample[1]).includes('reasoning'));
-  assert.ok(deriveSeriesCapabilities(sample[1]).includes('coding'));
-  assert.ok(deriveSeriesCapabilities(sample[2]).includes('long_context'));
+test('live apiFormats badges, access policy, template safety enforcement, and family + special grouping obey authoritative rules', () => {
+  // Real wire formats come strictly from AxonHub apiFormats (never guessed from model names)
+  assert.deepEqual(formatApiFormatLabels(['openai/chat_completions', 'anthropic/messages']), ['Chat Completions', 'Messages']);
+  assert.deepEqual(formatApiFormatLabels(['openai/responses']), ['Responses']);
+  assert.deepEqual(formatApiFormatLabels(['typesafe/systemone']), ['SystemOne']);
+  assert.deepEqual(formatApiFormatLabels(['http/raw']), ['Raw HTTP']);
 
+  const liveModelMap = new Map([
+    ['gemini-4-neon', { id: 'gemini-4-neon', type: 'chat', developer: 'google', apiFormats: ['anthropic/messages'], contextLength: 700000 }],
+    ['gpt-6.2-sol', { id: 'gpt-6.2-sol', type: 'chat', developer: 'openai', apiFormats: ['openai/responses'], contextLength: 600000 }],
+    ['claude-opus-5-5', { id: 'claude-opus-5-5', type: 'chat', developer: 'anthropic', apiFormats: ['anthropic/messages'], contextLength: 200000 }],
+    ['deepseek-v4.1-flash', { id: 'deepseek-v4.1-flash', type: 'chat', developer: 'deepseek', apiFormats: ['openai/chat_completions', 'anthropic/messages'], contextLength: 500000 }],
+    ['typesafe/jev', { id: 'typesafe/jev', type: 'chat', developer: 'typesafe', apiFormats: ['typesafe/systemone'], contextLength: null }],
+    ['cloud-media', { id: 'cloud-media', type: 'image_generation', developer: 'lab', apiFormats: ['http/raw'], contextLength: null }],
+  ]);
+
+  assert.equal(deriveModelAccessPolicy('deepseek-v4.1-flash', ['openai/chat_completions', 'anthropic/messages'], 'chat').accessTier, 'api_allowed');
+  assert.equal(deriveModelAccessPolicy('gpt-6.2-sol', ['openai/responses'], 'chat').accessTier, 'codex_harness');
+  assert.equal(deriveModelAccessPolicy('gpt-6-luna', ['openai/responses'], 'chat').accessTier, 'codex_harness');
+  assert.equal(deriveModelAccessPolicy('gemini-4-neon', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
+  assert.equal(deriveModelAccessPolicy('gemini-4-carbon', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
+  assert.equal(deriveModelAccessPolicy('gemini-4-hydrogen', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
+  assert.equal(deriveModelAccessPolicy('claude-opus-5-5', ['anthropic/messages'], 'chat').accessTier, 'harness_only');
+  assert.equal(deriveModelAccessPolicy('k3.1-pro', ['anthropic/messages'], 'chat').accessTier, 'harness_only');
+  assert.equal(deriveModelAccessPolicy('swe-2.1', ['anthropic/messages'], 'chat').accessTier, 'harness_only');
+  assert.equal(deriveModelAccessPolicy('typesafe/jev', ['typesafe/systemone'], 'chat').accessTier, 'internal_auto');
+  assert.equal(deriveModelAccessPolicy('cloud-media', ['http/raw'], 'image_generation').accessTier, 'cloud_media');
+
+  // Strict template policy: Gemini blocked, GPT Codex-only, Claude/Kimi/SWE harness-only, DeepSeek allows Python/curl
+  assert.deepEqual(ids({ id: 'gemini-4-neon', type: 'chat', apiFormats: ['anthropic/messages', 'gemini/contents'] }), []);
+  assert.deepEqual(ids({ id: 'gpt-6.2-sol', type: 'chat', apiFormats: ['openai/responses', 'openai/chat_completions'] }), ['codex']);
+  assert.deepEqual(ids({ id: 'claude-opus-5-5', type: 'chat', apiFormats: ['anthropic/messages'] }), ['harness-env']);
+  assert.deepEqual(ids({ id: 'deepseek-v4.1-flash', type: 'chat', apiFormats: ['openai/chat_completions'] }), ['chat', 'chat-curl']);
+
+  const sample = [
+    { slug: 'gemini-4-neon', title: 'Gemini 4 Neon', subtitle: '', badge: '', models: ['gemini-4-neon'], whenToUse: '', expectedQuota: '', availability: 'abundant', windows: [], autoDiscovered: false },
+    { slug: 'gpt-6-2-sol', title: 'GPT-6.2 Sol', subtitle: '', badge: '', models: ['gpt-6.2-sol'], whenToUse: '', expectedQuota: '', availability: 'healthy', windows: [], autoDiscovered: false },
+    { slug: 'claude-opus', title: 'Claude Opus 5.5', subtitle: '', badge: '', models: ['claude-opus-5-5'], whenToUse: '', expectedQuota: '', availability: 'unknown', windows: [], autoDiscovered: false },
+    { slug: 'deepseek', title: 'DeepSeek V4.1 Flash', subtitle: '', badge: '', models: ['deepseek-v4.1-flash'], whenToUse: '', expectedQuota: '', availability: 'healthy', windows: [], autoDiscovered: false },
+    { slug: 'jev', title: 'typesafe/jev', subtitle: '', badge: '', models: ['typesafe/jev'], whenToUse: '', expectedQuota: '', availability: 'unknown', windows: [], autoDiscovered: true },
+    { slug: 'cloud-media', title: 'cloud-media', subtitle: '', badge: '', models: ['cloud-media'], whenToUse: '', expectedQuota: '', availability: 'healthy', windows: [], autoDiscovered: true },
+  ];
+  assert.equal(extractSeriesContextBadge(sample[0], liveModelMap), '700k');
+  assert.deepEqual(resolveSeriesWireFormatLabels(sample[3], liveModelMap), ['Chat Completions', 'Messages']);
+  assert.deepEqual(resolveSeriesWireFormatLabels(sample[4], liveModelMap), ['SystemOne']);
+  assert.deepEqual(resolveSeriesWireFormatLabels(sample[5], liveModelMap), ['Raw HTTP']);
   assert.deepEqual(
-    groupModelSeries(sample, 'tier').map((g) => g.key),
-    ['flagship_daily', 'reasoning_coding', 'editorial_long', 'auto_discovered']
+    groupModelSeries(sample, 'family', liveModelMap).map((g) => g.key),
+    ['google', 'openai', 'anthropic', 'open_coding', 'special']
   );
-  assert.deepEqual(
-    groupModelSeries(sample, 'family').map((g) => g.key),
-    ['google', 'openai', 'open_coding']
-  );
+
+  // Full name split & cohort mapping
+  assert.deepEqual(splitFullName('王小明'), { fullName: '王小明', firstName: '小明', lastName: '王' });
+  assert.deepEqual(splitFullName('Alice Zhang'), { fullName: 'Alice Zhang', firstName: 'Alice', lastName: 'Zhang' });
+  assert.equal(cohortLabelKey('ren-group'), 'portal.cohorts.renGroup');
+  assert.equal(cohortLabelKey('cao-group'), 'portal.cohorts.caoGroup');
+  assert.equal(cohortLabelKey('lab-core'), 'portal.cohorts.labCore');
 });
 
 test('resolveOSDownloads guarantees GitHub auto-synced Kiki downloads and distinguishes primary installers from helper links', () => {
@@ -567,6 +618,23 @@ test('root branding, auth portal-path isolation, command menu, signup reminder, 
   assert.doesNotMatch(layoutSource, /to='\/settings\/profile'/);
   assert.match(layoutSource, /PortalBrandMark/, 'portal layout must render bespoke optical vector brand mark');
   assert.doesNotMatch(layoutSource, /logo\.jpg/, 'portal layout must not fall back to legacy AxonHub logo.jpg');
+  assert.match(layoutSource, /sticky top-14.*h-\[calc\(100dvh-3\.5rem\)\]/, 'desktop sidebar must be viewport-pinned to stop bottom-left jump');
+
+  const useLanguageSource = readFileSync(join(sourceRoot, 'hooks/useLanguage.ts'), 'utf8');
+  assert.match(useLanguageSource, /updateProfile/, 'portal language switch must use /portal/graphql updateProfile');
+
+  const i18nSource = readFileSync(join(sourceRoot, 'lib/i18n.ts'), 'utf8');
+  assert.match(i18nSource, /fallbackLng:\s*'zh'/, 'default language must be Chinese');
+
+  const keysPageSource = readFileSync(join(sourceRoot, 'features/portal/keys.tsx'), 'utf8');
+  assert.doesNotMatch(keysPageSource, /<QuickStart/, 'QuickStart belongs on /portal/models, not /portal/keys');
+
+  const modelsPageSource = readFileSync(join(sourceRoot, 'features/portal/models.tsx'), 'utf8');
+  assert.match(modelsPageSource, /<QuickStart/, 'QuickStart must be mounted on /portal/models');
+
+  const overviewSource = readFileSync(join(sourceRoot, 'features/portal/overview.tsx'), 'utf8');
+  assert.match(overviewSource, /PortalTipsPanel/, 'portal overview must render structured Tips panel');
+  assert.doesNotMatch(overviewSource, /PoolQuotaLedger/, 'portal overview must stay bounded without duplicating full model ledger');
 
   const authShellSource = readFileSync(join(sourceRoot, 'features/auth/components/editorial-auth-shell.tsx'), 'utf8');
   assert.match(authShellSource, /PortalBrandMark/);
@@ -591,13 +659,120 @@ test('root branding, auth portal-path isolation, command menu, signup reminder, 
   const inviteDialogSource = readFileSync(join(sourceRoot, 'features/users/components/users-invite-dialog.tsx'), 'utf8');
   assert.match(inviteDialogSource, /invite-custom-code/, 'admin invite dialog must support optional custom invite code');
 
-  const overviewSource = readFileSync(join(sourceRoot, 'features/portal/overview.tsx'), 'utf8');
-  assert.match(overviewSource, /multimodalMediaTitle/, 'portal overview must mention cloud-managed multimodal media capability');
+  const zhPortalRaw = readFileSync(join(sourceRoot, 'locales/zh-CN/portal.json'), 'utf8');
+  const enPortalRaw = readFileSync(join(sourceRoot, 'locales/en/portal.json'), 'utf8');
+  assert.doesNotMatch(zhPortalRaw, /\b(CPR|Devin|Sub2|Nailong)\b/i, 'portal zh-CN copy must never leak upstream pool codenames');
+  assert.doesNotMatch(enPortalRaw, /\b(CPR|Devin|Sub2|Nailong)\b/i, 'portal en copy must never leak upstream pool codenames');
 
-  const zhPortal = JSON.parse(readFileSync(join(sourceRoot, 'locales/zh-CN/portal.json'), 'utf8'));
+  const viteConfig = readFileSync(join(frontendRoot, 'vite.config.ts'), 'utf8');
+  assert.match(viteConfig, /'\/install\.sh':/, 'vite proxy must forward /install.sh');
+
+  const zhPortal = JSON.parse(zhPortalRaw);
   assert.match(zhPortal.registration.passwordSafetyReminder, /建议不要使用自己的常用密码/);
 
   const ledgerSource = readFileSync(join(sourceRoot, 'features/portal/pool-quota-ledger.tsx'), 'utf8');
   assert.doesNotMatch(ledgerSource, /gemini-4-neon|gpt-6\.2-sol|deepseek-v4\.1-flash/, 'PoolQuotaLedger must be 100% data-driven with zero hardcoded models');
   assert.match(ledgerSource, /barWindows\.length > 0/, 'QuotaWindowBars must only render when real rolling windows exist');
+});
+
+test('live AxonHub type="unknown" and generic OpenAI 10-format channels classify cleanly without false special buckets', () => {
+  const genericOpenAI10 = [
+    'openai/audio_speech',
+    'openai/audio_transcriptions',
+    'openai/audio_translations',
+    'openai/chat_completions',
+    'openai/embeddings',
+    'openai/image_edit',
+    'openai/image_generation',
+    'openai/image_variation',
+    'openai/moderations',
+    'openai/video',
+  ];
+  const modelMap = new Map([
+    ['gemini-4-neon', { id: 'gemini-4-neon', name: 'gemini-4-neon', type: 'unknown', developer: '', apiFormats: ['anthropic/messages'] }],
+    ['gpt-6.2-sol', { id: 'gpt-6.2-sol', name: 'gpt-6.2-sol', type: 'unknown', developer: '', apiFormats: ['openai/responses'] }],
+    ['deepseek-v4.1-flash', { id: 'deepseek-v4.1-flash', name: 'deepseek-v4.1-flash', type: 'unknown', developer: '', apiFormats: genericOpenAI10 }],
+    ['typesafe/jev', { id: 'typesafe/jev', name: 'typesafe/jev', type: 'unknown', developer: '', apiFormats: genericOpenAI10 }],
+    ['cloud-media', { id: 'cloud-media', name: 'cloud-media', type: 'unknown', developer: '', apiFormats: ['http/raw'] }],
+  ]);
+
+  // Wire format badges drop OpenAI auxiliary noise when chat_completions is present
+  assert.deepEqual(formatApiFormatLabels(genericOpenAI10, 'unknown'), ['Chat Completions']);
+  assert.deepEqual(formatApiFormatLabels(['anthropic/messages'], 'unknown'), ['Messages']);
+  assert.deepEqual(formatApiFormatLabels(['openai/responses'], 'unknown'), ['Responses']);
+  assert.deepEqual(formatApiFormatLabels(['http/raw'], 'unknown'), ['Raw HTTP']);
+
+  // Family classification under type="unknown"
+  const mkSeries = (slug, models) => ({
+    slug,
+    title: slug,
+    subtitle: '',
+    badge: '',
+    models,
+    whenToUse: '',
+    expectedQuota: '',
+    availability: 'healthy',
+    accountCount: 1,
+    windows: [],
+    updatedAt: null,
+  });
+  assert.equal(classifySeriesFamily(mkSeries('gemini-4-neon', ['gemini-4-neon']), modelMap), 'google');
+  assert.equal(classifySeriesFamily(mkSeries('gpt-6.2-sol', ['gpt-6.2-sol']), modelMap), 'openai');
+  assert.equal(classifySeriesFamily(mkSeries('deepseek-v4.1-flash', ['deepseek-v4.1-flash']), modelMap), 'open_coding');
+  assert.equal(classifySeriesFamily(mkSeries('auto-typesafe-jev', ['typesafe/jev']), modelMap), 'special');
+  assert.equal(classifySeriesFamily(mkSeries('live-cloud-media', ['cloud-media']), modelMap), 'special');
+
+  // External-access policy & QuickStart templates under type="unknown"
+  assert.equal(deriveModelAccessPolicy('gemini-4-neon', ['anthropic/messages'], 'unknown').accessTier, 'kiki_only');
+  assert.deepEqual(accessTemplates({ id: 'gemini-4-neon', type: 'unknown', apiFormats: ['anthropic/messages'] }), []);
+
+  assert.equal(deriveModelAccessPolicy('gpt-6.2-sol', ['openai/responses'], 'unknown').accessTier, 'codex_harness');
+  assert.deepEqual(
+    accessTemplates({ id: 'gpt-6.2-sol', type: 'unknown', apiFormats: ['openai/responses'] }).map((t) => t.id),
+    ['codex']
+  );
+
+  assert.equal(deriveModelAccessPolicy('deepseek-v4.1-flash', genericOpenAI10, 'unknown').accessTier, 'api_allowed');
+  assert.deepEqual(
+    accessTemplates({ id: 'deepseek-v4.1-flash', type: 'unknown', apiFormats: genericOpenAI10 }).map((t) => t.id),
+    ['chat', 'chat-curl']
+  );
+
+  assert.equal(deriveModelAccessPolicy('typesafe/jev', genericOpenAI10, 'unknown').accessTier, 'internal_auto');
+  assert.equal(deriveModelAccessPolicy('cloud-media', ['http/raw'], 'unknown').accessTier, 'cloud_media');
+});
+
+test('Cognition / SWE family classifies SWE-2.1 purely with its concrete 2026-12-19 cutoff badge', () => {
+  const promo = '限时提供至 2026-12-19';
+  const series = annotatePortalSeries(
+    [
+      {
+        slug: 'swe-2.1',
+        title: 'SWE-2.1',
+        subtitle: '多文件代码库定位与快速修补',
+        badge: '工程专精',
+        models: ['swe-2.1'],
+        whenToUse: '多文件代码库定位',
+        expectedQuota: '共享工程池',
+        availability: 'healthy',
+        autoDiscovered: false,
+        windows: [],
+        nextResetAt: null,
+        updatedAt: null,
+      },
+    ],
+    { swe21LimitedFree: promo }
+  );
+
+  assert.equal(classifySeriesFamily(series[0]), 'cognition_swe');
+  assert.equal(series[0].badge, promo);
+
+  const grouped = groupModelSeries(series, 'family');
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].key, 'cognition_swe');
+  assert.equal(grouped[0].labelKey, 'portal.modelGroups.familyCognitionSwe');
+  assert.deepEqual(
+    grouped[0].items.map((i) => i.slug),
+    ['swe-2.1']
+  );
 });

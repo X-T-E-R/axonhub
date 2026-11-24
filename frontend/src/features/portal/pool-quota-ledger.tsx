@@ -4,18 +4,21 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { QuotaWindowBars } from '@/components/quota-window-bars';
 import { cn } from '@/lib/utils';
-import type { PortalSeriesQuota } from './data';
+import type { PortalModel, PortalSeriesQuota } from './data';
 import {
-  deriveSeriesCapabilities,
+  deriveModelAccessPolicy,
   extractSeriesContextBadge,
   groupModelSeries,
+  resolveSeriesRawApiFormats,
+  resolveSeriesWireFormatLabels,
   toQuotaBarWindows,
-  type ModelCapabilityTag,
+  type ModelAccessTier,
   type ModelGroupMode,
 } from './portal-helpers';
 
 interface PoolQuotaLedgerProps {
   series: PortalSeriesQuota[];
+  modelMap?: Map<string, PortalModel>;
   groupMode?: ModelGroupMode;
   showSpecChips?: boolean;
   className?: string;
@@ -54,21 +57,25 @@ const AVAILABILITY_META: Record<string, { labelKey: string; dotClass: string; te
   },
 };
 
-const CAPABILITY_LABEL_KEY: Record<ModelCapabilityTag, string> = {
-  daily: 'portal.capabilityDaily',
-  multimodal: 'portal.capabilityMultimodal',
-  reasoning: 'portal.capabilityReasoning',
-  coding: 'portal.capabilityCoding',
-  long_context: 'portal.capabilityLongContext',
-  fast: 'portal.capabilityFast',
+const ACCESS_TIER_CHIP_CLASS: Record<ModelAccessTier, string> = {
+  api_allowed:
+    'border-emerald-700/25 bg-emerald-500/10 text-emerald-900 dark:border-emerald-400/30 dark:text-emerald-300',
+  codex_harness: 'border-primary/30 bg-primary/10 text-foreground',
+  kiki_only:
+    'border-amber-700/25 bg-amber-500/10 text-amber-900 dark:border-amber-400/30 dark:text-amber-300',
+  harness_only: 'border-border/80 bg-secondary/75 text-muted-foreground',
+  internal_auto: 'border-border/80 bg-secondary/75 text-muted-foreground',
+  cloud_media: 'border-primary/30 bg-primary/10 text-foreground',
 };
 
 function SeriesRow({
   item,
+  modelMap,
   nowMs,
   showSpecChips,
 }: {
   item: PortalSeriesQuota;
+  modelMap?: Map<string, PortalModel>;
   nowMs: number;
   showSpecChips: boolean;
 }) {
@@ -76,8 +83,11 @@ function SeriesRow({
   const [copiedID, setCopiedID] = useState<string | null>(null);
   const statusMeta = AVAILABILITY_META[item.availability] || AVAILABILITY_META.unknown;
   const barWindows = toQuotaBarWindows(item.windows, nowMs);
-  const contextSpec = showSpecChips ? extractSeriesContextBadge(item) : null;
-  const caps = showSpecChips ? deriveSeriesCapabilities(item).slice(0, 3) : [];
+  const rawApiFormats = resolveSeriesRawApiFormats(item, modelMap);
+  const formatLabels = resolveSeriesWireFormatLabels(item, modelMap);
+  const firstModelType = modelMap ? item.models.map((mid) => modelMap.get(mid)?.type).find(Boolean) : undefined;
+  const policy = deriveModelAccessPolicy([item.slug, ...item.models], rawApiFormats, firstModelType);
+  const contextSpec = showSpecChips ? extractSeriesContextBadge(item, modelMap) : null;
 
   async function copyModelID(modelID: string) {
     try {
@@ -95,7 +105,7 @@ function SeriesRow({
       data-testid={`series-row-${item.slug}`}
       className='grid gap-4 py-4 transition-colors md:grid-cols-[minmax(0,1fr)_minmax(240px,310px)] md:items-start md:gap-8'
     >
-      {/* Left / Main: Series Identity, Model IDs, Concise Usage Guide & Spec Chips */}
+      {/* Left / Main: Series Identity, Model IDs, Live AxonHub apiFormats & Access Policy Chips */}
       <div className='min-w-0 space-y-2'>
         <div className='flex flex-wrap items-baseline gap-x-2.5 gap-y-1'>
           <h3 className='text-foreground text-[15px] leading-[1.35] font-semibold'>{item.title}</h3>
@@ -132,11 +142,21 @@ function SeriesRow({
               {contextSpec}
             </span>
           )}
-          {caps.map((cap) => (
-            <span key={cap} className='text-muted-foreground text-[11px]'>
-              · {t(CAPABILITY_LABEL_KEY[cap])}
+          {formatLabels.map((fmtLabel) => (
+            <span
+              key={fmtLabel}
+              data-testid={`series-format-${item.slug}`}
+              className='border-border/80 bg-background text-muted-foreground rounded border px-1.5 py-0.5 font-mono text-[11px]'
+            >
+              {fmtLabel}
             </span>
           ))}
+          <span
+            data-testid={`series-policy-${policy.accessTier}`}
+            className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', ACCESS_TIER_CHIP_CLASS[policy.accessTier])}
+          >
+            {t(policy.badgeKey)}
+          </span>
         </div>
 
         {item.whenToUse && (
@@ -157,7 +177,6 @@ function SeriesRow({
           </p>
         )}
 
-        {/* Strictly render QuotaWindowBars ONLY when active, non-expired rolling windows exist */}
         {barWindows.length > 0 && (
           <div className='pt-0.5' data-testid={`series-windows-${item.slug}`}>
             <QuotaWindowBars windows={barWindows} mode='remaining' tone='single-hue' showReset nowMs={nowMs} />
@@ -168,7 +187,13 @@ function SeriesRow({
   );
 }
 
-export function PoolQuotaLedger({ series, groupMode = 'flat', showSpecChips = false, className }: PoolQuotaLedgerProps) {
+export function PoolQuotaLedger({
+  series,
+  modelMap,
+  groupMode = 'family',
+  showSpecChips = true,
+  className,
+}: PoolQuotaLedgerProps) {
   const { t } = useTranslation();
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -177,7 +202,7 @@ export function PoolQuotaLedger({ series, groupMode = 'flat', showSpecChips = fa
     return () => clearInterval(timer);
   }, []);
 
-  const groups = useMemo(() => groupModelSeries(series, groupMode), [series, groupMode]);
+  const groups = useMemo(() => groupModelSeries(series, groupMode, modelMap), [series, groupMode, modelMap]);
 
   if (!series.length) {
     return (
@@ -201,7 +226,7 @@ export function PoolQuotaLedger({ series, groupMode = 'flat', showSpecChips = fa
           )}
           <div className='border-border/70 divide-border/60 divide-y border-y'>
             {grp.items.map((item) => (
-              <SeriesRow key={item.slug} item={item} nowMs={nowMs} showSpecChips={showSpecChips} />
+              <SeriesRow key={item.slug} item={item} modelMap={modelMap} nowMs={nowMs} showSpecChips={showSpecChips} />
             ))}
           </div>
         </section>

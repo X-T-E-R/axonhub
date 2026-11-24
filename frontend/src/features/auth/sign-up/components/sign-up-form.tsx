@@ -14,11 +14,17 @@ import { Button } from '@/components/ui/button';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/password-input';
+import { splitFullName } from '@/features/portal/portal-helpers';
 import { useSignIn } from '../../data/auth';
 
 interface SignUpFormProps extends HTMLAttributes<HTMLFormElement> {
   initialInviteCode?: string;
 }
+
+const LAB_GROUPS = [
+  { id: 'ren-group' as const, labelKey: 'registration.labGroupRen', testId: 'signup-lab-group-ren' },
+  { id: 'cao-group' as const, labelKey: 'registration.labGroupCao', testId: 'signup-lab-group-cao' },
+];
 
 export function SignUpForm({ className, initialInviteCode = '', ...props }: SignUpFormProps) {
   const { t } = useTranslation();
@@ -26,8 +32,10 @@ export function SignUpForm({ className, initialInviteCode = '', ...props }: Sign
 
   const schema = z
     .object({
-      firstName: z.string().trim().min(1, t('users.validation.firstNameRequired')).max(128),
-      lastName: z.string().trim().min(1, t('users.validation.lastNameRequired')).max(128),
+      fullName: z.string().trim().min(1, t('registration.fullNameRequired')).max(128),
+      labGroup: z.enum(['ren-group', 'cao-group'], {
+        message: t('registration.labGroupRequired'),
+      }),
       email: z.email().max(254),
       password: passwordSchema(t).refine((value) => new TextEncoder().encode(value).length <= 72, t('registration.passwordTooLong')),
       confirmPassword: z.string(),
@@ -45,8 +53,8 @@ export function SignUpForm({ className, initialInviteCode = '', ...props }: Sign
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: {
-      firstName: '',
-      lastName: '',
+      fullName: '',
+      labGroup: 'ren-group',
       email: '',
       password: '',
       confirmPassword: '',
@@ -62,7 +70,19 @@ export function SignUpForm({ className, initialInviteCode = '', ...props }: Sign
 
   const signIn = useSignIn();
   const register = useMutation({
-    mutationFn: (data: z.infer<typeof schema>) => authApi.signUp(data),
+    mutationFn: (data: z.infer<typeof schema>) => {
+      const { fullName, firstName, lastName } = splitFullName(data.fullName);
+      return authApi.signUp({
+        email: data.email,
+        password: data.password,
+        confirmPassword: data.confirmPassword,
+        firstName,
+        lastName,
+        fullName,
+        labGroup: data.labGroup,
+        inviteCode: data.inviteCode,
+      });
+    },
     onSuccess: async (_, data) => {
       try {
         await signIn.mutateAsync({ email: data.email, password: data.password });
@@ -76,24 +96,61 @@ export function SignUpForm({ className, initialInviteCode = '', ...props }: Sign
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit((data) => register.mutate(data))} className={cn('grid gap-4', className)} {...props}>
-        <div className='grid grid-cols-2 gap-3'>
-          {(['lastName', 'firstName'] as const).map((name) => (
-            <FormField
-              key={name}
-              control={form.control}
-              name={name}
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t(`portal.${name}`)}</FormLabel>
-                  <FormControl>
-                    <Input autoComplete={name === 'firstName' ? 'given-name' : 'family-name'} className='bg-background h-10' {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          ))}
-        </div>
+        <FormField
+          control={form.control}
+          name='labGroup'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('registration.labGroup')}</FormLabel>
+              <FormControl>
+                <div role='radiogroup' aria-label={t('registration.labGroup')} className='grid grid-cols-2 gap-2.5'>
+                  {LAB_GROUPS.map((grp) => {
+                    const selected = field.value === grp.id;
+                    return (
+                      <button
+                        key={grp.id}
+                        type='button'
+                        role='radio'
+                        aria-checked={selected}
+                        data-testid={grp.testId}
+                        onClick={() => field.onChange(grp.id)}
+                        className={cn(
+                          'min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors',
+                          selected
+                            ? 'border-primary bg-primary/10 text-foreground'
+                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        )}
+                      >
+                        {t(grp.labelKey)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
+          name='fullName'
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('registration.fullName')}</FormLabel>
+              <FormControl>
+                <Input
+                  autoComplete='name'
+                  data-testid='signup-fullname'
+                  placeholder={t('registration.fullNamePlaceholder')}
+                  className='bg-background h-10'
+                  {...field}
+                />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
 
         <FormField
           control={form.control}
