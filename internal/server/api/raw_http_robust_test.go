@@ -1362,3 +1362,44 @@ func TestRawHTTPClientDisconnectAfter432StillAppliesFailurePolicy(t *testing.T) 
 		require.True(t, cooldown.IsZero())
 	})
 }
+
+func TestRawHTTP_ForwardSubjectStripsSpoofAndStampsIdentity(t *testing.T) {
+	var seenKeyID, seenProjID atomic.Value
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenKeyID.Store(r.Header.Get("X-Axon-Subject-Key-ID"))
+		seenProjID.Store(r.Header.Get("X-Axon-Subject-Project-ID"))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	t.Run("default strips spoofed subject headers", func(t *testing.T) {
+		f := newRawHTTPFullFixture(t, upstream, []string{"k1"}, nil)
+		req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/raw/%d/v1/catalog", f.server.URL, f.channelID), nil)
+		require.NoError(t, err)
+		req.Header.Set("X-Axon-Subject-Key-ID", "99999")
+		req.Header.Set("X-Axon-Subject-Project-ID", "88888")
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, "", seenKeyID.Load())
+		require.Equal(t, "", seenProjID.Load())
+	})
+
+	t.Run("forwardSubject overwrites spoofed headers with authenticated key identity", func(t *testing.T) {
+		f := newRawHTTPFullFixture(t, upstream, []string{"k1"}, func(s *objects.ChannelSettings) {
+			s.RawHTTP.ForwardSubject = true
+		})
+		req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/raw/%d/v1/catalog", f.server.URL, f.channelID), nil)
+		require.NoError(t, err)
+		req.Header.Set("X-Axon-Subject-Key-ID", "99999")
+		req.Header.Set("X-Axon-Subject-Project-ID", "88888")
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, "1", seenKeyID.Load())
+		require.Equal(t, "1", seenProjID.Load())
+	})
+}

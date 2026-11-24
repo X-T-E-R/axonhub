@@ -16,6 +16,7 @@ input RegistrationInviteInput {
   expiresAt: Time
   cohort: String = ""
   note: String = ""
+  code: String = ""
 }
 type GeneratedRegistrationInvite { code: String!, invite: RegistrationInvite! }
 type RegistrationGroup { id: Int!, name: String! }

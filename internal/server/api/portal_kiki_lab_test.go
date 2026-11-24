@@ -927,3 +927,133 @@ func TestLabPortal_SkillsShelfAndTelemetry(t *testing.T) {
 	require.NotContains(t, scrubbed, "0123456789.tgz")
 	require.LessOrEqual(t, len([]rune(scrubbed)), biz.KikiTelemetryMaxMessageRunes)
 }
+
+func TestLabPortal_CustomInviteCodeAndPluginArchive(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := enttest.NewEntClient(t, "sqlite3", "file:lab-custom-inv-"+uuid.NewString()+"?mode=memory&_fk=1")
+	defer db.Close()
+
+	ctx := authz.WithTestBypass(ent.NewContext(t.Context(), db))
+	cache := xcache.Config{Mode: xcache.ModeMemory}
+	system := biz.NewSystemService(biz.SystemServiceParams{Ent: db, CacheConfig: cache})
+	db.System.Create().SetKey(biz.SystemKeySecretKey).SetValue("lab-custom-jwt-secret").SaveX(ctx)
+	users := biz.NewUserService(biz.UserServiceParams{Ent: db, CacheConfig: cache})
+	projects := biz.NewProjectService(biz.ProjectServiceParams{Ent: db, CacheConfig: cache})
+	keys := biz.NewAPIKeyService(biz.APIKeyServiceParams{Ent: db, CacheConfig: cache, ProjectService: projects, KeyPrefix: "ah"})
+	defer keys.Stop()
+
+	packRoot := t.TempDir()
+	skillsDir := filepath.Join(packRoot, "skills")
+	pluginsDir := filepath.Join(packRoot, "plugins")
+	require.NoError(t, os.MkdirAll(skillsDir, 0o755))
+	require.NoError(t, os.MkdirAll(pluginsDir, 0o755))
+	pluginBytes := []byte("PK\x03\x04fake-kiki-cloud-media-zip")
+	require.NoError(t, os.WriteFile(filepath.Join(pluginsDir, "kiki-cloud-media-0.1.0.zip"), pluginBytes, 0o644))
+
+	labCfg := biz.PortalLabConfig{
+		SubscriptionSecret: "custom-inv-hmac-secret",
+		PublicOrigin:       "https://kiki.zjuam.art",
+		DataOrigin:         "https://api.zjuam.art",
+		BasePackPath:       filepath.Join(packRoot, "base.tgz"),
+		SkillsDir:          skillsDir,
+	}
+	require.NoError(t, os.WriteFile(labCfg.BasePackPath, makeTestTarGz(t, map[string]string{
+		"config/config.toml": "[providers.axon]\nbase_url = \"https://api.zjuam.art/v1\"\n[models.gemini-4-neon]\nprovider = \"axon\"\nmodel = \"gemini-4-neon\"\n",
+		"AGENTS.md":          "Skills at https://api.zjuam.art/skills\n",
+	}), 0o600))
+
+	auth := biz.NewAuthService(biz.AuthServiceParams{Ent: db, SystemService: system, UserService: users, APIKeyService: keys, PortalLab: labCfg})
+	owner := db.User.Create().SetEmail("nailong@xter.org").SetPassword("unused").SetIsOwner(true).SaveX(ctx)
+	ch := db.Channel.Create().
+		SetName("Gemini").
+		SetType(channel.TypeOpenaiResponses).
+		SetBaseURL("http://127.0.0.1:1").
+		SetCredentials(objects.ChannelCredentials{APIKey: "u"}).
+		SetSupportedModels([]string{"gemini-4-neon"}).
+		SetDefaultTestModel("gemini-4-neon").
+		SaveX(ctx)
+	channels := biz.NewChannelServiceForTest(db)
+	defer channels.Stop()
+	allowed := []string{"gemini-4-neon"}
+	group := db.Project.Create().
+		SetName("课题组核心池").
+		SetProfiles(&objects.ProjectProfiles{
+			ActiveProfile: "default",
+			Profiles:      []objects.ProjectProfile{{Name: "default", ModelIDs: &allowed, ChannelIDs: []int{ch.ID}}},
+		}).
+		SaveX(ctx)
+
+	models := biz.NewModelService(biz.ModelServiceParams{Ent: db, SystemService: system, ChannelService: channels})
+	quota := biz.NewQuotaService(db, system)
+	portal := biz.NewPortalService(biz.PortalServiceParams{
+		Ent: db, Keys: keys, Models: models, Quota: quota, System: system, Auth: auth, Users: users, PortalLab: labCfg,
+	})
+	agql := gql.NewGraphqlHandlers(gql.Dependencies{Ent: db, AuthService: auth, UserService: users, ProjectService: projects, SystemService: system})
+	authHandlers := NewAuthHandlers(AuthHandlersParams{AuthService: auth})
+	skillHandlers := NewPortalSkillsHandlers(PortalSkillsHandlersParams{PortalService: portal})
+
+	router := gin.New()
+	router.Use(middleware.WithEntClient(db))
+	router.POST("/admin/auth/signup", authHandlers.SignUp)
+	router.GET("/api/plugins/:filename", skillHandlers.DownloadPlugin)
+	router.GET("/install.sh", skillHandlers.RedirectInstallScript)
+	router.POST("/admin/graphql", middleware.WithJWTAuth(auth), middleware.WithLegacyUser(), middleware.WithProjectID(), func(c *gin.Context) { agql.Graphql.ServeHTTP(c.Writer, c.Request) })
+
+	adminToken, err := auth.GenerateJWTToken(ctx, owner)
+	require.NoError(t, err)
+	doGQL := func(query string) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(map[string]any{"query": query})
+		req := httptest.NewRequest(http.MethodPost, "/admin/graphql", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+adminToken)
+		req.Header.Set("X-Project-ID", fmt.Sprintf("gid://axonhub/Project/%d", group.ID))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	require.Equal(t, http.StatusOK, doGQL(`mutation{setInvitationRegistration(enabled:true)}`).Code)
+	invRec := doGQL(fmt.Sprintf(`mutation{createRegistrationInvite(input:{projectID:%d,code:"amgroup_in_zju",maxUses:100,cohort:"lab-core"}){code invite{maxUses usedUses cohort}}}`, group.ID))
+	require.Equal(t, http.StatusOK, invRec.Code, invRec.Body.String())
+	require.Contains(t, invRec.Body.String(), `"code":"amgroup_in_zju"`)
+	require.Contains(t, invRec.Body.String(), `"maxUses":100`)
+
+	// Sign up with amgroup_in_zju succeeds!
+	supBody, _ := json.Marshal(map[string]any{
+		"email":           "member1@zju.edu.cn",
+		"password":        "UniqueLabPass2026!",
+		"confirmPassword": "UniqueLabPass2026!",
+		"firstName":       "Ming",
+		"lastName":        "Li",
+		"inviteCode":      "amgroup_in_zju",
+	})
+	supReq := httptest.NewRequest(http.MethodPost, "/admin/auth/signup", bytes.NewReader(supBody))
+	supReq.Header.Set("Content-Type", "application/json")
+	supRec := httptest.NewRecorder()
+	router.ServeHTTP(supRec, supReq)
+	require.Equal(t, http.StatusCreated, supRec.Code, supRec.Body.String())
+
+	// Plugin zip download + traversal rejection + /install.sh redirect
+	pReq := httptest.NewRequest(http.MethodGet, "/api/plugins/kiki-cloud-media-0.1.0.zip", nil)
+	pRec := httptest.NewRecorder()
+	router.ServeHTTP(pRec, pReq)
+	require.Equal(t, http.StatusOK, pRec.Code)
+	require.Equal(t, pluginBytes, pRec.Body.Bytes())
+	require.NotEmpty(t, pRec.Header().Get("ETag"))
+
+	badReq := httptest.NewRequest(http.MethodGet, "/api/plugins/..%2Fbase.tgz", nil)
+	badRec := httptest.NewRecorder()
+	router.ServeHTTP(badRec, badReq)
+	require.Equal(t, http.StatusNotFound, badRec.Code)
+
+	shReq := httptest.NewRequest(http.MethodGet, "/install.sh", nil)
+	shRec := httptest.NewRecorder()
+	router.ServeHTTP(shRec, shReq)
+	require.Equal(t, http.StatusOK, shRec.Code)
+	require.Contains(t, shRec.Body.String(), "/api/kiki/download/")
+
+	snap, err := biz.ParseLatestKikiReleaseForTest([]byte(`[{"tag_name":"kiki-v0.6.0-beta.4","draft":false,"prerelease":true,"html_url":"https://github.com/X-T-E-R/kiki/releases/tag/kiki-v0.6.0-beta.4","assets":[{"name":"Kiki_0.6.0-beta.4_x64-setup.exe","browser_download_url":"https://github.com/X-T-E-R/kiki/releases/download/kiki-v0.6.0-beta.4/Kiki_0.6.0-beta.4_x64-setup.exe"}]}]`))
+	require.NoError(t, err)
+	require.Equal(t, "v0.6.0-beta.4", snap.Version)
+	require.Contains(t, snap.Assets["windows-x64"], "Kiki_0.6.0-beta.4_x64-setup.exe")
+}

@@ -22,11 +22,16 @@ const maxSkillIndexBytes = 1 << 20 // 1 MiB
 var (
 	ErrSkillNotFound = errors.New("skill not found")
 
-	canonicalSkillSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	canonicalSkillSlugRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	canonicalPluginZipRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}\.zip$`)
 
 	defaultSkillsSearchDirs = []string{
 		"E:/kiki-wt/.tmp/lab-kiki-pack/skills",
 		"/opt/axonhub/lab-kiki-pack/skills",
+	}
+	defaultPluginsSearchDirs = []string{
+		"E:/kiki-wt/.tmp/lab-kiki-pack/plugins",
+		"/opt/axonhub/lab-kiki-pack/plugins",
 	}
 )
 
@@ -174,6 +179,47 @@ func (s *PortalService) PublicSkillArchive(rawSlug string) (*SkillArchiveResult,
 	}
 	return &SkillArchiveResult{
 		Slug:      slug,
+		Bytes:     raw,
+		SHA256:    digest,
+		SizeBytes: int64(len(raw)),
+		ETag:      `"sha256-` + digest[:32] + `"`,
+	}, nil
+}
+
+func (c PortalLabConfig) resolvePluginsDir() string {
+	if sd := c.resolveSkillsDir(); sd != "" {
+		sibling := filepath.Join(filepath.Dir(sd), "plugins")
+		if st, err := os.Stat(sibling); err == nil && st.IsDir() {
+			return sibling
+		}
+	}
+	for _, candidate := range defaultPluginsSearchDirs {
+		if st, err := os.Stat(candidate); err == nil && st.IsDir() {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// PublicPluginArchive serves an allowlisted `.zip` Kiki plugin bundle from the
+// confined `plugins/` sibling directory with os.OpenRoot traversal protection.
+func (s *PortalService) PublicPluginArchive(rawFilename string) (*SkillArchiveResult, error) {
+	filename := strings.TrimSpace(rawFilename)
+	if !canonicalPluginZipRe.MatchString(filename) || strings.Contains(filename, "..") {
+		return nil, ErrSkillNotFound
+	}
+	dir := s.portalLab.resolvePluginsDir()
+	if dir == "" {
+		return nil, ErrSkillNotFound
+	}
+	raw, _, err := readConfinedRegularFile(dir, filename, maxBasePackCompressedBytes)
+	if err != nil {
+		return nil, ErrSkillNotFound
+	}
+	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	return &SkillArchiveResult{
+		Slug:      strings.TrimSuffix(filename, ".zip"),
 		Bytes:     raw,
 		SHA256:    digest,
 		SizeBytes: int64(len(raw)),

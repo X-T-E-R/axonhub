@@ -135,6 +135,10 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		}
 		if handlers.PortalSkills != nil {
 			publicGroup.GET("/api/skills/:slug", handlers.PortalSkills.Serve)
+			publicGroup.GET("/api/plugins/:filename", handlers.PortalSkills.DownloadPlugin)
+			publicGroup.GET("/api/kiki/latest", handlers.PortalSkills.LatestKikiRelease)
+			publicGroup.GET("/api/kiki/download/:target", handlers.PortalSkills.DownloadKikiInstaller)
+			publicGroup.GET("/install.sh", handlers.PortalSkills.RedirectInstallScript)
 		}
 	}
 

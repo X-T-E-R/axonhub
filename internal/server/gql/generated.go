@@ -101432,8 +101432,11 @@ func (ec *executionContext) unmarshalInputRegistrationInviteInput(ctx context.Co
 	if _, present := asMap["note"]; !present {
 		asMap["note"] = ""
 	}
+	if _, present := asMap["code"]; !present {
+		asMap["code"] = ""
+	}
 
-	fieldsInOrder := [...]string{"projectID", "maxUses", "expiresAt", "cohort", "note"}
+	fieldsInOrder := [...]string{"projectID", "maxUses", "expiresAt", "cohort", "note", "code"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -101475,6 +101478,13 @@ func (ec *executionContext) unmarshalInputRegistrationInviteInput(ctx context.Co
 				return it, err
 			}
 			it.Note = data
+		case "code":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("code"))
+			data, err := ec.unmarshalOString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Code = data
 		}
 	}
 

@@ -137,6 +137,7 @@ type ChannelRawHTTP struct {
 	AuthHeader        string   `json:"authHeader,omitempty"`
 	SafeReplayPaths   []string `json:"safeReplayPaths,omitempty"`
 	Opaque403Recovery *bool    `json:"opaque403Recovery,omitempty"`
+	ForwardSubject    bool     `json:"forwardSubject,omitempty"`
 }
 
 type ChannelSettings struct {

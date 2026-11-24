@@ -139,19 +139,16 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 func DefaultPortalOnboarding() *objects.PortalOnboardingSettings {
 	return &objects.PortalOnboardingSettings{
 		HeroTitle:    "课题组 Kiki 统一接入与使用手册",
-		HeroSubtitle: "一条专属订阅链接自动配齐全部模型、学术检索、Office 套件与每日热更新，校园网直连免代理。",
-		// Leave download links empty until the operator configures real platform
-		// installer URLs in Admin Portal Settings.
-		Downloads: []*objects.PortalDownloadLink{},
+		HeroSubtitle: "一条专属订阅链接自动配齐全部模型、学术检索、云控多模态媒体（生图 / TTS / 3D）、Office 套件与每日热更新，校园网直连免代理。",
+		Downloads: DefaultAutoSyncedDownloads(),
 		QuickstartSteps: []*objects.PortalOnboardingStep{
 			{
-				Title:       "安装并打开 Kiki 桌面端或 CLI",
-				Description: "下载对应系统版本完成安装（Windows 需装有 Git for Windows），无需手动填写任何 API 地址或搜索密钥。",
+				Title:       "安装并打开 Kiki 客户端",
+				Description: "下载对应系统桌面版完成安装（Windows 需装有 Git for Windows），无需手动填写任何 API 地址或搜索密钥。",
 			},
 			{
 				Title:       "一键导入你的专属课题组订阅",
-				Description: "点击上方「一键唤起 Kiki 导入」按钮，或在终端执行复制的订阅命令。",
-				Code:        `kiki space subscribe "https://kiki.zjuam.art/api/sub/<your_sub_token>.tgz"`,
+				Description: "点击上方「一键导入到 Kiki」直接唤起桌面端订阅弹窗（可按需勾选部分模块，或选择仅一次性导入），也可在 Kiki「设置 → 订阅与配置」粘贴订阅链接。",
 			},
 			{
 				Title:       "开始使用并保持自动同步",
@@ -172,7 +169,7 @@ func DefaultPortalOnboarding() *objects.PortalOnboardingSettings {
 				Description: "Kiki 弹出「收到一条消息」卡片后，目标选「角色：Kiki」并勾上「同时设为日常会话」，点击「绑定」即可随时在手机微信查文献、跑代码与收通知。",
 			},
 		},
-		SkillsHint: "无需手动解压搬运，在技能架复制安装口令直接发给 Kiki，即可自动校验 SHA256 并安装到你的个人 skills 目录。",
+		SkillsHint: "无需手动解压搬运，在技能架复制安装口令直接发给 Kiki 即可校验 SHA256 自动装入个人目录；云控多模态媒体生成（CPR GPT Image 2.6 / 阿里云百炼作图、ElevenLabs / 百炼语音 TTS、Tripo 三维模型）复用同一把网关密钥，调用前自动拉取最新在线模型目录。",
 	}
 }
 
@@ -188,8 +185,8 @@ func DefaultPortalGuides() []*objects.PortalDocument {
 ## 3 步完成课题组 Kiki 配置
 
 1. **安装 Kiki 客户端**：在门户首页下载对应系统安装包并启动（Windows 需安装 Git for Windows；macOS 若遇拦截执行 ` + "`xattr -dr com.apple.quarantine /Applications/Kiki.app`" + `）。
-2. **导入专属动态订阅**：在门户点击「一键唤起 Kiki」或执行复制的订阅命令，单把网关密钥自动激活全部授权模型、原生双路学术搜索（Exa + Tavily）与官方 ` + "`kiki-office`" + ` 插件。
-3. **自动同步不丢个人设置**：Kiki 会通过 ` + "`ETag`" + ` 自动同步管理员后台的模型与配置更新，同时完整保留你本地修改的默认模型与主题字号。
+2. **导入专属动态订阅**：在门户点击「一键唤起 Kiki」或执行复制的订阅命令，单把网关密钥自动激活全部授权模型、原生双路学术搜索（Exa + Tavily）、云控多模态媒体通道与官方 ` + "`kiki-office`" + ` 插件。
+3. **自动同步与云控媒体热更**：Kiki 通过 ` + "`ETag`" + ` 自动同步后台模型与配置更新（保留你本地修改的默认模型与字号）；需要生图（CPR GPT Image 2.6 / 阿里云百炼）、语音合成（ElevenLabs / 百炼 TTS）或三维 ` + "`.glb`" + ` 模型生成时，安装对应云控媒体插件/技能即可在调用前实时发现最新在线模型。
 
 > **安全提示**：你的专属订阅链接内含个人 API 凭证，请勿转发给他人。如不慎泄露，可在门户随时点击「重置订阅链接」一键吊销旧链接。
 `),

@@ -26,6 +26,7 @@ type RegistrationInviteInput struct {
 	ExpiresAt *time.Time `json:"expiresAt"`
 	Cohort    string     `json:"cohort"`
 	Note      string     `json:"note"`
+	Code      string     `json:"code"`
 }
 
 type GeneratedRegistrationInvite struct {

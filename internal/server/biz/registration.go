@@ -82,6 +82,20 @@ func inviteDigest(code string) string {
 	return hex.EncodeToString(digest[:])
 }
 
+func isValidInviteCodeToken(code string) bool {
+	if len(code) < 4 || len(code) > 128 {
+		return false
+	}
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !isAlphaNum && c != '_' && c != '-' && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
 func inviteDTO(row *ent.RegistrationInvite) *objects.RegistrationInvite {
 	status := "valid"
 	switch {
@@ -137,11 +151,18 @@ func (s *AuthService) CreateRegistrationInvite(ctx context.Context, input object
 	if err != nil || ValidatePortalGroup(g) != nil {
 		return nil, fmt.Errorf("group unavailable")
 	}
-	random := make([]byte, 32)
-	if _, err := rand.Read(random); err != nil {
-		return nil, err
+	code := strings.TrimSpace(input.Code)
+	if code != "" {
+		if !isValidInviteCodeToken(code) {
+			return nil, fmt.Errorf("custom invite code must be 4-128 characters using letters, digits, '_', '-', or '.'")
+		}
+	} else {
+		random := make([]byte, 32)
+		if _, err := rand.Read(random); err != nil {
+			return nil, err
+		}
+		code = "axinv_" + base64.RawURLEncoding.EncodeToString(random)
 	}
-	code := "axinv_" + base64.RawURLEncoding.EncodeToString(random)
 	row, err := client.RegistrationInvite.Create().
 		SetDigest(inviteDigest(code)).
 		SetProjectID(g.ID).
@@ -152,6 +173,9 @@ func (s *AuthService) CreateRegistrationInvite(ctx context.Context, input object
 		SetNote(note).
 		Save(ctx)
 	if err != nil {
+		if ent.IsConstraintError(err) {
+			return nil, fmt.Errorf("invitation code already exists")
+		}
 		return nil, err
 	}
 	row.Edges.Project = g
@@ -197,7 +221,8 @@ func (s *AuthService) RegisterWithInvite(ctx context.Context, input objects.Regi
 	if err != nil || email.Address != input.Email || len(input.Email) > 254 || input.FirstName == "" || input.LastName == "" || len(input.FirstName) > 128 || len(input.LastName) > 128 || utf8.RuneCountInString(input.Password) < 8 || len(input.Password) > 72 || input.Password != input.ConfirmPassword || input.Password == OIDC_ONLY_PLACEHOLDER {
 		return ErrRegistrationInput
 	}
-	if len(input.InviteCode) != 49 || !strings.HasPrefix(input.InviteCode, "axinv_") {
+	input.InviteCode = strings.TrimSpace(input.InviteCode)
+	if !isValidInviteCodeToken(input.InviteCode) {
 		return ErrRegistrationInvite
 	}
 	enabled, err := s.InvitationRegistrationEnabled(ctx)

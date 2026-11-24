@@ -165,11 +165,15 @@ func (h *RawHTTPHandlers) Proxy(c *gin.Context) {
 			for _, name := range middleware.DefaultAPIKeyConfig.Headers {
 				p.Out.Header.Del(name)
 			}
-			for _, name := range []string{"Connection", "Upgrade", "Te", "Cookie", "X-Project-ID", "X-Channel-ID", "X-Forwarded-Host", "X-Forwarded-For", "X-Forwarded-Proto", "Forwarded"} {
+			for _, name := range []string{"Connection", "Upgrade", "Te", "Cookie", "X-Project-ID", "X-Channel-ID", "X-Forwarded-Host", "X-Forwarded-For", "X-Forwarded-Proto", "Forwarded", "X-Axon-Subject-Key-ID", "X-Axon-Subject-Project-ID"} {
 				p.Out.Header.Del(name)
 			}
 			p.Out.Header.Del("Ah-Request-Id")
 			p.Out.Header.Set(httpclient.ClientRequestIDHeader, c.Request.Header.Get(httpclient.ClientRequestIDHeader))
+			if raw.ForwardSubject && key != nil {
+				p.Out.Header.Set("X-Axon-Subject-Key-ID", strconv.Itoa(key.ID))
+				p.Out.Header.Set("X-Axon-Subject-Project-ID", strconv.Itoa(key.ProjectID))
+			}
 			setRawHTTPAuth(p.Out.Header, raw.AuthType, raw.AuthHeader, initialAttempt.Key)
 		},
 		ModifyResponse: func(r *http.Response) error {
