@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpRight,
   Check,
@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import {
   ROTATE_SUBSCRIPTION_MUTATION,
+  fetchLatestKikiRelease,
   portalRequest,
   type PortalDocument,
   type PortalOnboardingSettings,
@@ -33,12 +34,13 @@ import {
   type PortalSubscriptionView,
 } from './data';
 import {
+  DEFAULT_KIKI_RELEASES_URL,
   buildKikiSubscribeSchemeURL,
   buildOSInstallCommand,
-  filterDownloadsByOS,
   interpolateSubscriptionCommand,
   isSubscriptionDependentCommand,
   maskSubscriptionURL,
+  resolveOSDownloads,
   type PortalOSTarget,
 } from './portal-helpers';
 
@@ -50,6 +52,7 @@ interface OnboardingSpineProps {
   subscription?: PortalSubscriptionView;
   subscriptionLoading?: boolean;
   subscriptionError?: Error | null;
+  hideSkillsHint?: boolean;
 }
 
 const OS_TABS: { id: PortalOSTarget; labelKey: string }[] = [
@@ -66,6 +69,7 @@ export function OnboardingSpine({
   subscription,
   subscriptionLoading,
   subscriptionError,
+  hideSkillsHint = false,
 }: OnboardingSpineProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -75,6 +79,14 @@ export function OnboardingSpine({
   const [wechatOpen, setWechatOpen] = useState(false);
   const [rotateDialogOpen, setRotateDialogOpen] = useState(false);
   const [rotateKeyToo, setRotateKeyToo] = useState(false);
+
+  const latestReleaseQuery = useQuery({
+    queryKey: ['kiki-latest-release'],
+    queryFn: fetchLatestKikiRelease,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const latestRelease = latestReleaseQuery.data;
 
   const rotateMutation = useMutation({
     mutationFn: () =>
@@ -114,7 +126,9 @@ export function OnboardingSpine({
       ];
 
   const wechatSteps = onboarding?.wechatSteps ?? [];
-  const downloads = filterDownloadsByOS(onboarding?.downloads ?? [], osTab);
+  const downloads = resolveOSDownloads(onboarding?.downloads ?? [], osTab, latestRelease);
+  const latestVersion = latestRelease?.version || latestRelease?.tag || '';
+  const releasesURL = latestRelease?.releaseUrl || DEFAULT_KIKI_RELEASES_URL;
   const subURL = subscription?.subscriptionURL || '';
   const hasLiveSubscription = Boolean(callable && subURL);
   const displaySubURL = revealSubURL ? subURL : maskSubscriptionURL(subURL);
@@ -311,42 +325,77 @@ export function OnboardingSpine({
                   {/* Step 1 OS selector: Windows/macOS show GUI downloads + tip only; Linux shows terminal commands */}
                   {idx === 0 && (
                     <div className='space-y-3 pt-0.5'>
-                      <div
-                        role='tablist'
-                        aria-label={t('portal.selectPlatform')}
-                        className='bg-secondary/80 inline-flex flex-wrap items-center gap-1 rounded-lg p-1'
-                      >
-                        {OS_TABS.map((tab) => {
-                          const active = osTab === tab.id;
-                          return (
-                            <button
-                              key={tab.id}
-                              type='button'
-                              role='tab'
-                              aria-selected={active}
-                              onClick={() => setOsTab(tab.id)}
-                              className={cn(
-                                'min-h-9 rounded-md px-3 text-xs font-medium transition-colors sm:text-sm',
-                                active ? 'bg-background text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground'
-                              )}
-                            >
-                              {t(tab.labelKey)}
-                            </button>
-                          );
-                        })}
+                      <div className='flex flex-wrap items-center justify-between gap-2'>
+                        <div
+                          role='tablist'
+                          aria-label={t('portal.selectPlatform')}
+                          className='bg-secondary/80 inline-flex flex-wrap items-center gap-1 rounded-lg p-1'
+                        >
+                          {OS_TABS.map((tab) => {
+                            const active = osTab === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type='button'
+                                role='tab'
+                                aria-selected={active}
+                                onClick={() => setOsTab(tab.id)}
+                                className={cn(
+                                  'min-h-9 rounded-md px-3 text-xs font-medium transition-colors sm:text-sm',
+                                  active ? 'bg-background text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground'
+                                )}
+                              >
+                                {t(tab.labelKey)}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className='flex flex-wrap items-center gap-x-3 gap-y-1 text-xs'>
+                          <span
+                            data-testid='kiki-latest-version-badge'
+                            className='bg-secondary text-secondary-foreground inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium'
+                          >
+                            <span className='bg-primary size-1.5 rounded-full' aria-hidden='true' />
+                            <span>
+                              {latestVersion
+                                ? t('portal.kikiLatestSyncedBadge', { version: latestVersion })
+                                : t('portal.kikiLatestAutoSyncFallback')}
+                            </span>
+                          </span>
+                          <a
+                            href={releasesURL}
+                            target='_blank'
+                            rel='noopener noreferrer'
+                            data-testid='kiki-github-releases-link'
+                            className='text-muted-foreground hover:text-primary inline-flex items-center gap-0.5 underline-offset-4 transition-colors hover:underline'
+                          >
+                            <span>{t('portal.viewGithubReleases')}</span>
+                            <ArrowUpRight className='size-3.5' aria-hidden='true' />
+                          </a>
+                        </div>
                       </div>
 
                       {downloads.length > 0 && (
-                        <div className='flex flex-wrap gap-2'>
+                        <div className='flex flex-wrap gap-2.5' data-testid='kiki-download-links'>
                           {downloads.map((dl, dlIdx) => (
                             <a
                               key={`${dl.platform}-${dlIdx}`}
                               href={dl.url}
-                              target='_blank'
-                              rel='noopener noreferrer'
-                              className='border-border/80 bg-background hover:bg-secondary/70 inline-flex min-h-10 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors'
+                              target={/^https?:\/\//i.test(dl.url) ? '_blank' : undefined}
+                              rel={/^https?:\/\//i.test(dl.url) ? 'noopener noreferrer' : undefined}
+                              data-primary={dl.isPrimary ? 'true' : 'false'}
+                              className={cn(
+                                'inline-flex min-h-10 items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors',
+                                dl.isPrimary
+                                  ? 'border-primary/45 bg-primary/10 text-foreground hover:bg-primary/15'
+                                  : 'border-border/80 bg-background text-muted-foreground hover:bg-secondary/70 hover:text-foreground'
+                              )}
                             >
-                              <Download className='text-primary size-4 shrink-0' aria-hidden='true' />
+                              <Download
+                                className={cn('size-4 shrink-0', dl.isPrimary ? 'text-primary' : 'text-muted-foreground')}
+                                aria-hidden='true'
+                              />
                               <span>{dl.label}</span>
                               {dl.note && <span className='text-muted-foreground text-xs font-normal'>· {dl.note}</span>}
                             </a>
@@ -487,7 +536,7 @@ export function OnboardingSpine({
           </Collapsible>
         )}
 
-        {onboarding?.skillsHint && (
+        {!hideSkillsHint && onboarding?.skillsHint && (
           <div className='flex flex-wrap items-center justify-between gap-3 text-sm'>
             <p className='text-muted-foreground max-w-[36ic] text-xs leading-relaxed sm:text-sm'>{onboarding.skillsHint}</p>
             <Link

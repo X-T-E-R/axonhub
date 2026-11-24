@@ -360,12 +360,14 @@ const {
   buildKikiSubscribeSchemeURL,
   buildOSInstallCommand,
   filterDownloadsByOS,
+  resolveOSDownloads,
   resolveGatewayDataOrigin,
   toQuotaBarWindows,
   deriveSeriesCapabilities,
   extractSeriesContextBadge,
   groupModelSeries,
   buildBatchSkillInstallPrompt,
+  selectFeaturedSkills,
   formatSkillSize,
 } = load('features/portal/portal-helpers.ts');
 
@@ -437,6 +439,57 @@ test('model capability derivation and tier/family grouping stay data-driven', ()
     groupModelSeries(sample, 'family').map((g) => g.key),
     ['google', 'openai', 'open_coding']
   );
+});
+
+test('resolveOSDownloads guarantees GitHub auto-synced Kiki downloads and distinguishes primary installers from helper links', () => {
+  const latest = {
+    tag: 'kiki-v0.6.0-beta.3',
+    version: 'v0.6.0-beta.3',
+    prerelease: true,
+    publishedAt: '2026-11-25T00:00:00Z',
+    releaseUrl: 'https://github.com/X-T-E-R/kiki/releases/tag/kiki-v0.6.0-beta.3',
+    assets: {},
+  };
+  const winFallback = resolveOSDownloads([], 'windows', latest);
+  assert.equal(winFallback.length, 1);
+  assert.equal(winFallback[0].url, '/api/kiki/download/windows-x64');
+  assert.equal(winFallback[0].isPrimary, true);
+  assert.match(winFallback[0].note, /v0\.6\.0-beta\.3/);
+
+  const macFallback = resolveOSDownloads([], 'macos', latest);
+  assert.deepEqual(
+    macFallback.map((d) => d.url),
+    ['/api/kiki/download/macos-arm64', '/api/kiki/download/macos-x64']
+  );
+
+  // When admin configures Git for Windows + Kiki Desktop, Kiki stays primary ahead of helper link
+  const mixed = resolveOSDownloads(
+    [
+      { platform: 'windows', label: 'Git for Windows', url: 'https://git-scm.com/downloads/win', note: '前置依赖' },
+      { platform: 'windows', label: 'Kiki Desktop (Windows x64)', url: '/api/kiki/download/windows-x64', note: '最新版' },
+    ],
+    'windows',
+    latest
+  );
+  assert.equal(mixed[0].label, 'Kiki Desktop (Windows x64)');
+  assert.equal(mixed[0].isPrimary, true);
+  assert.equal(mixed[1].label, 'Git for Windows');
+  assert.equal(mixed[1].isPrimary, false);
+});
+
+test('selectFeaturedSkills highlights aigc-detector and core lab skills strictly from live data', () => {
+  const live = [
+    { slug: 'misc-tool', name: 'Misc', summary: '', category: 'Other', tags: [], version: '1.0.0', sizeBytes: 100, sha256: '1', downloadURL: '/a', aiInstallPrompt: 'p' },
+    { slug: 'nb-writing', name: 'NB Writing', summary: '', category: '写作', tags: ['推荐'], version: '1.0.0', sizeBytes: 100, sha256: '2', downloadURL: '/b', aiInstallPrompt: 'p' },
+    { slug: 'aigc-detector', name: 'AIGC Detector', summary: '', category: '检测', tags: ['推荐'], version: '1.0.0', sizeBytes: 100, sha256: '3', downloadURL: '/c', aiInstallPrompt: 'p' },
+    { slug: 'paper-search', name: 'Paper Search', summary: '', category: '文献', tags: ['推荐'], version: '1.0.0', sizeBytes: 100, sha256: '4', downloadURL: '/d', aiInstallPrompt: 'p' },
+    { slug: 'parametric-cad', name: 'CAD', summary: '', category: 'CAD', tags: ['推荐'], version: '1.0.0', sizeBytes: 100, sha256: '5', downloadURL: '/e', aiInstallPrompt: 'p' },
+  ];
+  assert.deepEqual(
+    selectFeaturedSkills(live, 4).map((s) => s.slug),
+    ['aigc-detector', 'paper-search', 'nb-writing', 'parametric-cad']
+  );
+  assert.deepEqual(selectFeaturedSkills([], 4), []);
 });
 
 test('batch skill install prompt lists every selected archive URL and SHA256 in one pasteable instruction', () => {

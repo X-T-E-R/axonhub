@@ -223,6 +223,15 @@ export async function portalRequest<T>(query: string, variables?: Record<string,
   return body.data as T;
 }
 
+export interface KikiLatestRelease {
+  tag: string;
+  version: string;
+  prerelease: boolean;
+  publishedAt: string;
+  releaseUrl: string;
+  assets: Record<string, string>;
+}
+
 export async function fetchPublicSkillsIndex(): Promise<PortalSkillItem[]> {
   const response = await fetch('/api/skills/index.json', { cache: 'no-store' });
   if (!response.ok) {
@@ -230,6 +239,25 @@ export async function fetchPublicSkillsIndex(): Promise<PortalSkillItem[]> {
   }
   const data = (await response.json()) as { skills?: PortalSkillItem[] };
   return Array.isArray(data?.skills) ? data.skills : [];
+}
+
+export async function fetchLatestKikiRelease(): Promise<KikiLatestRelease | null> {
+  try {
+    const response = await fetch('/api/kiki/latest', { cache: 'no-store' });
+    if (!response.ok) return null;
+    const data = (await response.json()) as Partial<KikiLatestRelease>;
+    if (!data || (!data.version && !data.tag && !data.assets)) return null;
+    return {
+      tag: data.tag || '',
+      version: data.version || data.tag || '',
+      prerelease: Boolean(data.prerelease),
+      publishedAt: data.publishedAt || '',
+      releaseUrl: data.releaseUrl || 'https://github.com/X-T-E-R/kiki/releases',
+      assets: data.assets && typeof data.assets === 'object' ? data.assets : {},
+    };
+  } catch {
+    return null;
+  }
 }
 
 export const IDENTITY_QUERY = `query PortalIdentity { me { id email firstName lastName preferLanguage accessMode avatar hasPassword cohort } }`;

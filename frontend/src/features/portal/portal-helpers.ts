@@ -1,5 +1,9 @@
-import type { PortalDownloadLink, PortalQuotaWindow, PortalSeriesQuota, PortalSkillItem } from './data';
+import type { KikiLatestRelease, PortalDownloadLink, PortalQuotaWindow, PortalSeriesQuota, PortalSkillItem } from './data';
 import type { ChannelQuotaWindow } from '@/features/channels/data/schema';
+
+export interface ResolvedPortalDownload extends PortalDownloadLink {
+  isPrimary: boolean;
+}
 
 export type PortalOSTarget = 'windows' | 'macos' | 'linux';
 export type ModelCapabilityTag = 'daily' | 'multimodal' | 'reasoning' | 'coding' | 'long_context' | 'fast';
@@ -117,6 +121,125 @@ export function filterDownloadsByOS(downloads: PortalDownloadLink[], os: PortalO
     linux: /^(linux|ubuntu|debian|centos|fedora|rhel|arch|gpu|server)([-_ ].*)?$/i,
   };
   return downloads.filter((d) => platformMatchers[os].test(d.platform.trim()));
+}
+
+export const DEFAULT_KIKI_RELEASES_URL = 'https://github.com/X-T-E-R/kiki/releases';
+
+/**
+ * Resolves the downloadable installers for the selected OS tab.
+ * Always guarantees GitHub-synced `/api/kiki/download/*` installers are present
+ * even if admin `onboarding.downloads` is empty, while preserving custom admin
+ * mirrors or helper links (e.g. Git for Windows) with clear primary/secondary priority.
+ */
+export function resolveOSDownloads(
+  configuredDownloads: PortalDownloadLink[],
+  os: PortalOSTarget,
+  latestRelease?: KikiLatestRelease | null
+): ResolvedPortalDownload[] {
+  const matched = filterDownloadsByOS(configuredDownloads, os);
+  const versionTag = latestRelease?.version || latestRelease?.tag || '';
+
+  const fallbackByOS: Record<PortalOSTarget, ResolvedPortalDownload[]> = {
+    windows: [
+      {
+        platform: 'windows',
+        label: 'Kiki Desktop (Windows x64)',
+        url: '/api/kiki/download/windows-x64',
+        note: versionTag || 'GitHub 最新版',
+        isPrimary: true,
+      },
+    ],
+    macos: [
+      {
+        platform: 'macos',
+        label: 'Kiki Desktop (macOS Apple Silicon)',
+        url: '/api/kiki/download/macos-arm64',
+        note: versionTag ? `M1–M4 · ${versionTag}` : 'M1–M4',
+        isPrimary: true,
+      },
+      {
+        platform: 'macos',
+        label: 'Kiki Desktop (macOS Intel)',
+        url: '/api/kiki/download/macos-x64',
+        note: 'x64',
+        isPrimary: false,
+      },
+    ],
+    linux: [
+      {
+        platform: 'linux',
+        label: 'Kiki Desktop (.deb)',
+        url: '/api/kiki/download/linux-deb',
+        note: versionTag ? `Ubuntu/Debian · ${versionTag}` : 'Ubuntu / Debian',
+        isPrimary: false,
+      },
+    ],
+  };
+
+  if (matched.length === 0) {
+    return fallbackByOS[os];
+  }
+
+  const isKikiAsset = (d: PortalDownloadLink) => /\/api\/kiki\/download\/|\bkiki\b/i.test(`${d.url} ${d.label}`);
+  const hasKikiInstaller = matched.some(isKikiAsset);
+
+  const annotated: ResolvedPortalDownload[] = matched.map((d) => ({
+    ...d,
+    isPrimary: isKikiAsset(d) && os !== 'linux',
+  }));
+
+  if (!hasKikiInstaller) {
+    return [...fallbackByOS[os], ...annotated];
+  }
+
+  // Sort primary Kiki installers ahead of auxiliary helper downloads (e.g. Git for Windows)
+  return annotated.sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
+}
+
+const SPOTLIGHT_SKILL_PRIORITY = [
+  'aigc-detector',
+  'paper-search',
+  'nb-writing',
+  'cloud-media',
+  'parametric-cad',
+  'paper-preflight',
+];
+
+/**
+ * Selects up to `limit` featured spotlight skills purely from live backend skills,
+ * prioritizing flagship research & media skills without fabricating entries.
+ */
+export function selectFeaturedSkills(skills: PortalSkillItem[], limit = 4): PortalSkillItem[] {
+  if (!skills.length || limit <= 0) return [];
+  const chosen: PortalSkillItem[] = [];
+  const seen = new Set<string>();
+
+  for (const slug of SPOTLIGHT_SKILL_PRIORITY) {
+    const found = skills.find((s) => s.slug === slug);
+    if (found && !seen.has(found.slug)) {
+      chosen.push(found);
+      seen.add(found.slug);
+      if (chosen.length >= limit) return chosen;
+    }
+  }
+
+  for (const skill of skills) {
+    if (seen.has(skill.slug)) continue;
+    if ((skill.tags || []).some((tag) => /推荐|featured|hot/i.test(tag))) {
+      chosen.push(skill);
+      seen.add(skill.slug);
+      if (chosen.length >= limit) return chosen;
+    }
+  }
+
+  for (const skill of skills) {
+    if (seen.has(skill.slug)) continue;
+    chosen.push(skill);
+    seen.add(skill.slug);
+    if (chosen.length >= limit) return chosen;
+  }
+
+  return chosen;
 }
 
 /**

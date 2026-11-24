@@ -8,11 +8,13 @@ import {
   CONTENT_QUERY,
   DASHBOARD_QUERY,
   POOL_QUOTAS_QUERY,
+  SKILLS_QUERY,
   SUBSCRIPTION_QUERY,
   type PortalContent,
   type PortalDashboard,
   type PortalKey,
   type PortalSeriesQuota,
+  type PortalSkillItem,
   type PortalSubscriptionView,
   usePortalCurrency,
   usePortalQuery,
@@ -20,6 +22,7 @@ import {
 import { PortalEmpty, PortalError, usePortalGroup } from './layout';
 import { OnboardingSpine } from './onboarding-spine';
 import { PoolQuotaLedger } from './pool-quota-ledger';
+import { SkillsSpotlight } from './skills-spotlight';
 
 export function KeyQuota({ item }: { item: PortalKey }) {
   const { t, i18n } = useTranslation();
@@ -73,6 +76,7 @@ export default function PortalOverview() {
     { projectID: group?.id },
     !!group?.member
   );
+  const skillsQuery = usePortalQuery<{ skills: PortalSkillItem[] }>('skills', SKILLS_QUERY, {}, true);
   const stats = usePortalQuery<{ dashboard: PortalDashboard }>(
     'dashboard',
     DASHBOARD_QUERY,
@@ -129,7 +133,11 @@ export default function PortalOverview() {
         subscription={subscription.data?.subscription}
         subscriptionLoading={subscription.isLoading}
         subscriptionError={subscription.error instanceof Error ? subscription.error : null}
+        hideSkillsHint={(skillsQuery.data?.skills.length ?? 0) > 0}
       />
+
+      {/* Warm Inset Editorial Skills Spotlight (Featured AIGC Detector, SCI Search, Writing & Media) */}
+      <SkillsSpotlight skills={skillsQuery.data?.skills ?? []} />
 
       {/* Dynamic Model Series Guide & Cropped Quota Ledger */}
       <section aria-labelledby='portal-quotas-heading' className='space-y-4'>
