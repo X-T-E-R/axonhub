@@ -6,6 +6,38 @@ import tailwindcss from '@tailwindcss/vite';
 import tanstackRouter from '@tanstack/router-plugin/vite';
 
 // https://vite.dev/config/
+const proxyConfig = {
+  '/api': {
+    target: process.env.VITE_API_URL || 'http://localhost:8090',
+    changeOrigin: true,
+  },
+  '/portal/oidc': {
+    target: process.env.VITE_API_URL || 'http://localhost:8090',
+    changeOrigin: true,
+  },
+  '/portal/graphql': {
+    target: process.env.VITE_API_URL || 'http://localhost:8090',
+    changeOrigin: true,
+  },
+  '/admin': {
+    target: process.env.VITE_API_URL || 'http://localhost:8090',
+    changeOrigin: true,
+  },
+  '/oauth': {
+    target: process.env.VITE_API_URL || 'http://localhost:8090',
+    changeOrigin: true,
+    bypass: (req: { url?: string }) => {
+      if (req.url?.includes('idp-callback')) {
+        return req.url;
+      }
+    },
+  },
+  '/v1': {
+    target: process.env.VITE_API_URL || 'http://localhost:8090',
+    changeOrigin: true,
+  },
+};
+
 export default defineConfig({
   plugins: [
     tanstackRouter({
@@ -13,51 +45,20 @@ export default defineConfig({
       autoCodeSplitting: true,
     }),
     react(),
-    // React table does not work with react-compiler, disable for now.
-    // react({
-    //   babel: {
-    //     plugins: ['babel-plugin-react-compiler'],
-    //   },
-    // }),
     tailwindcss(),
   ],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
-
-      // fix loading all icon chunks in dev mode
-      // https://github.com/tabler/tabler-icons/issues/1233
       '@tabler/icons-react': '@tabler/icons-react/dist/esm/icons/index.mjs',
     },
   },
   server: {
     port: process.env.VITE_PORT ? parseInt(process.env.VITE_PORT) : 5173,
-    proxy: {
-      '/portal/oidc': {
-        target: process.env.VITE_API_URL || 'http://localhost:8090',
-        changeOrigin: true,
-      },
-      '/portal/graphql': {
-        target: process.env.VITE_API_URL || 'http://localhost:8090',
-        changeOrigin: true,
-      },
-      '/admin': {
-        target: process.env.VITE_API_URL || 'http://localhost:8090',
-        changeOrigin: true,
-      },
-      '/oauth': {
-        target: process.env.VITE_API_URL || 'http://localhost:8090',
-        changeOrigin: true,
-        bypass: (req) => {
-          if (req.url?.includes('idp-callback')) {
-            return req.url;
-          }
-        },
-      },
-      '/v1': {
-        target: process.env.VITE_API_URL || 'http://localhost:8090',
-        changeOrigin: true,
-      },
-    },
+    proxy: proxyConfig,
+  },
+  preview: {
+    port: process.env.VITE_PORT ? parseInt(process.env.VITE_PORT) : 4173,
+    proxy: proxyConfig,
   },
 });

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { graphqlRequest, GraphQLRequestError } from '@/gql/graphql';
 import { toast } from 'sonner';
-import { getTokenFromStorage } from '@/stores/authStore';
+import { getTokenFromStorage, useAuthStore } from '@/stores/authStore';
 import i18n from '@/lib/i18n';
 import { useErrorHandler } from '@/hooks/use-error-handler';
 import type { ChannelFailurePolicy, ProxyConfig } from '@/features/channels/data/schema';
@@ -517,10 +517,13 @@ export interface ClearCachePayload {
 // Hooks
 export function useBrandSettings(options?: { enabled?: boolean }) {
   const { handleError } = useErrorHandler();
+  const accessToken = useAuthStore((state) => state.auth.accessToken);
+  const accessMode = useAuthStore((state) => state.auth.user?.accessMode);
+  const canQueryAdmin = Boolean(accessToken) && accessMode !== 'portal';
 
   return useQuery({
     queryKey: ['brandSettings'],
-    enabled: options?.enabled,
+    enabled: (options?.enabled ?? true) && canQueryAdmin,
     queryFn: async () => {
       try {
         const data = await graphqlRequest<{ brandSettings: BrandSettings }>(BRAND_SETTINGS_QUERY);
@@ -560,6 +563,7 @@ export function useUpdateBrandSettings() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['brandSettings'] });
+      queryClient.invalidateQueries({ queryKey: ['systemStatus'] });
       toast.success(i18n.t('common.success.systemUpdated'));
     },
     onError: () => {

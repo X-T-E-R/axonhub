@@ -16,6 +16,7 @@ import {
   usePortalQuery,
 } from './data';
 import { usePortalGroup } from './layout';
+import { resolveGatewayDataOrigin } from './portal-helpers';
 import { accessTemplates } from './templates';
 
 export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[]; initialModel?: PortalModel; channelID?: string }) {
@@ -54,7 +55,7 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
   const templates = model ? accessTemplates(model) : [];
   const template = templates.find((tpl) => tpl.id === templateID) || templates[0];
   const selectedKey = enabledKeys.find((k) => k.id === keyID);
-  const base = window.location.origin;
+  const base = resolveGatewayDataOrigin(window.location.origin);
   async function copyCode() {
     try {
       const { revealKey } = selectedKey

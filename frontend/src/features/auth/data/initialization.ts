@@ -6,6 +6,8 @@ import i18n from '@/lib/i18n';
 
 export interface SystemStatus {
   isInitialized: boolean;
+  brandName?: string;
+  brandLogo?: string;
 }
 
 export interface InitializeSystemInput {

@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as SkillsRouteImport } from './routes/skills'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedPermissionRouteImport } from './routes/_authenticated/permission'
@@ -46,6 +47,8 @@ import { Route as AuthenticatedSettingsNotificationsRouteImport } from './routes
 import { Route as AuthenticatedSettingsDisplayRouteImport } from './routes/_authenticated/settings/display'
 import { Route as AuthenticatedSettingsAppearanceRouteImport } from './routes/_authenticated/settings/appearance'
 import { Route as AuthenticatedRequestsRequestIdRouteImport } from './routes/_authenticated/requests/$requestId'
+import { Route as AuthenticatedPortalSkillsRouteImport } from './routes/_authenticated/portal/skills'
+import { Route as AuthenticatedPortalProfileRouteImport } from './routes/_authenticated/portal/profile'
 import { Route as AuthenticatedPortalModelsRouteImport } from './routes/_authenticated/portal/models'
 import { Route as AuthenticatedPortalKeysRouteImport } from './routes/_authenticated/portal/keys'
 import { Route as AuthenticatedPortalGuidesRouteImport } from './routes/_authenticated/portal/guides'
@@ -63,6 +66,11 @@ import { Route as AuthenticatedProjectTracesTraceIdRouteImport } from './routes/
 import { Route as AuthenticatedProjectThreadsThreadIdRouteImport } from './routes/_authenticated/project/threads/$threadId'
 import { Route as AuthenticatedProjectRequestsRequestIdRouteImport } from './routes/_authenticated/project/requests/$requestId'
 
+const SkillsRoute = SkillsRouteImport.update({
+  id: '/skills',
+  path: '/skills',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
@@ -268,6 +276,18 @@ const AuthenticatedRequestsRequestIdRoute =
     path: '/requests/$requestId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedPortalSkillsRoute =
+  AuthenticatedPortalSkillsRouteImport.update({
+    id: '/portal/skills',
+    path: '/portal/skills',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedPortalProfileRoute =
+  AuthenticatedPortalProfileRouteImport.update({
+    id: '/portal/profile',
+    path: '/portal/profile',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedPortalModelsRoute =
   AuthenticatedPortalModelsRouteImport.update({
     id: '/portal/models',
@@ -366,6 +386,7 @@ const AuthenticatedProjectRequestsRequestIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
+  '/skills': typeof SkillsRoute
   '/settings': typeof AuthenticatedSettingsRouteRouteWithChildren
   '/forgot-password': typeof authForgotPasswordRoute
   '/initialization': typeof authInitializationRoute
@@ -381,6 +402,8 @@ export interface FileRoutesByFullPath {
   '/portal/guides': typeof AuthenticatedPortalGuidesRoute
   '/portal/keys': typeof AuthenticatedPortalKeysRoute
   '/portal/models': typeof AuthenticatedPortalModelsRoute
+  '/portal/profile': typeof AuthenticatedPortalProfileRoute
+  '/portal/skills': typeof AuthenticatedPortalSkillsRoute
   '/requests/$requestId': typeof AuthenticatedRequestsRequestIdRoute
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/display': typeof AuthenticatedSettingsDisplayRoute
@@ -419,6 +442,7 @@ export interface FileRoutesByFullPath {
   '/project/users/': typeof AuthenticatedProjectUsersIndexRoute
 }
 export interface FileRoutesByTo {
+  '/skills': typeof SkillsRoute
   '/forgot-password': typeof authForgotPasswordRoute
   '/initialization': typeof authInitializationRoute
   '/sign-in': typeof authSignInRoute
@@ -434,6 +458,8 @@ export interface FileRoutesByTo {
   '/portal/guides': typeof AuthenticatedPortalGuidesRoute
   '/portal/keys': typeof AuthenticatedPortalKeysRoute
   '/portal/models': typeof AuthenticatedPortalModelsRoute
+  '/portal/profile': typeof AuthenticatedPortalProfileRoute
+  '/portal/skills': typeof AuthenticatedPortalSkillsRoute
   '/requests/$requestId': typeof AuthenticatedRequestsRequestIdRoute
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/display': typeof AuthenticatedSettingsDisplayRoute
@@ -474,6 +500,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/skills': typeof SkillsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRouteRouteWithChildren
   '/(auth)/forgot-password': typeof authForgotPasswordRoute
   '/(auth)/initialization': typeof authInitializationRoute
@@ -490,6 +517,8 @@ export interface FileRoutesById {
   '/_authenticated/portal/guides': typeof AuthenticatedPortalGuidesRoute
   '/_authenticated/portal/keys': typeof AuthenticatedPortalKeysRoute
   '/_authenticated/portal/models': typeof AuthenticatedPortalModelsRoute
+  '/_authenticated/portal/profile': typeof AuthenticatedPortalProfileRoute
+  '/_authenticated/portal/skills': typeof AuthenticatedPortalSkillsRoute
   '/_authenticated/requests/$requestId': typeof AuthenticatedRequestsRequestIdRoute
   '/_authenticated/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/_authenticated/settings/display': typeof AuthenticatedSettingsDisplayRoute
@@ -531,6 +560,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/skills'
     | '/settings'
     | '/forgot-password'
     | '/initialization'
@@ -546,6 +576,8 @@ export interface FileRouteTypes {
     | '/portal/guides'
     | '/portal/keys'
     | '/portal/models'
+    | '/portal/profile'
+    | '/portal/skills'
     | '/requests/$requestId'
     | '/settings/appearance'
     | '/settings/display'
@@ -584,6 +616,7 @@ export interface FileRouteTypes {
     | '/project/users/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/skills'
     | '/forgot-password'
     | '/initialization'
     | '/sign-in'
@@ -599,6 +632,8 @@ export interface FileRouteTypes {
     | '/portal/guides'
     | '/portal/keys'
     | '/portal/models'
+    | '/portal/profile'
+    | '/portal/skills'
     | '/requests/$requestId'
     | '/settings/appearance'
     | '/settings/display'
@@ -638,6 +673,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_authenticated'
+    | '/skills'
     | '/_authenticated/settings'
     | '/(auth)/forgot-password'
     | '/(auth)/initialization'
@@ -654,6 +690,8 @@ export interface FileRouteTypes {
     | '/_authenticated/portal/guides'
     | '/_authenticated/portal/keys'
     | '/_authenticated/portal/models'
+    | '/_authenticated/portal/profile'
+    | '/_authenticated/portal/skills'
     | '/_authenticated/requests/$requestId'
     | '/_authenticated/settings/appearance'
     | '/_authenticated/settings/display'
@@ -694,6 +732,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  SkillsRoute: typeof SkillsRoute
   authForgotPasswordRoute: typeof authForgotPasswordRoute
   authInitializationRoute: typeof authInitializationRoute
   authSignInRoute: typeof authSignInRoute
@@ -708,6 +747,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/skills': {
+      id: '/skills'
+      path: '/skills'
+      fullPath: '/skills'
+      preLoaderRoute: typeof SkillsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated': {
       id: '/_authenticated'
       path: ''
@@ -967,6 +1013,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRequestsRequestIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/portal/skills': {
+      id: '/_authenticated/portal/skills'
+      path: '/portal/skills'
+      fullPath: '/portal/skills'
+      preLoaderRoute: typeof AuthenticatedPortalSkillsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/portal/profile': {
+      id: '/_authenticated/portal/profile'
+      path: '/portal/profile'
+      fullPath: '/portal/profile'
+      preLoaderRoute: typeof AuthenticatedPortalProfileRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/portal/models': {
       id: '/_authenticated/portal/models'
       path: '/portal/models'
@@ -1113,6 +1173,8 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPortalGuidesRoute: typeof AuthenticatedPortalGuidesRoute
   AuthenticatedPortalKeysRoute: typeof AuthenticatedPortalKeysRoute
   AuthenticatedPortalModelsRoute: typeof AuthenticatedPortalModelsRoute
+  AuthenticatedPortalProfileRoute: typeof AuthenticatedPortalProfileRoute
+  AuthenticatedPortalSkillsRoute: typeof AuthenticatedPortalSkillsRoute
   AuthenticatedRequestsRequestIdRoute: typeof AuthenticatedRequestsRequestIdRoute
   AuthenticatedAnalyticsIndexRoute: typeof AuthenticatedAnalyticsIndexRoute
   AuthenticatedApiKeysIndexRoute: typeof AuthenticatedApiKeysIndexRoute
@@ -1154,6 +1216,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedPortalGuidesRoute: AuthenticatedPortalGuidesRoute,
   AuthenticatedPortalKeysRoute: AuthenticatedPortalKeysRoute,
   AuthenticatedPortalModelsRoute: AuthenticatedPortalModelsRoute,
+  AuthenticatedPortalProfileRoute: AuthenticatedPortalProfileRoute,
+  AuthenticatedPortalSkillsRoute: AuthenticatedPortalSkillsRoute,
   AuthenticatedRequestsRequestIdRoute: AuthenticatedRequestsRequestIdRoute,
   AuthenticatedAnalyticsIndexRoute: AuthenticatedAnalyticsIndexRoute,
   AuthenticatedApiKeysIndexRoute: AuthenticatedApiKeysIndexRoute,
@@ -1198,6 +1262,7 @@ const AuthenticatedRouteRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  SkillsRoute: SkillsRoute,
   authForgotPasswordRoute: authForgotPasswordRoute,
   authInitializationRoute: authInitializationRoute,
   authSignInRoute: authSignInRoute,

@@ -1,7 +1,8 @@
 import React from 'react';
-import { useNavigate, useRouter } from '@tanstack/react-router';
+import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { IconArrowRightDashed, IconChevronRight, IconDeviceLaptop, IconMoon, IconSun } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
+import { useAuthStore } from '@/stores/authStore';
 import { useSearch } from '@/context/search-context';
 import { useTheme } from '@/context/theme-context';
 import {
@@ -101,6 +102,9 @@ function CommandMenuContent({
 
 export function CommandMenu() {
   const router = useRouter();
+  const currentPath = useRouterState({ select: (s) => s.location.pathname });
+  const accessToken = useAuthStore((s) => s.auth.accessToken);
+  const accessMode = useAuthStore((s) => s.auth.user?.accessMode);
   const { open, setOpen } = useSearch();
 
   // Don't render if router is not available
@@ -108,14 +112,17 @@ export function CommandMenu() {
     return null;
   }
 
-  // Don't render on auth pages (sign-in, sign-up, initialization, etc.)
-  const currentPath = window.location.pathname;
+  // Never mount admin command menu on public, auth, or portal routes
   if (
+    !accessToken ||
+    accessMode === 'portal' ||
     currentPath.startsWith('/sign-in') ||
     currentPath.startsWith('/sign-up') ||
     currentPath.startsWith('/initialization') ||
     currentPath.startsWith('/forgot-password') ||
-    currentPath.startsWith('/otp')
+    currentPath.startsWith('/otp') ||
+    currentPath.startsWith('/skills') ||
+    currentPath.startsWith('/portal')
   ) {
     return null;
   }

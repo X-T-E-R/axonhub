@@ -34,6 +34,7 @@ export interface QuotaWindowBarsProps {
   planName?: string | null;
   source?: string | null;
   mode?: QuotaDisplayMode;
+  tone?: 'semantic' | 'single-hue';
   compact?: boolean;
   maxWindows?: number;
   showReset?: boolean;
@@ -41,7 +42,13 @@ export interface QuotaWindowBarsProps {
   className?: string;
 }
 
-function barColorClass(usedRatio: number, exhausted: boolean): string {
+function barColorClass(usedRatio: number, exhausted: boolean, tone: 'semantic' | 'single-hue' = 'semantic'): string {
+  if (tone === 'single-hue') {
+    if (exhausted || usedRatio >= 1) {
+      return 'bg-destructive';
+    }
+    return 'bg-primary';
+  }
   if (exhausted || usedRatio >= 1) {
     return 'bg-destructive';
   }
@@ -51,9 +58,12 @@ function barColorClass(usedRatio: number, exhausted: boolean): string {
   return 'bg-emerald-500';
 }
 
-function valueToneClass(usedRatio: number, exhausted: boolean): string {
+function valueToneClass(usedRatio: number, exhausted: boolean, tone: 'semantic' | 'single-hue' = 'semantic'): string {
   if (exhausted || usedRatio >= 1) {
     return 'text-red-700 dark:text-red-400 font-semibold';
+  }
+  if (tone === 'single-hue') {
+    return 'text-foreground font-medium';
   }
   if (usedRatio >= 0.8) {
     return 'text-amber-800 dark:text-amber-300 font-medium';
@@ -81,6 +91,7 @@ export function QuotaWindowBars({
   planName,
   source,
   mode = 'remaining',
+  tone = 'semantic',
   compact = false,
   maxWindows,
   showReset = false,
@@ -198,7 +209,7 @@ export function QuotaWindowBars({
                   )}
                 >
                   <div
-                    className={cn('h-full rounded-full transition-all duration-300', barColorClass(usedRatio, exhausted))}
+                    className={cn('h-full rounded-full transition-all duration-300', barColorClass(usedRatio, exhausted, tone))}
                     style={{ width: `${fillWidth}%` }}
                   />
                 </div>
@@ -206,7 +217,7 @@ export function QuotaWindowBars({
               <span
                 className={cn(
                   'shrink-0 font-mono text-[11px] tabular-nums',
-                  usedRatio != null ? valueToneClass(usedRatio, exhausted) : 'text-foreground'
+                  usedRatio != null ? valueToneClass(usedRatio, exhausted, tone) : 'text-foreground'
                 )}
               >
                 {figureText}
@@ -287,11 +298,11 @@ export function QuotaWindowBars({
         <div className='flex items-center gap-2'>
           <div className={cn('bg-muted/80 h-1.5 shrink-0 overflow-hidden rounded-full', compact ? 'w-12' : 'w-20')}>
             <div
-              className={cn('h-full rounded-full transition-all duration-300', barColorClass(usedRatio, exhausted))}
+              className={cn('h-full rounded-full transition-all duration-300', barColorClass(usedRatio, exhausted, tone))}
               style={{ width: `${fillWidth}%` }}
             />
           </div>
-          <span className={cn('font-mono text-xs tabular-nums', valueToneClass(usedRatio, exhausted))}>
+          <span className={cn('font-mono text-xs tabular-nums', valueToneClass(usedRatio, exhausted, tone))}>
             {primaryStr}
           </span>
         </div>

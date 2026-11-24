@@ -1,24 +1,37 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { Link, Outlet } from '@tanstack/react-router';
-import { IconBook2, IconChartBar, IconKey, IconStack2 } from '@tabler/icons-react';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { Link, Outlet, useRouterState } from '@tanstack/react-router';
+import {
+  BookOpen,
+  Compass,
+  KeyRound,
+  Layers,
+  LogOut,
+  Menu,
+  Package,
+  User as UserIcon,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '@/stores/authStore';
 import { Button } from '@/components/ui/button';
-import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { LanguageSwitch } from '@/components/language-switch';
-import { AppSidebar } from '@/components/layout/app-sidebar';
 import { ThemeSwitch } from '@/components/theme-switch';
+import { cn } from '@/lib/utils';
+import { useSignOut } from '@/features/auth/data/auth';
+import { useSystemStatus } from '@/features/auth/data/initialization';
 import { GROUPS_QUERY, usePortalQuery, type PortalGroup } from './data';
 import { managementLandingPath } from './entry';
 
 const GroupContext = createContext<PortalGroup | undefined>(undefined);
 export const usePortalGroup = () => useContext(GroupContext);
+
 export function PortalError({ error, retry }: { error: unknown; retry: () => void }) {
   const { t } = useTranslation();
   return (
-    <div role='alert' className='border-destructive/40 bg-card space-y-3 rounded-2xl border p-6'>
-      <h2 className='font-semibold'>{t('portal.loadError')}</h2>
+    <div role='alert' className='border-destructive/40 bg-card space-y-3 rounded-xl border p-6'>
+      <h2 className='text-base font-semibold'>{t('portal.loadError')}</h2>
       <p className='text-muted-foreground text-sm'>{error instanceof Error ? error.message : ''}</p>
       <Button variant='outline' onClick={retry}>
         {t('portal.retry')}
@@ -26,97 +39,230 @@ export function PortalError({ error, retry }: { error: unknown; retry: () => voi
     </div>
   );
 }
+
 export function PortalEmpty({ title, description, children }: { title: string; description?: string; children?: React.ReactNode }) {
   return (
-    <section className='bg-card flex min-h-56 flex-col items-center justify-center gap-3 rounded-2xl border p-8 text-center'>
-      <IconStack2 className='text-muted-foreground size-9' />
-      <h2 className='text-lg font-semibold'>{title}</h2>
-      {description && <p className='text-muted-foreground max-w-lg text-sm'>{description}</p>}
+    <section className='border-border/70 flex min-h-48 flex-col items-center justify-center gap-3 border-y px-6 py-10 text-center'>
+      <Layers className='text-muted-foreground size-7' aria-hidden='true' />
+      <h2 className='text-base font-semibold'>{title}</h2>
+      {description && <p className='text-muted-foreground max-w-md text-sm leading-relaxed'>{description}</p>}
       {children}
     </section>
   );
 }
+
+const PORTAL_NAV_ITEMS = [
+  { to: '/portal' as const, labelKey: 'portal.navOverview', icon: Compass, exact: true },
+  { to: '/portal/models' as const, labelKey: 'portal.navModels', icon: Layers, exact: false },
+  { to: '/portal/guides' as const, labelKey: 'portal.navGuides', icon: BookOpen, exact: false },
+  { to: '/portal/skills' as const, labelKey: 'portal.skills', icon: Package, exact: false },
+  { to: '/portal/keys' as const, labelKey: 'portal.keys', icon: KeyRound, exact: false },
+];
+
 export function PortalLayout({ children }: { children?: React.ReactNode }) {
   const { t } = useTranslation();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const user = useAuthStore((s) => s.auth.user);
+  const signOut = useSignOut();
+  const { data: systemStatus } = useSystemStatus();
   const groups = usePortalQuery<{ groups: PortalGroup[] }>('groups', GROUPS_QUERY);
   const [selected, setSelected] = useState<number | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   useEffect(() => {
-    if (groups.data && !groups.data.groups.some((g) => g.id === selected)) setSelected(groups.data.groups[0]?.id ?? null);
+    if (groups.data && !groups.data.groups.some((g) => g.id === selected)) {
+      setSelected(groups.data.groups[0]?.id ?? null);
+    }
   }, [groups.data, selected]);
+
   const group = groups.data?.groups.find((g) => g.id === selected);
-  const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || '';
+  const brandName = systemStatus?.brandName?.trim() || 'AxonHub';
+  const displayName = [user?.lastName, user?.firstName].filter(Boolean).join('') || user?.email || '';
   const consolePath = managementLandingPath(user);
-  const sidebar = useMemo(
-    () => ({
-      user: { name, email: user?.email || '', avatar: user?.avatar || name.slice(0, 1) },
-      teams: [],
-      navGroups: [
-        {
-          title: t('portal.title'),
-          items: [
-            { title: t('portal.overview'), url: '/portal' as const, icon: IconChartBar },
-            { title: t('portal.keys'), url: '/portal/keys' as const, icon: IconKey },
-            { title: t('portal.models'), url: '/portal/models' as const, icon: IconStack2 },
-            { title: t('portal.guides'), url: '/portal/guides' as const, icon: IconBook2 },
-          ],
-        },
-      ],
-    }),
-    [name, user?.email, user?.avatar, t]
-  );
-  return (
-    <SidebarProvider className='min-h-[100dvh] flex-col'>
-      <header className='bg-background sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between border-b px-4 md:px-6'>
-        <div className='flex min-w-0 items-center gap-3'>
-          <SidebarTrigger />
-          <img src='/logo.jpg' alt='' className='size-7 rounded' />
-          <span className='hidden text-sm font-semibold sm:inline'>AxonHub</span>
-          <label className='sr-only' htmlFor='portal-group'>
-            {t('portal.group')}
-          </label>
-          <select
-            id='portal-group'
-            className='bg-background focus-visible:ring-ring max-w-44 rounded-md border px-2 py-1.5 text-sm focus-visible:ring-2 md:max-w-64'
-            value={selected ?? ''}
-            onChange={(e) => setSelected(Number(e.target.value))}
+
+  const renderNavLinks = (onNavigate?: () => void) => (
+    <nav aria-label={t('portal.title')} className='space-y-1'>
+      {PORTAL_NAV_ITEMS.map((item) => {
+        const Icon = item.icon;
+        const active = item.exact
+          ? pathname === item.to || pathname === `${item.to}/`
+          : pathname.startsWith(item.to);
+        return (
+          <Link
+            key={item.to}
+            to={item.to}
+            onClick={onNavigate}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors',
+              active
+                ? 'bg-secondary text-foreground font-medium'
+                : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
+            )}
           >
-            {!groups.data?.groups.length && <option value=''>{t('portal.selectGroup')}</option>}
-            {groups.data?.groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-                {!g.member ? ` (${t('portal.historyOnly')})` : ''}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className='flex items-center gap-1'>
-          {consolePath && (
-            <Button asChild variant='ghost' size='sm' className='hidden md:inline-flex'>
-              <Link to={consolePath}>{t('portal.console')}</Link>
-            </Button>
+            <Icon className={cn('size-4 shrink-0', active ? 'text-primary' : 'text-muted-foreground')} aria-hidden='true' />
+            <span className='truncate'>{t(item.labelKey)}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+
+  const renderAccountFooter = (onNavigate?: () => void) => (
+    <div className='border-border/60 space-y-2 border-t pt-4'>
+      <div className='px-2'>
+        <div className='flex items-center gap-2'>
+          <span className='text-foreground truncate text-sm font-medium'>{displayName}</span>
+          {user?.cohort && (
+            <span className='bg-secondary text-secondary-foreground shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px]'>
+              {user.cohort}
+            </span>
           )}
-          <LanguageSwitch />
-          <ThemeSwitch />
         </div>
-      </header>
-      <div className='flex min-h-0 flex-1'>
-        <AppSidebar sidebarData={sidebar} showMobileControls={false} />
-        <main id='main-content' className='mx-auto min-w-0 flex-1 space-y-6 p-4 md:p-8 lg:max-w-7xl'>
-          {groups.isLoading ? (
-            <div className='space-y-4'>
-              <Skeleton className='h-9 w-48' />
-              <Skeleton className='h-72 w-full' />
-            </div>
-          ) : groups.error ? (
-            <PortalError error={groups.error} retry={() => void groups.refetch()} />
-          ) : (
-            <GroupContext.Provider value={group}>
-              <div key={selected ?? 'none'}>{children || <Outlet />}</div>
-            </GroupContext.Provider>
-          )}
-        </main>
+        {user?.email && <p className='text-muted-foreground truncate text-xs'>{user.email}</p>}
       </div>
-    </SidebarProvider>
+      <div className='space-y-0.5'>
+        <Link
+          to='/portal/profile'
+          onClick={onNavigate}
+          className='text-muted-foreground hover:bg-secondary/60 hover:text-foreground flex min-h-9 items-center gap-2 rounded-lg px-2.5 text-sm transition-colors'
+        >
+          <UserIcon className='size-4 shrink-0' aria-hidden='true' />
+          <span>{t('portal.profile')}</span>
+        </Link>
+        <button
+          type='button'
+          onClick={() => {
+            onNavigate?.();
+            signOut();
+          }}
+          className='text-muted-foreground hover:bg-secondary/60 hover:text-foreground flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors'
+        >
+          <LogOut className='size-4 shrink-0' aria-hidden='true' />
+          <span>{t('sidebar.userMenu.logOut')}</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <TooltipProvider delayDuration={150}>
+      <div className='bg-background text-foreground flex min-h-[100dvh] flex-col'>
+        {/* Top Bar */}
+        <header className='border-border/60 bg-background/95 sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b px-4 backdrop-blur-sm md:px-6'>
+          <div className='flex min-w-0 items-center gap-3'>
+            <Button
+              type='button'
+              variant='ghost'
+              size='icon'
+              className='size-10 md:hidden'
+              aria-label={t('common.buttons.openMenu')}
+              onClick={() => setMobileMenuOpen(true)}
+            >
+              <Menu className='size-5' aria-hidden='true' />
+            </Button>
+
+            <Link to='/portal' className='flex items-center gap-2.5 text-sm font-semibold'>
+              <img
+                src={systemStatus?.brandLogo || '/logo.jpg'}
+                alt=''
+                className='size-7 rounded-md object-cover'
+                onError={(e) => {
+                  e.currentTarget.src = '/logo.jpg';
+                }}
+              />
+              <span className='truncate'>{brandName}</span>
+            </Link>
+
+            {groups.data && groups.data.groups.length > 1 && (
+              <>
+                <span className='bg-border hidden h-4 w-px sm:inline-block' aria-hidden='true' />
+                <label className='sr-only' htmlFor='portal-group'>
+                  {t('portal.group')}
+                </label>
+                <select
+                  id='portal-group'
+                  className='bg-background border-border max-w-44 rounded-md border px-2.5 py-1.5 text-xs font-medium md:max-w-56 md:text-sm'
+                  value={selected ?? ''}
+                  onChange={(e) => setSelected(Number(e.target.value))}
+                >
+                  {groups.data.groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                      {!g.member ? ` (${t('portal.historyOnly')})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+
+            {groups.data && groups.data.groups.length === 1 && group && (
+              <span className='bg-secondary text-secondary-foreground hidden rounded-full px-2.5 py-0.5 text-xs font-medium sm:inline-flex'>
+                {group.name}
+              </span>
+            )}
+          </div>
+
+          <div className='flex items-center gap-1'>
+            {consolePath && (
+              <Button asChild variant='ghost' size='sm' className='hidden md:inline-flex'>
+                <Link to={consolePath}>{t('portal.console')}</Link>
+              </Button>
+            )}
+            <LanguageSwitch />
+            <ThemeSwitch />
+          </div>
+        </header>
+
+        {/* Body Shell: Quiet Left Desktop Rail + Open Editorial Main Canvas */}
+        <div className='mx-auto flex w-full max-w-[1360px] flex-1'>
+          <aside className='border-border/60 hidden w-56 shrink-0 flex-col justify-between border-r px-3 py-6 md:flex'>
+            {renderNavLinks()}
+            {renderAccountFooter()}
+          </aside>
+
+          {/* Accessible Mobile Navigation Sheet (unmounted when closed -> zero offscreen focus trap) */}
+          <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+            <SheetContent side='left' className='bg-background flex w-72 flex-col justify-between p-5'>
+              <div className='space-y-5'>
+                <SheetHeader className='p-0 text-left'>
+                  <SheetTitle className='text-base font-semibold'>{brandName}</SheetTitle>
+                  <SheetDescription className='sr-only'>{t('portal.title')}</SheetDescription>
+                </SheetHeader>
+                {renderNavLinks(() => setMobileMenuOpen(false))}
+                {consolePath && (
+                  <Link
+                    to={consolePath}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className='text-muted-foreground hover:text-foreground block px-3 py-2 text-sm'
+                  >
+                    {t('portal.console')}
+                  </Link>
+                )}
+              </div>
+              {renderAccountFooter(() => setMobileMenuOpen(false))}
+            </SheetContent>
+          </Sheet>
+
+          <main id='main-content' className='min-w-0 flex-1 px-4 py-7 sm:px-8 md:px-12 md:py-10'>
+            <div className='mx-auto max-w-4xl'>
+              {groups.isLoading ? (
+                <div className='space-y-5'>
+                  <Skeleton className='h-9 w-64' />
+                  <Skeleton className='h-44 w-full' />
+                  <Skeleton className='h-56 w-full' />
+                </div>
+              ) : groups.error ? (
+                <PortalError error={groups.error} retry={() => void groups.refetch()} />
+              ) : (
+                <GroupContext.Provider value={group}>
+                  <div key={selected ?? 'none'}>{children || <Outlet />}</div>
+                </GroupContext.Provider>
+              )}
+            </div>
+          </main>
+        </div>
+      </div>
+    </TooltipProvider>
   );
 }

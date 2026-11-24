@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useRouter } from '@tanstack/react-router';
+import { useRouter, useRouterState } from '@tanstack/react-router';
 import { graphqlRequest } from '@/gql/graphql';
 import { ME_QUERY } from '@/gql/users';
 import { toast } from 'sonner';
@@ -21,32 +21,51 @@ interface MeResponse {
 }
 
 export function useMe(enabled = true) {
-  const { setUser } = useAuthStore((state) => state.auth);
+  const { setUser, accessToken } = useAuthStore((state) => state.auth);
+  const isPortalRoute = useRouterState({ select: (s) => s.location.pathname.startsWith('/portal') });
 
   const query = useQuery({
-    queryKey: ['me', useAuthStore.getState().auth.accessToken],
+    queryKey: ['me', accessToken, isPortalRoute],
     queryFn: async (): Promise<AuthUser> => {
       const { me } = await portalRequest<{ me: PortalIdentity }>(IDENTITY_QUERY);
       if (me.accessMode === 'portal') {
         return { ...me, id: String(me.id), isOwner: false, scopes: [], roles: [], projects: [] };
       }
+      // On /portal/* routes (including public portal host where /admin/graphql is blocked),
+      // keep identity loading strictly on /portal/graphql without hitting /admin/graphql.
+      if (isPortalRoute) {
+        const cached = useAuthStore.getState().auth.user;
+        if (cached && cached.id === String(me.id)) {
+          return { ...cached, ...me, id: String(me.id) };
+        }
+        return { ...me, id: String(me.id), isOwner: false, scopes: [], roles: [], projects: [] };
+      }
       const data = await graphqlRequest<MeResponse>(ME_QUERY);
-      return data.me;
+      return { ...data.me, cohort: me.cohort };
     },
-    enabled: enabled && !!useAuthStore.getState().auth.accessToken,
+    enabled: enabled && !!accessToken,
     retry: false,
   });
 
   // Update auth store when data changes
   useEffect(() => {
     if (query.data) {
-      const userLanguage = query.data.preferLanguage || 'en';
-
       setUser(query.data);
 
-      // Initialize i18n with user's preferred language
-      if (userLanguage !== i18n.language) {
-        i18n.changeLanguage(userLanguage);
+      // Sync account preferLanguage only when the browser has no explicit language choice yet
+      const storedLang = (() => {
+        try {
+          return localStorage.getItem('i18nextLng');
+        } catch {
+          return null;
+        }
+      })();
+      const rawLang = query.data.preferLanguage?.trim();
+      if (!storedLang && rawLang) {
+        const normalized = rawLang.toLowerCase().startsWith('zh') ? 'zh' : rawLang;
+        if (normalized !== i18n.language) {
+          i18n.changeLanguage(normalized);
+        }
       }
     }
   }, [query.data, setUser]);
@@ -66,15 +85,18 @@ export function useSignIn() {
       // Store token in localStorage
       setTokenToStorage(data.token);
 
-      const userLanguage = data.user.preferLanguage || 'en';
+      const rawLang = data.user.preferLanguage?.trim();
 
       // Update auth store
       setAccessToken(data.token);
       setUser(data.user);
 
-      // Initialize i18n with user's preferred language
-      if (userLanguage !== i18n.language) {
-        i18n.changeLanguage(userLanguage);
+      // Only override active i18n language when user explicitly saved one
+      if (rawLang) {
+        const normalized = rawLang.toLowerCase().startsWith('zh') ? 'zh' : rawLang;
+        if (normalized !== i18n.language) {
+          i18n.changeLanguage(normalized);
+        }
       }
 
       toast.success(i18n.t('common.success.signedIn'));
@@ -154,15 +176,18 @@ export function useOIDCExchange() {
       // Store token in localStorage
       setTokenToStorage(data.token);
 
-      const userLanguage = data.user.preferLanguage || 'en';
+      const rawLang = data.user.preferLanguage?.trim();
 
       // Update auth store
       setAccessToken(data.token);
       setUser(data.user);
 
-      // Initialize i18n with user's preferred language
-      if (userLanguage !== i18n.language) {
-        i18n.changeLanguage(userLanguage);
+      // Only override active i18n language when user explicitly saved one
+      if (rawLang) {
+        const normalized = rawLang.toLowerCase().startsWith('zh') ? 'zh' : rawLang;
+        if (normalized !== i18n.language) {
+          i18n.changeLanguage(normalized);
+        }
       }
 
       toast.success(i18n.t('common.success.signedIn'));

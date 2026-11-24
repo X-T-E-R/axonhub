@@ -1,37 +1,44 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import AuthLayout from '../auth-layout';
+import { EditorialAuthShell } from '../components/editorial-auth-shell';
 import { useRegistrationStatus } from '../data/registration';
 import { SignUpForm } from './components/sign-up-form';
 
 export default function SignUp() {
   const { t } = useTranslation();
+  const search = useSearch({ strict: false }) as { invite?: string };
   const status = useRegistrationStatus();
+
   return (
-    <AuthLayout>
-      <Card className='w-full max-w-md gap-4'>
-        <CardHeader>
-          <CardTitle className='text-lg tracking-tight'>{t('registration.signUp')}</CardTitle>
-        </CardHeader>
-        <CardContent className='space-y-5'>
-          {status.isLoading ? (
-            <Skeleton className='h-48 w-full' />
-          ) : status.error ? (
-            <p role='alert' className='text-destructive text-sm'>
-              {status.error.message}
-            </p>
-          ) : status.data?.enabled ? (
-            <SignUpForm />
-          ) : (
-            <p className='text-muted-foreground text-sm'>{t('registration.closed')}</p>
-          )}
-          <Link to='/sign-in' className='text-primary block text-center text-sm hover:underline'>
+    <EditorialAuthShell
+      title={t('registration.signUpTitle')}
+      subtitle={t('registration.signUpSubtitle')}
+      footer={
+        <p className='text-muted-foreground'>
+          {t('registration.alreadyHaveAccount')}{' '}
+          <Link to='/sign-in' className='text-primary font-medium underline-offset-4 hover:underline'>
             {t('registration.signIn')}
           </Link>
-        </CardContent>
-      </Card>
-    </AuthLayout>
+        </p>
+      }
+    >
+      {status.isLoading ? (
+        <div className='space-y-4'>
+          <Skeleton className='h-10 w-full' />
+          <Skeleton className='h-10 w-full' />
+          <Skeleton className='h-10 w-full' />
+          <Skeleton className='h-10 w-full' />
+        </div>
+      ) : status.error ? (
+        <p role='alert' className='text-destructive text-sm'>
+          {status.error.message}
+        </p>
+      ) : status.data?.enabled ? (
+        <SignUpForm initialInviteCode={search.invite || ''} />
+      ) : (
+        <p className='text-muted-foreground text-sm leading-relaxed'>{t('registration.closed')}</p>
+      )}
+    </EditorialAuthShell>
   );
 }

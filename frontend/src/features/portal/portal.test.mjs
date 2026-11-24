@@ -352,3 +352,136 @@ test('models with no compatible protocol receive no template', () => {
   assert.match(quickStartSource, /const templates = model \? accessTemplates\(model\) : \[\];/);
   assert.match(quickStartSource, /templates\.length > 0 \?/);
 });
+
+const {
+  maskSubscriptionURL,
+  interpolateSubscriptionCommand,
+  isSubscriptionDependentCommand,
+  buildOSInstallCommand,
+  filterDownloadsByOS,
+  resolveGatewayDataOrigin,
+  toQuotaBarWindows,
+  formatSkillSize,
+} = load('features/portal/portal-helpers.ts');
+
+test('subscription URL masking preserves origin and trailing 8 hex chars while hiding secret token', () => {
+  const token = 'a'.repeat(56) + '1234abcd';
+  const raw = `https://kiki.zjuam.art/api/sub/${token}.tgz`;
+  const masked = maskSubscriptionURL(raw);
+  assert.equal(masked, 'https://kiki.zjuam.art/api/sub/••••••••1234abcd.tgz');
+  assert.equal(masked.includes(token), false);
+});
+
+test('OS install command, gateway data origin split, and template interpolation handle live and missing subscriptions cleanly', () => {
+  const sub = 'https://kiki.zjuam.art/api/sub/' + 'b'.repeat(64) + '.tgz';
+  assert.equal(
+    interpolateSubscriptionCommand('kiki space subscribe "https://kiki.zjuam.art/api/sub/<your_sub_token>.tgz"', sub),
+    `kiki space subscribe "${sub}"`
+  );
+  assert.equal(
+    interpolateSubscriptionCommand('install.sh --apply "<sub_url>"', sub),
+    `install.sh --apply "${sub}"`
+  );
+  assert.equal(interpolateSubscriptionCommand('kiki space subscribe "<sub_url>"', ''), '');
+  assert.equal(isSubscriptionDependentCommand('kiki space subscribe "https://api.zjuam.art/api/sub/<your_sub_token>.tgz"'), true);
+  assert.equal(isSubscriptionDependentCommand('kiki --version'), false);
+  assert.match(buildOSInstallCommand('linux', sub, ''), new RegExp(`https://kiki\\.zjuam\\.art/install\\.sh.*--apply "${sub}"`));
+  assert.equal(
+    buildOSInstallCommand('windows', sub, `kiki space subscribe "${sub}"`),
+    `kiki space subscribe "${sub}"`
+  );
+  assert.equal(buildOSInstallCommand('windows', '', ''), '');
+
+  const dataOrigin = resolveGatewayDataOrigin('https://kiki.zjuam.art');
+  assert.equal(dataOrigin, 'https://api.zjuam.art');
+  assert.equal(resolveGatewayDataOrigin('http://127.0.0.1:5173'), 'http://127.0.0.1:5173');
+  const responsesTemplates = accessTemplates({
+    id: 'gpt-6.2-sol',
+    type: 'chat',
+    apiFormats: ['openai/responses'],
+  });
+  assert.match(responsesTemplates[0].code(dataOrigin, 'gpt-6.2-sol', 'sk-test'), /https:\/\/api\.zjuam\.art\/v1\/responses/);
+});
+
+test('download link filtering strictly matches normalized platform tokens and never misclassifies labels or darwin', () => {
+  const links = [
+    { platform: 'windows', label: 'Kiki CLI for Windows', url: 'https://kiki.zjuam.art/win.exe', note: '' },
+    { platform: 'darwin-arm64', label: 'macOS Apple Silicon', url: 'https://kiki.zjuam.art/mac.dmg', note: '' },
+  ];
+  assert.deepEqual(
+    filterDownloadsByOS(links, 'windows').map((d) => d.platform),
+    ['windows'],
+    'darwin-arm64 must never match windows'
+  );
+  assert.deepEqual(
+    filterDownloadsByOS(links, 'macos').map((d) => d.platform),
+    ['darwin-arm64']
+  );
+  assert.deepEqual(
+    filterDownloadsByOS(links, 'linux').map((d) => d.platform),
+    [],
+    'Windows CLI label must never match linux'
+  );
+});
+
+test('toQuotaBarWindows projects only active non-expired rolling percentage windows and never fabricates meters', () => {
+  const nowMs = Date.parse('2026-11-25T10:00:00Z');
+  assert.deepEqual(toQuotaBarWindows([], nowMs), []);
+  const projected = toQuotaBarWindows(
+    [
+      { key: '5h', label: '5h', usageRatio: 0.25, remainingPercent: 75, resetAt: '2026-11-25T12:00:00Z' },
+      { key: '7d', label: '7d', usageRatio: 0.46, remainingPercent: 54, resetAt: '2026-11-25T09:59:59Z' },
+      { key: 'bad', label: 'bad', usageRatio: Number.NaN, remainingPercent: 0, resetAt: null },
+    ],
+    nowMs
+  );
+  assert.equal(projected.length, 1, 'expired 7d window must be dropped rather than fabricating a 100% bar');
+  assert.equal(projected[0].key, '5h');
+  assert.equal(projected[0].unit, '%');
+  assert.equal(projected[0].usageRatio, 0.25);
+});
+
+test('formatSkillSize formats bytes, KB, and MB cleanly', () => {
+  assert.equal(formatSkillSize(512), '512 B');
+  assert.equal(formatSkillSize(26361), '25.7 KB');
+  assert.equal(formatSkillSize(181809), '178 KB');
+  assert.equal(formatSkillSize(2 * 1024 * 1024), '2.00 MB');
+});
+
+test('root branding, auth portal-path isolation, command menu, signup reminder, domain split, and dynamic model ledger obey invariants', () => {
+  const rootSource = readFileSync(join(sourceRoot, 'routes/__root.tsx'), 'utf8');
+  assert.doesNotMatch(rootSource, /useBrandSettings/, '__root.tsx must use public useSystemStatus rather than /admin/graphql brandSettings');
+
+  const authSource = readFileSync(join(sourceRoot, 'features/auth/data/auth.ts'), 'utf8');
+  assert.match(authSource, /isPortalRoute/, 'useMe must avoid calling /admin/graphql on /portal/* even for legacy sessions');
+
+  const helpersSource = readFileSync(join(sourceRoot, 'features/portal/portal-helpers.ts'), 'utf8');
+  assert.match(helpersSource, /DEFAULT_PORTAL_WEB_ORIGIN = 'https:\/\/kiki\.zjuam\.art'/);
+  assert.match(helpersSource, /DEFAULT_GATEWAY_DATA_ORIGIN = 'https:\/\/api\.zjuam\.art'/);
+
+  const layoutSource = readFileSync(join(sourceRoot, 'features/portal/layout.tsx'), 'utf8');
+  assert.match(layoutSource, /to='\/portal\/profile'/, 'portal sidebar account settings must stay inside /portal/profile');
+  assert.doesNotMatch(layoutSource, /to='\/settings\/profile'/);
+
+  const commandMenuSource = readFileSync(join(sourceRoot, 'components/command-menu.tsx'), 'utf8');
+  assert.match(commandMenuSource, /accessMode === 'portal'/);
+  assert.match(commandMenuSource, /startsWith\('\/skills'\)/);
+
+  const signUpFormSource = readFileSync(join(sourceRoot, 'features/auth/sign-up/components/sign-up-form.tsx'), 'utf8');
+  assert.match(signUpFormSource, /passwordSafetyReminder/);
+  assert.doesNotMatch(signUpFormSource, /axinv_/, 'sign-up-form must not hardcode axinv_ placeholder or prefix');
+  assert.match(signUpFormSource, /\[A-Za-z0-9\._-\]\{4,128\}/, 'sign-up-form must allow custom 4-128 char codes such as amgroup_in_zju');
+
+  const inviteDialogSource = readFileSync(join(sourceRoot, 'features/users/components/users-invite-dialog.tsx'), 'utf8');
+  assert.match(inviteDialogSource, /invite-custom-code/, 'admin invite dialog must support optional custom invite code');
+
+  const overviewSource = readFileSync(join(sourceRoot, 'features/portal/overview.tsx'), 'utf8');
+  assert.match(overviewSource, /multimodalMediaTitle/, 'portal overview must mention cloud-managed multimodal media capability');
+
+  const zhPortal = JSON.parse(readFileSync(join(sourceRoot, 'locales/zh-CN/portal.json'), 'utf8'));
+  assert.match(zhPortal.registration.passwordSafetyReminder, /建议不要使用自己的常用密码/);
+
+  const ledgerSource = readFileSync(join(sourceRoot, 'features/portal/pool-quota-ledger.tsx'), 'utf8');
+  assert.doesNotMatch(ledgerSource, /gemini-4-neon|gpt-6\.2-sol|deepseek-v4\.1-flash/, 'PoolQuotaLedger must be 100% data-driven with zero hardcoded models');
+  assert.match(ledgerSource, /barWindows\.length > 0/, 'QuotaWindowBars must only render when real rolling windows exist');
+});

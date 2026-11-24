@@ -22,6 +22,7 @@ export interface AuthUser {
   lastName: string;
   isOwner: boolean;
   accessMode?: 'legacy' | 'portal';
+  cohort?: string;
   preferLanguage: string;
   avatar?: string;
   scopes: string[];
