@@ -257,6 +257,10 @@ func IsValidationError(err error) bool {
 	return errors.As(err, &e)
 }
 
+// NewNotFoundError constructs an Ent not-found error for cache-only lookups.
+// It preserves the same error classification as generated database queries.
+func NewNotFoundError(label string) error { return &NotFoundError{label: label} }
+
 // NotFoundError returns when trying to fetch a specific entity and it was not found in the database.
 type NotFoundError struct {
 	label string

@@ -2,15 +2,26 @@ package biz
 
 import (
 	"context"
+	"database/sql/driver"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net"
+	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/shopspring/decimal"
+	"go.uber.org/zap"
 
 	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/usagelog"
+	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/objects"
 	"github.com/looplj/axonhub/internal/pkg/xtime"
 )
@@ -42,10 +53,25 @@ type QuotaService struct {
 	ent         *ent.Client
 	system      *SystemService
 	observation *ForwardingObservationWriter
+
+	usageMu         sync.Mutex
+	usageCache      map[string]quotaUsageCacheEntry
+	dbDegradedUntil time.Time
 }
 
+type quotaUsageCacheEntry struct {
+	usage    QuotaUsage
+	window   QuotaWindow
+	storedAt time.Time
+	admitted map[int64]int64
+}
+
+const quotaUsageCacheMaxEntries = 8192
+const quotaUsageDegradedBackoff = 15 * time.Second
+const quotaUsageQueryTimeout = 1500 * time.Millisecond
+
 func NewQuotaService(entClient *ent.Client, systemService *SystemService) *QuotaService {
-	return &QuotaService{ent: entClient, system: systemService}
+	return &QuotaService{ent: entClient, system: systemService, usageCache: make(map[string]quotaUsageCacheEntry)}
 }
 
 func (s *QuotaService) CheckAPIKeyQuota(ctx context.Context, apiKeyID int, quota *objects.APIKeyQuota) (QuotaCheckResult, error) {
@@ -59,12 +85,10 @@ func (s *QuotaService) CheckAPIKeyQuota(ctx context.Context, apiKeyID int, quota
 		return QuotaCheckResult{}, err
 	}
 
-	usage, err := authz.RunWithSystemBypass(ctx, "quota-accounted-usage", func(bypassCtx context.Context) (QuotaUsage, error) {
-		return s.accountedUsage(bypassCtx, apiKeyID, window)
-	})
-	if err != nil {
-		return QuotaCheckResult{}, err
-	}
+	return s.checkAccountedQuota(ctx, apiKeyID, quota, window)
+}
+
+func quotaDecision(quota *objects.APIKeyQuota, window QuotaWindow, usage QuotaUsage) QuotaCheckResult {
 	if quota.Requests != nil {
 		reqCount := usage.RequestCount
 
@@ -73,7 +97,7 @@ func (s *QuotaService) CheckAPIKeyQuota(ctx context.Context, apiKeyID int, quota
 				Allowed: false,
 				Message: fmt.Sprintf("requests quota exceeded: %d/%d", reqCount, *quota.Requests),
 				Window:  window,
-			}, nil
+			}
 		}
 	}
 
@@ -81,7 +105,7 @@ func (s *QuotaService) CheckAPIKeyQuota(ctx context.Context, apiKeyID int, quota
 		return QuotaCheckResult{
 			Allowed: true,
 			Window:  window,
-		}, nil
+		}
 	}
 
 	usageAgg := usage
@@ -91,7 +115,7 @@ func (s *QuotaService) CheckAPIKeyQuota(ctx context.Context, apiKeyID int, quota
 			Allowed: false,
 			Message: fmt.Sprintf("total_tokens quota exceeded: %d/%d", usageAgg.TotalTokens, *quota.TotalTokens),
 			Window:  window,
-		}, nil
+		}
 	}
 
 	if quota.Cost != nil && usageAgg.TotalCost.GreaterThanOrEqual(*quota.Cost) {
@@ -99,13 +123,141 @@ func (s *QuotaService) CheckAPIKeyQuota(ctx context.Context, apiKeyID int, quota
 			Allowed: false,
 			Message: fmt.Sprintf("cost quota exceeded: %s/%s", usageAgg.TotalCost.String(), quota.Cost.String()),
 			Window:  window,
-		}, nil
+		}
 	}
 
 	return QuotaCheckResult{
 		Allowed: true,
 		Window:  window,
-	}, nil
+	}
+}
+
+func quotaDBUnavailable(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, driver.ErrBadConn) || errors.Is(err, io.EOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ETIMEDOUT) {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "08") || pgErr.Code == "57P01" || pgErr.Code == "57P02" || pgErr.Code == "57P03" || pgErr.Code == "53300") {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr)
+}
+
+// checkAccountedQuota always reads live usage on healthy calls. While the
+// breaker is open, serialize local request reservations against the last
+// confirmed usage. Without a confirmed baseline this remains fail-open.
+func (s *QuotaService) checkAccountedQuota(ctx context.Context, apiKeyID int, quota *objects.APIKeyQuota, window QuotaWindow) (QuotaCheckResult, error) {
+	if err := ctx.Err(); err != nil {
+		return QuotaCheckResult{}, err
+	}
+	periodJSON, err := json.Marshal(quota.Period)
+	if err != nil {
+		return QuotaCheckResult{}, fmt.Errorf("marshal quota period: %w", err)
+	}
+	key := fmt.Sprintf("%d:%s", apiKeyID, periodJSON)
+	s.usageMu.Lock()
+	if time.Now().Before(s.dbDegradedUntil) {
+		decision, _ := s.degradedQuotaLocked(key, quota, window, time.Now())
+		s.usageMu.Unlock()
+		return decision, nil
+	}
+	s.usageMu.Unlock()
+
+	queryCtx, cancel := context.WithTimeout(ctx, quotaUsageQueryTimeout)
+	defer cancel()
+	usage, err := authz.RunWithSystemBypass(queryCtx, "quota-accounted-usage", func(bypassCtx context.Context) (QuotaUsage, error) {
+		return s.accountedUsage(bypassCtx, apiKeyID, window)
+	})
+	if err == nil {
+		s.storeQuotaUsage(key, window, usage)
+		return quotaDecision(quota, window, usage), nil
+	}
+	if ctx.Err() != nil {
+		return QuotaCheckResult{}, ctx.Err()
+	}
+	if !quotaDBUnavailable(err) {
+		return QuotaCheckResult{}, err
+	}
+	s.usageMu.Lock()
+	now := time.Now()
+	tripped := !now.Before(s.dbDegradedUntil)
+	if tripped {
+		s.dbDegradedUntil = now.Add(quotaUsageDegradedBackoff)
+	}
+	decision, cached := s.degradedQuotaLocked(key, quota, window, now)
+	s.usageMu.Unlock()
+	if tripped {
+		log.Warn(ctx, "quota usage query degraded; serving cached usage", zap.Int("api_key_id", apiKeyID), zap.Bool("cached", cached), zap.Error(err))
+	}
+	return decision, nil
+}
+
+func (s *QuotaService) degradedQuotaLocked(key string, quota *objects.APIKeyQuota, window QuotaWindow, now time.Time) (QuotaCheckResult, bool) {
+	entry, ok := s.usageCache[key]
+	if !ok {
+		return QuotaCheckResult{Allowed: true, Window: window}, false
+	}
+	usage := entry.forWindow(quota.Period, window)
+	// Second buckets bound the memory of rolling reservations by the number of
+	// active seconds. Round the cutoff down so boundary use is not undercounted.
+	if quota.Requests != nil {
+		for second, count := range entry.admitted {
+			if window.Start != nil && second < window.Start.Unix() {
+				delete(entry.admitted, second)
+				continue
+			}
+			usage.RequestCount += count
+		}
+	}
+	decision := quotaDecision(quota, window, usage)
+	if decision.Allowed && quota.Requests != nil {
+		bucket := now.Unix()
+		switch quota.Period.Type {
+		case objects.APIKeyQuotaPeriodTypeAllTime:
+			bucket = 0
+		case objects.APIKeyQuotaPeriodTypeCalendarDuration:
+			bucket = window.Start.Unix()
+		}
+		if entry.admitted == nil {
+			entry.admitted = make(map[int64]int64)
+		}
+		entry.admitted[bucket]++
+		s.usageCache[key] = entry
+	}
+	return decision, true
+}
+
+func (e quotaUsageCacheEntry) forWindow(period objects.APIKeyQuotaPeriod, window QuotaWindow) QuotaUsage {
+	if period.Type == objects.APIKeyQuotaPeriodTypeCalendarDuration &&
+		(e.window.Start == nil || !e.window.Start.Equal(*window.Start) || !e.window.End.Equal(*window.End)) {
+		return QuotaUsage{}
+	}
+	if period.Type == objects.APIKeyQuotaPeriodTypePastDuration &&
+		(e.window.End == nil || window.Start.After(*e.window.End)) {
+		return QuotaUsage{}
+	}
+	return e.usage
+}
+
+func (s *QuotaService) storeQuotaUsage(key string, window QuotaWindow, usage QuotaUsage) {
+	s.usageMu.Lock()
+	defer s.usageMu.Unlock()
+	if s.usageCache == nil {
+		s.usageCache = make(map[string]quotaUsageCacheEntry)
+	}
+	if _, exists := s.usageCache[key]; !exists && len(s.usageCache) >= quotaUsageCacheMaxEntries {
+		var oldestKey string
+		var oldest time.Time
+		for candidate, entry := range s.usageCache {
+			if oldestKey == "" || entry.storedAt.Before(oldest) {
+				oldestKey, oldest = candidate, entry.storedAt
+			}
+		}
+		delete(s.usageCache, oldestKey)
+	}
+	s.usageCache[key] = quotaUsageCacheEntry{usage: usage, window: window, storedAt: time.Now()}
 }
 
 // ProfileQuotaUsage is the per-profile quota usage of an API key, shared by the

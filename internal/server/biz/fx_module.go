@@ -54,6 +54,31 @@ var Module = fx.Module("biz",
 			},
 		})
 	}),
+	fx.Invoke(func(lc fx.Lifecycle, models *ModelService, projects *ProjectService, auth *AuthService) {
+		lc.Append(fx.Hook{
+			OnStart: func(ctx context.Context) error {
+				if err := models.Start(ctx); err != nil {
+					return err
+				}
+				if err := projects.Start(ctx); err != nil {
+					models.Stop()
+					return err
+				}
+				if err := auth.Start(ctx); err != nil {
+					projects.Stop()
+					models.Stop()
+					return err
+				}
+				return nil
+			},
+			OnStop: func(ctx context.Context) error {
+				auth.Stop()
+				models.Stop()
+				projects.Stop()
+				return nil
+			},
+		})
+	}),
 	fx.Invoke(func(lc fx.Lifecycle, svc *APIKeyService) {
 		lc.Append(fx.Hook{
 			OnStop: func(ctx context.Context) error {
@@ -82,6 +107,9 @@ var Module = fx.Module("biz",
 	fx.Invoke(func(lc fx.Lifecycle, svc *ChannelService, s *scheduler.Scheduler) {
 		lc.Append(fx.Hook{
 			OnStart: func(ctx context.Context) error {
+				if err := svc.StartExecutionSnapshot(ctx); err != nil {
+					return err
+				}
 				go func() {
 					defer func() {
 						if r := recover(); r != nil {

@@ -22,6 +22,7 @@ import (
 	"github.com/looplj/axonhub/internal/ent/registrationinvite"
 	"github.com/looplj/axonhub/internal/ent/system"
 	"github.com/looplj/axonhub/internal/ent/user"
+	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/objects"
 	"github.com/looplj/axonhub/internal/scopes"
 )
@@ -336,7 +337,7 @@ func (s *AuthService) RegisterWithInvite(ctx context.Context, input objects.Regi
 		return err
 	}
 	ctx = authz.WithSystemBypass(ctx, "public-invitation-registration")
-	return s.RunInTransaction(ctx, func(ctx context.Context) error {
+	err = s.RunInTransaction(ctx, func(ctx context.Context) error {
 		client := s.entFromContext(ctx)
 		// First statement is a write, so SQLite obtains its writer lock before a
 		// read snapshot. Server databases lock the same settings row. Closing the
@@ -421,6 +422,15 @@ func (s *AuthService) RegisterWithInvite(ctx context.Context, input objects.Regi
 		}
 		return nil
 	})
+	if err == nil {
+		s.afterCommit(ctx, func() {
+			refreshCtx := context.Background()
+			if refreshErr := s.RefreshAuthorizationSnapshot(refreshCtx); refreshErr != nil {
+				log.Warn(refreshCtx, "failed to refresh authorization snapshot after registration", log.Cause(refreshErr))
+			}
+		})
+	}
+	return err
 }
 
 func (s *AuthService) RegistrationGroups(ctx context.Context) ([]*objects.RegistrationGroup, error) {

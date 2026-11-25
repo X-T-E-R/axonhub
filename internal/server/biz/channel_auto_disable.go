@@ -312,6 +312,24 @@ func (svc *ChannelService) handleRequestFailurePolicy(ctx context.Context, perf 
 	return routingChanged
 }
 
+// ApplyInlineRequestFailurePolicy leaves distributed inference's policy writes
+// to the background performance queue. Credential selection already excludes
+// failed attempts locally before retrying.
+func (svc *ChannelService) ApplyInlineRequestFailurePolicy(ctx context.Context, perf *PerformanceRecord) bool {
+	if svc.executionSnapshotActive.Load() && svc.node.Enabled {
+		return false
+	}
+	return svc.ApplyRequestFailurePolicy(ctx, perf)
+}
+
+func (svc *ChannelService) RecordRawHTTPFailure(ctx context.Context, perf *PerformanceRecord) {
+	if svc.executionSnapshotActive.Load() && svc.node.Enabled {
+		svc.AsyncRecordPerformance(ctx, perf)
+		return
+	}
+	svc.ApplyRequestFailurePolicy(ctx, perf)
+}
+
 // ApplyRequestFailurePolicy evaluates request-time failure policy exactly once
 // for a failed provider attempt. It is safe to call before asynchronous metrics
 // recording so routing mutations are visible to retry selection immediately.

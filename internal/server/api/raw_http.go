@@ -31,20 +31,22 @@ import (
 
 type RawHTTPHandlersParams struct {
 	fx.In
-	ChannelService *biz.ChannelService
-	Ent            *ent.Client
-	SystemService  *biz.SystemService `optional:"true"`
-	Node           cluster.Config     `optional:"true"`
+	ChannelService    *biz.ChannelService
+	Ent               *ent.Client
+	SystemService     *biz.SystemService               `optional:"true"`
+	Node              cluster.Config                   `optional:"true"`
+	ObservationWriter *biz.ForwardingObservationWriter `optional:"true"`
 }
 type RawHTTPHandlers struct {
-	channels *biz.ChannelService
-	db       *ent.Client
-	system   *biz.SystemService
-	node     cluster.Config
+	channels    *biz.ChannelService
+	db          *ent.Client
+	system      *biz.SystemService
+	node        cluster.Config
+	observation *biz.ForwardingObservationWriter
 }
 
 func NewRawHTTPHandlers(p RawHTTPHandlersParams) *RawHTTPHandlers {
-	return &RawHTTPHandlers{channels: p.ChannelService, db: p.Ent, system: p.SystemService, node: p.Node}
+	return &RawHTTPHandlers{channels: p.ChannelService, db: p.Ent, system: p.SystemService, node: p.Node, observation: p.ObservationWriter}
 }
 
 func (h *RawHTTPHandlers) Proxy(c *gin.Context) {
@@ -233,16 +235,25 @@ func (w *rawHTTPInformationalWriter) WriteHeader(code int) {
 // Use the existing request inventory, storing only metadata. Unknown usage has
 // no UsageLog row, so it remains absent rather than fabricated zero tokens.
 func (h *RawHTTPHandlers) observe(ctx context.Context, key *ent.APIKey, channelID int, resource, ip string, status request.Status, stream bool, latency time.Duration, headers http.Header) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	ctx = authz.WithSystemBypass(ctx, "raw-http-request-observation")
 	now := time.Now()
 	omitted := objects.Disposition{Intent: "omit", Location: "none", Outcome: "omitted", CapturedAt: now}
 	requestHeaders, _ := xjson.Marshal(headers)
-	_, err := h.db.Request.Create().SetProjectID(key.ProjectID).SetAPIKeyID(key.ID).SetChannelID(channelID).
-		SetModelID(resource).SetFormat("http/raw").SetSource(request.SourceAPI).SetStatus(status).SetStream(stream).SetClientIP(ip).
-		SetMetricsLatencyMs(latency.Milliseconds()).SetRequestHeaders(requestHeaders).SetRequestBody(objects.JSONRawMessage("null")).
-		SetEvidenceDisposition(&objects.EvidenceDisposition{Version: 1, RequestBody: omitted, ResponseBody: omitted, ResponseChunks: omitted}).Save(ctx)
+	persist := func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		ctx = authz.WithSystemBypass(ctx, "raw-http-request-observation")
+		_, err := h.db.Request.Create().SetCreatedAt(now).SetProjectID(key.ProjectID).SetAPIKeyID(key.ID).SetChannelID(channelID).
+			SetModelID(resource).SetFormat("http/raw").SetSource(request.SourceAPI).SetStatus(status).SetStream(stream).SetClientIP(ip).
+			SetMetricsLatencyMs(latency.Milliseconds()).SetRequestHeaders(requestHeaders).SetRequestBody(objects.JSONRawMessage("null")).
+			SetEvidenceDisposition(&objects.EvidenceDisposition{Version: 1, RequestBody: omitted, ResponseBody: omitted, ResponseChunks: omitted}).Save(ctx)
+		return err
+	}
+	var err error
+	if h.observation != nil {
+		err = h.observation.SubmitRawHTTPMetadata(ctx, int64(len(requestHeaders))+4096, persist)
+	} else {
+		err = persist(ctx)
+	}
 	if err != nil {
 		log.Warn(ctx, "raw HTTP request metadata could not be stored")
 	}

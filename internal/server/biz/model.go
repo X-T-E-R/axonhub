@@ -5,18 +5,24 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/samber/lo"
 	"go.uber.org/fx"
+	"go.uber.org/zap"
 
 	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/contexts"
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/channel"
 	"github.com/looplj/axonhub/internal/ent/model"
+	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/objects"
+	"github.com/looplj/axonhub/internal/pkg/watcher"
+	"github.com/looplj/axonhub/internal/pkg/xcache"
+	"github.com/looplj/axonhub/internal/pkg/xcache/live"
 	"github.com/looplj/axonhub/internal/pkg/xerrors"
 	"github.com/looplj/axonhub/internal/pkg/xregexp"
 	"github.com/looplj/axonhub/internal/pkg/xtime"
@@ -30,15 +36,53 @@ type ModelServiceParams struct {
 	ChannelService *ChannelService
 	SystemService  *SystemService
 	Ent            *ent.Client
+	CacheConfig    xcache.Config
 }
 
 func NewModelService(params ModelServiceParams) *ModelService {
-	return &ModelService{
-		AbstractService: &AbstractService{
-			db: params.Ent,
-		},
-		channelService: params.ChannelService,
-		systemService:  params.SystemService,
+	svc := &ModelService{
+		AbstractService: &AbstractService{db: params.Ent},
+		channelService:  params.ChannelService,
+		systemService:   params.SystemService,
+		cacheConfig:     params.CacheConfig,
+	}
+	return svc
+}
+
+func (svc *ModelService) Start(ctx context.Context) error {
+	if svc.modelSnapshot != nil {
+		return nil
+	}
+	watcherMode := svc.cacheConfig.Mode
+	if watcherMode == "" {
+		watcherMode = xcache.ModeMemory
+	} else if watcherMode == xcache.ModeTwoLevel {
+		watcherMode = watcher.ModeRedis
+	}
+	notifier, err := watcher.NewWatcherFromConfig[live.CacheEvent[struct{}]](watcher.Config{Mode: watcherMode, Redis: svc.cacheConfig.Redis}, watcher.WatcherFromConfigOptions{
+		RedisChannel: svc.cacheConfig.WatcherChannel("models"), Buffer: 32,
+	})
+	if err != nil {
+		return fmt.Errorf("model watcher init failed: %w", err)
+	}
+	svc.modelNotifier = notifier
+	svc.modelSnapshot = live.NewCache(live.Options[map[string][]*ent.Model]{
+		Name: "axonhub:models", InitialValue: map[string][]*ent.Model{}, RefreshInterval: 15 * time.Second, RefreshTimeout: 5 * time.Second,
+		RefreshFunc: svc.refreshModelSnapshot, Watcher: notifier,
+	})
+	if err := svc.modelSnapshot.Load(ctx, true); err != nil {
+		svc.modelSnapshot.Stop()
+		svc.modelSnapshot = nil
+		return fmt.Errorf("model cache initial load failed: %w", err)
+	}
+	svc.modelActive.Store(true)
+	return nil
+}
+
+func (svc *ModelService) Stop() {
+	svc.modelActive.Store(false)
+	if svc.modelSnapshot != nil {
+		svc.modelSnapshot.Stop()
 	}
 }
 
@@ -47,6 +91,54 @@ type ModelService struct {
 
 	channelService *ChannelService
 	systemService  *SystemService
+	modelSnapshot  *live.Cache[map[string][]*ent.Model]
+	modelNotifier  watcher.Notifier[live.CacheEvent[struct{}]]
+	cacheConfig    xcache.Config
+	modelActive    atomic.Bool
+}
+
+func (svc *ModelService) refreshModelSnapshot(ctx context.Context, _ map[string][]*ent.Model, lastUpdate time.Time) (map[string][]*ent.Model, time.Time, bool, error) {
+	rows, err := authz.RunWithSystemBypass(ctx, "model-cache-refresh", func(bypassCtx context.Context) ([]*ent.Model, error) {
+		return svc.entFromContext(bypassCtx).Model.Query().All(bypassCtx)
+	})
+	if err != nil {
+		return nil, lastUpdate, false, err
+	}
+	snapshot := make(map[string][]*ent.Model, len(rows))
+	var newest time.Time
+	for _, row := range rows {
+		snapshot[row.ModelID] = append(snapshot[row.ModelID], row)
+		if row.UpdatedAt.After(newest) {
+			newest = row.UpdatedAt
+		}
+	}
+	return snapshot, newest, true, nil
+}
+
+func (svc *ModelService) refreshModelSnapshotNow(ctx context.Context) {
+	if svc.modelSnapshot == nil || !svc.modelActive.Load() {
+		return
+	}
+	svc.afterCommit(ctx, func() {
+		if err := svc.RefreshModelCache(context.Background()); err != nil {
+			log.Warn(context.Background(), "failed to refresh model cache after mutation", zap.Error(err))
+		}
+	})
+}
+
+// RefreshModelCache synchronously refreshes this node and notifies peers. It is
+// also useful to control-plane integrations that write model records directly.
+func (svc *ModelService) RefreshModelCache(ctx context.Context) error {
+	if svc.modelSnapshot == nil || !svc.modelActive.Load() || ent.TxFromContext(ctx) != nil {
+		return nil
+	}
+	if err := svc.modelSnapshot.Load(ctx, true); err != nil {
+		return err
+	}
+	if err := svc.modelNotifier.Notify(ctx, live.NewForceRefreshEvent[struct{}]()); err != nil {
+		return fmt.Errorf("notify model cache refresh: %w", err)
+	}
+	return nil
 }
 
 // validateModelSettings validates model settings before persistence.
@@ -403,6 +495,7 @@ func (svc *ModelService) CreateModel(ctx context.Context, input ent.CreateModelI
 		return nil, fmt.Errorf("failed to create model: %w", err)
 	}
 
+	svc.refreshModelSnapshotNow(ctx)
 	return model, nil
 }
 
@@ -472,6 +565,7 @@ func (svc *ModelService) BulkCreateModels(ctx context.Context, inputs []*ent.Cre
 		return nil, fmt.Errorf("failed to bulk create models: %w", err)
 	}
 
+	svc.refreshModelSnapshotNow(ctx)
 	return models, nil
 }
 
@@ -514,6 +608,7 @@ func (svc *ModelService) UpdateModel(ctx context.Context, id int, input *ent.Upd
 		return nil, fmt.Errorf("failed to update model: %w", err)
 	}
 
+	svc.refreshModelSnapshotNow(ctx)
 	return model, nil
 }
 
@@ -526,6 +621,7 @@ func (svc *ModelService) UpdateModelStatus(ctx context.Context, id int, status m
 		return nil, fmt.Errorf("failed to update model status: %w", err)
 	}
 
+	svc.refreshModelSnapshotNow(ctx)
 	return model, nil
 }
 
@@ -535,6 +631,7 @@ func (svc *ModelService) DeleteModel(ctx context.Context, id int) error {
 		return fmt.Errorf("failed to delete model: %w", err)
 	}
 
+	svc.refreshModelSnapshotNow(ctx)
 	return nil
 }
 
@@ -548,6 +645,7 @@ func (svc *ModelService) BulkArchiveModels(ctx context.Context, ids []int) error
 		return fmt.Errorf("failed to bulk archive models: %w", err)
 	}
 
+	svc.refreshModelSnapshotNow(ctx)
 	return nil
 }
 
@@ -561,6 +659,7 @@ func (svc *ModelService) BulkDisableModels(ctx context.Context, ids []int) error
 		return fmt.Errorf("failed to bulk disable models: %w", err)
 	}
 
+	svc.refreshModelSnapshotNow(ctx)
 	return nil
 }
 
@@ -574,6 +673,7 @@ func (svc *ModelService) BulkEnableModels(ctx context.Context, ids []int) error 
 		return fmt.Errorf("failed to bulk enable models: %w", err)
 	}
 
+	svc.refreshModelSnapshotNow(ctx)
 	return nil
 }
 
@@ -586,6 +686,7 @@ func (svc *ModelService) BulkDeleteModels(ctx context.Context, ids []int) error 
 		return fmt.Errorf("failed to bulk delete models: %w", err)
 	}
 
+	svc.refreshModelSnapshotNow(ctx)
 	return nil
 }
 
@@ -617,12 +718,15 @@ func (svc *ModelService) QueryModelChannelConnections(ctx context.Context, assoc
 
 // GetModelByModelID retrieves a model by its modelId and status.
 func (svc *ModelService) GetModelByModelID(ctx context.Context, modelID string, status model.Status) (*ent.Model, error) {
-	return svc.entFromContext(ctx).Model.Query().
-		Where(
-			model.ModelID(modelID),
-			model.StatusEQ(status),
-		).
-		First(ctx)
+	if svc.modelSnapshot == nil || !svc.modelActive.Load() || ent.TxFromContext(ctx) != nil {
+		return svc.entFromContext(ctx).Model.Query().Where(model.ModelID(modelID), model.StatusEQ(status)).First(ctx)
+	}
+	for _, candidate := range svc.modelSnapshot.GetData()[modelID] {
+		if candidate.Status == status {
+			return candidate, nil
+		}
+	}
+	return nil, ent.NewNotFoundError("model")
 }
 
 // ListModels retrieves all models that have explicit Model entity configuration.
@@ -783,15 +887,7 @@ func (svc *ModelService) ListEnabledModels(ctx context.Context) ([]ModelFacade, 
 // queryConfiguredModelFacades queries enabled Model entities and returns them as ModelFacades
 // filtered by allowed model IDs and channel associations.
 func (svc *ModelService) queryConfiguredModelFacades(ctx context.Context, allowedModelIDs []string, channels []*Channel) ([]ModelFacade, error) {
-	query := svc.entFromContext(ctx).
-		Model.
-		Query().
-		Where(model.StatusEQ(model.StatusEnabled))
-	if len(allowedModelIDs) > 0 {
-		query = query.Where(model.ModelIDIn(allowedModelIDs...))
-	}
-
-	enabledModels, err := query.All(ctx)
+	enabledModels, err := svc.configuredEnabledModels(ctx, allowedModelIDs)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list configured models: %w", err)
 	}

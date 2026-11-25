@@ -232,21 +232,49 @@ func (svc *ChannelService) RawHTTPAPIKey(ctx context.Context, ch *Channel) strin
 	return attempt.Key
 }
 
-// ResolveRawHTTPChannel reads the current channel row from primary so disabled
-// channels and changed authorization/configuration take effect without waiting
-// for a channel cache. The caller must verify IsRawHTTPChannel, channel/resource
-// authorization, and channel status before use so disabled status is never
-// disclosed to unauthorized callers.
+type rawHTTPRoute struct {
+	row      *ent.Channel
+	provider *Channel
+}
+
+type rawHTTPRouteSnapshot struct{ routes map[int]rawHTTPRoute }
+
+func (svc *ChannelService) StartExecutionSnapshot(ctx context.Context) error {
+	if err := svc.ReloadEnabledChannelsCache(ctx); err != nil {
+		return err
+	}
+	svc.rawHTTPRoutes.CompareAndSwap(nil, &rawHTTPRouteSnapshot{})
+	svc.executionSnapshotActive.Store(true)
+	return nil
+}
+
+// ResolveRawHTTPChannel uses the current admission snapshot after warm-up.
+// Check channel/resource authorization before inspecting status.
 func (svc *ChannelService) ResolveRawHTTPChannel(ctx context.Context, id int) (*ent.Channel, error) {
+	if svc.executionSnapshotActive.Load() && ent.TxFromContext(ctx) == nil {
+		if route := svc.rawHTTPRoutes.Load().routes[id]; route.row != nil {
+			return route.row, nil
+		}
+		return nil, ent.NewNotFoundError("channel")
+	}
 	return observationPrimaryClient(svc.db).Channel.Get(ctx, id)
 }
 
-// OpenRawHTTPChannel checks committed placement for an authorized row before
-// building its transport. A stale Worker or provider cache cannot execute it
-// on the former owner; existing upstream streams keep their original snapshot.
+// OpenRawHTTPChannel opens only the same configuration that was authorized.
+// The latest local placement fence also prevents using a retired provider.
 func (svc *ChannelService) OpenRawHTTPChannel(ctx context.Context, row *ent.Channel) (*Channel, error) {
 	if row == nil || !IsRawHTTPChannel(row) || row.Status != channel.StatusEnabled {
 		return nil, fmt.Errorf("raw HTTP channel unavailable")
+	}
+	if svc.executionSnapshotActive.Load() && ent.TxFromContext(ctx) == nil {
+		if svc.node.Enabled && !svc.node.Owns(row.ID) {
+			return nil, &ExecutionOwnerError{ChannelID: row.ID, Owner: svc.node.Owner(row.ID)}
+		}
+		route := svc.rawHTTPRoutes.Load().routes[row.ID]
+		if row != route.row || route.provider == nil || route.provider.RemoteOwner != "" {
+			return nil, fmt.Errorf("raw HTTP channel unavailable")
+		}
+		return route.provider, nil
 	}
 	if svc.node.Enabled {
 		_, state, err := readChannelPlacement(ctx, svc.db)

@@ -280,6 +280,7 @@ func (s *PortalService) CreateKey(ctx context.Context, projectID int, input obje
 	if err != nil {
 		return nil, err
 	}
+	s.keys.invalidateAPIKeyCaches(ctx, key.Key)
 	return s.keyDTO(ctx, key)
 }
 func (s *PortalService) UpdateKey(ctx context.Context, id int, input objects.PortalKeyInput) (*objects.PortalKey, error) {

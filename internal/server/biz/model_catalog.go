@@ -1,8 +1,10 @@
 package biz
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/looplj/axonhub/internal/ent"
@@ -58,11 +60,34 @@ func (svc *ModelService) modelConnectionsForKey(ctx context.Context, key *ent.AP
 	return out, nil
 }
 
+func (svc *ModelService) configuredEnabledModels(ctx context.Context, ids []string) ([]*ent.Model, error) {
+	if !svc.modelActive.Load() || ent.TxFromContext(ctx) != nil {
+		q := svc.entFromContext(ctx).Model.Query().Where(model.StatusEQ(model.StatusEnabled))
+		if len(ids) > 0 {
+			q = q.Where(model.ModelIDIn(ids...))
+		}
+		return q.All(ctx)
+	}
+	var rows []*ent.Model
+	for id, models := range svc.modelSnapshot.GetData() {
+		if len(ids) > 0 && !slices.Contains(ids, id) {
+			continue
+		}
+		for _, m := range models {
+			if m.Status == model.StatusEnabled {
+				rows = append(rows, m)
+			}
+		}
+	}
+	slices.SortFunc(rows, func(a, b *ent.Model) int { return cmp.Compare(a.ID, b.ID) })
+	return rows, nil
+}
+
 // listMappedModelFacades keeps the client's public identifiers while checking
 // availability on their mapped targets. Explicit finite key/group model lists
 // also make aliases discoverable when an alias has no independent model route.
 func (svc *ModelService) listMappedModelFacades(ctx context.Context, key *ent.APIKey) ([]ModelFacade, error) {
-	configured, err := svc.entFromContext(ctx).Model.Query().Where(model.StatusEQ(model.StatusEnabled)).All(ctx)
+	configured, err := svc.configuredEnabledModels(ctx, nil)
 	if err != nil {
 		return nil, err
 	}

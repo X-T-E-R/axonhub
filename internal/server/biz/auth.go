@@ -19,6 +19,7 @@ import (
 	"github.com/looplj/axonhub/internal/ent/project"
 	"github.com/looplj/axonhub/internal/ent/user"
 	"github.com/looplj/axonhub/internal/log"
+	"github.com/looplj/axonhub/internal/pkg/xcache"
 )
 
 const OIDC_ONLY_PLACEHOLDER = "!OIDC_SSO_ONLY!"
@@ -61,10 +62,11 @@ type AuthServiceParams struct {
 	Ent           *ent.Client
 	AllowNoAuth   bool            `name:"allow_no_auth"`
 	PortalLab     PortalLabConfig `optional:"true"`
+	CacheConfig   xcache.Config
 }
 
 func NewAuthService(params AuthServiceParams) *AuthService {
-	return &AuthService{
+	service := &AuthService{
 		AbstractService: &AbstractService{
 			db: params.Ent,
 		},
@@ -74,7 +76,23 @@ func NewAuthService(params AuthServiceParams) *AuthService {
 		OIDCService:   params.OIDCService,
 		AllowNoAuth:   params.AllowNoAuth,
 		PortalLab:     params.PortalLab,
+		authSnapshot:  &authSnapshotSyncer{primary: observationPrimaryClient(params.Ent), cacheConfig: params.CacheConfig},
 	}
+	refresh := func(ctx context.Context) {
+		if err := service.RefreshAuthorizationSnapshot(ctx); err != nil {
+			log.Warn(ctx, "failed to refresh authorization snapshot after mutation", log.Cause(err))
+		}
+	}
+	if params.APIKeyService != nil {
+		params.APIKeyService.authRefresh = refresh
+	}
+	if params.APIKeyService != nil && params.APIKeyService.ProjectService != nil {
+		params.APIKeyService.ProjectService.authRefresh = refresh
+	}
+	if params.UserService != nil {
+		params.UserService.authRefresh = refresh
+	}
+	return service
 }
 
 type AuthService struct {
@@ -86,6 +104,40 @@ type AuthService struct {
 	OIDCService   *OIDCService
 	AllowNoAuth   bool
 	PortalLab     PortalLabConfig
+	authSnapshot  *authSnapshotSyncer
+}
+
+func (s *AuthService) Start(ctx context.Context) error {
+	if s.AllowNoAuth {
+		portalEnabled, err := s.PortalEnabled(ctx)
+		if err != nil {
+			return err
+		}
+		if !portalEnabled {
+			if _, err := authz.RunWithSystemBypass(ctx, "auth-noauth-startup", func(bypassCtx context.Context) (*ent.APIKey, error) {
+				return s.APIKeyService.EnsureNoAuthAPIKey(bypassCtx)
+			}); err != nil {
+				return fmt.Errorf("ensure noauth API key: %w", err)
+			}
+		}
+	}
+	if s.authSnapshot == nil {
+		return nil
+	}
+	return s.authSnapshot.Start(ctx)
+}
+
+func (s *AuthService) RefreshAuthorizationSnapshot(ctx context.Context) error {
+	if s.authSnapshot == nil {
+		return nil
+	}
+	return s.authSnapshot.refreshNow(ctx)
+}
+
+func (s *AuthService) Stop() {
+	if s.authSnapshot != nil {
+		s.authSnapshot.Stop()
+	}
 }
 
 // GenerateSecretKey generates a random secret key for JWT.
@@ -219,6 +271,13 @@ func (s *AuthService) AuthenticateJWTToken(ctx context.Context, tokenString stri
 }
 
 func (s *AuthService) AuthenticateAPIKey(ctx context.Context, key string) (*ent.APIKey, error) {
+	if s.authSnapshot != nil && s.authSnapshot.Active() && ent.TxFromContext(ctx) == nil {
+		apiKey, err := s.authSnapshot.value.Load().lookup(key)
+		if err == nil && apiKey.Type == apikey.TypeNoauth {
+			return nil, ErrInvalidAPIKey
+		}
+		return apiKey, err
+	}
 	client := s.entFromContext(ctx)
 	if client == nil && s.APIKeyService != nil {
 		client = s.APIKeyService.entFromContext(ctx)
@@ -238,6 +297,17 @@ func (s *AuthService) AuthenticateAPIKey(ctx context.Context, key string) (*ent.
 func (s *AuthService) AuthenticateNoAuth(ctx context.Context) (*ent.APIKey, error) {
 	if !s.AllowNoAuth {
 		return nil, fmt.Errorf("%w: API key required", ErrInvalidAPIKey)
+	}
+	if s.authSnapshot != nil && s.authSnapshot.Active() && ent.TxFromContext(ctx) == nil {
+		snapshot := s.authSnapshot.value.Load()
+		if snapshot.portalEnabled {
+			return nil, fmt.Errorf("%w: anonymous API access conflicts with user portal", ErrInvalidAPIKey)
+		}
+		key, err := snapshot.lookup(NoAuthAPIKeyValue)
+		if err != nil || key.Type != apikey.TypeNoauth {
+			return nil, fmt.Errorf("%w: anonymous API key unavailable", ErrInvalidAPIKey)
+		}
+		return key, nil
 	}
 
 	enabled, err := s.PortalEnabled(ctx)

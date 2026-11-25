@@ -30,6 +30,25 @@ func (a *AbstractService) entFromContext(ctx context.Context) *ent.Client {
 	return a.db
 }
 
+// afterCommit runs mutation notifications immediately outside a transaction, or
+// only after an enclosing Ent transaction has committed successfully.
+func (a *AbstractService) afterCommit(ctx context.Context, fn func()) {
+	tx := ent.TxFromContext(ctx)
+	if tx == nil {
+		fn()
+		return
+	}
+	tx.OnCommit(func(next ent.Committer) ent.Committer {
+		return ent.CommitFunc(func(ctx context.Context, tx *ent.Tx) error {
+			if err := next.Commit(ctx, tx); err != nil {
+				return err
+			}
+			fn()
+			return nil
+		})
+	})
+}
+
 func (a *AbstractService) RunInTransaction(ctx context.Context, fn func(context.Context) error) (err error) {
 	if tx := ent.TxFromContext(ctx); tx != nil {
 		txClient := tx.Client()

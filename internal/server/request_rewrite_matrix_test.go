@@ -5,17 +5,22 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/zstd"
@@ -43,6 +48,7 @@ import (
 	"github.com/looplj/axonhub/internal/scopes"
 	"github.com/looplj/axonhub/internal/server/api"
 	"github.com/looplj/axonhub/internal/server/biz"
+	"github.com/looplj/axonhub/internal/server/cluster"
 	"github.com/looplj/axonhub/internal/server/middleware"
 	"github.com/looplj/axonhub/internal/server/orchestrator"
 	"github.com/looplj/axonhub/llm/httpclient"
@@ -55,6 +61,98 @@ type capturedUpstreamAttempt struct {
 	Body       []byte
 }
 
+type blackholeSQLDriver struct {
+	dialect.Driver
+	armed           atomic.Bool
+	queryCount      atomic.Int64
+	execCount       atomic.Int64
+	txCount         atomic.Int64
+	backgroundCount atomic.Int64
+	release         chan struct{}
+	releaseOnce     sync.Once
+}
+
+func (d *blackholeSQLDriver) wait(ctx context.Context) error {
+	if !d.armed.Load() {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-d.release:
+		return context.Canceled
+	}
+}
+
+func (d *blackholeSQLDriver) Disarm() {
+	d.armed.Store(false)
+	d.releaseOnce.Do(func() { close(d.release) })
+}
+
+func (d *blackholeSQLDriver) background(ctx context.Context) bool {
+	info, _ := authz.GetBypassInfo(ctx)
+	switch info.Reason {
+	case "raw-http-request-observation", "forwarding-observation", "auth-snapshot-reload", "model-cache-refresh", "channel-refresh-cache", "project-cache-refresh":
+		return true
+	default:
+		return false
+	}
+}
+
+func (d *blackholeSQLDriver) Query(ctx context.Context, query string, args, v any) error {
+	if d.armed.Load() {
+		if d.background(ctx) {
+			d.backgroundCount.Add(1)
+		} else {
+			d.queryCount.Add(1)
+		}
+		return d.wait(ctx)
+	}
+	return d.Driver.Query(ctx, query, args, v)
+}
+
+func (d *blackholeSQLDriver) Exec(ctx context.Context, query string, args, v any) error {
+	if d.armed.Load() {
+		if d.background(ctx) {
+			d.backgroundCount.Add(1)
+		} else {
+			d.execCount.Add(1)
+		}
+		return d.wait(ctx)
+	}
+	return d.Driver.Exec(ctx, query, args, v)
+}
+
+func (d *blackholeSQLDriver) Tx(ctx context.Context) (dialect.Tx, error) {
+	if d.armed.Load() {
+		if d.background(ctx) {
+			d.backgroundCount.Add(1)
+		} else {
+			d.txCount.Add(1)
+		}
+		return nil, d.wait(ctx)
+	}
+	return d.Driver.Tx(ctx)
+}
+
+func (d *blackholeSQLDriver) BeginTx(ctx context.Context, options *sql.TxOptions) (dialect.Tx, error) {
+	if d.armed.Load() {
+		if d.background(ctx) {
+			d.backgroundCount.Add(1)
+		} else {
+			d.txCount.Add(1)
+		}
+		return nil, d.wait(ctx)
+	}
+	beginner, ok := d.Driver.(interface {
+		BeginTx(context.Context, *sql.TxOptions) (dialect.Tx, error)
+	})
+	if !ok {
+		return d.Driver.Tx(ctx)
+	}
+	return beginner.BeginTx(ctx, options)
+}
+
 type rewriteMatrixHarness struct {
 	t          *testing.T
 	ctx        context.Context
@@ -62,17 +160,32 @@ type rewriteMatrixHarness struct {
 	server     *httptest.Server
 	project    *ent.Project
 	apiKey     string
+	apiKeyID   int
 	system     *biz.SystemService
 	channels   *biz.ChannelService
 	protection *biz.PromptProtectionRuleService
 	usage      *biz.UsageLogService
 	requests   *biz.RequestService
+	quota      *biz.QuotaService
+	keys       *biz.APIKeyService
+	projects   *biz.ProjectService
+	auth       *biz.AuthService
+	models     *biz.ModelService
+	blocker    *blackholeSQLDriver
 
 	mu       sync.Mutex
 	attempts []capturedUpstreamAttempt
 }
 
 func newRewriteMatrixHarness(t *testing.T, primaryHandler, backupHandler http.HandlerFunc) (*rewriteMatrixHarness, *httptest.Server, *httptest.Server) {
+	return buildRewriteMatrixHarness(t, primaryHandler, backupHandler, false)
+}
+
+func newBlackholeRewriteMatrixHarness(t *testing.T, primaryHandler, backupHandler http.HandlerFunc) (*rewriteMatrixHarness, *httptest.Server, *httptest.Server) {
+	return buildRewriteMatrixHarness(t, primaryHandler, backupHandler, true)
+}
+
+func buildRewriteMatrixHarness(t *testing.T, primaryHandler, backupHandler http.HandlerFunc, withBlackhole bool) (*rewriteMatrixHarness, *httptest.Server, *httptest.Server) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
@@ -108,10 +221,23 @@ func newRewriteMatrixHarness(t *testing.T, primaryHandler, backupHandler http.Ha
 	backupSrv := httptest.NewServer(record("backup", backupHandler))
 	t.Cleanup(backupSrv.Close)
 
-	db := enttest.NewEntClient(t, "sqlite3", "file:rewrite-matrix-"+uuid.NewString()+"?mode=memory&_fk=1")
+	dsn := "file:rewrite-matrix-" + uuid.NewString() + "?mode=memory&_fk=1"
+	var db *ent.Client
+	if withBlackhole {
+		sqlDB, err := sql.Open("sqlite3", dsn)
+		require.NoError(t, err)
+		base := entsql.OpenDB(dialect.SQLite, sqlDB)
+		h.blocker = &blackholeSQLDriver{Driver: base, release: make(chan struct{})}
+		db = ent.NewClient(ent.Driver(h.blocker))
+	} else {
+		db = enttest.NewEntClient(t, "sqlite3", dsn)
+	}
 	t.Cleanup(func() { _ = db.Close() })
 
 	ctx := ent.NewContext(authz.WithTestBypass(t.Context()), db)
+	if withBlackhole {
+		require.NoError(t, db.Schema.Create(ctx))
+	}
 	proj := db.Project.Create().SetName("rewrite-proj").SetStatus(project.StatusActive).SaveX(ctx)
 	owner := db.User.Create().SetEmail(uuid.NewString() + "@example.com").SetPassword("synthetic").SetIsOwner(true).SetStatus(user.StatusActivated).SaveX(ctx)
 	db.DataStorage.Create().SetName("primary").SetDescription("rewrite matrix").SetType(datastorage.TypeDatabase).SetPrimary(true).SetStatus(datastorage.StatusActive).SetSettings(&objects.DataStorageSettings{}).SaveX(ctx)
@@ -133,7 +259,11 @@ func newRewriteMatrixHarness(t *testing.T, primaryHandler, backupHandler http.Ha
 
 	keyVal, err := biz.GenerateAPIKey("ah")
 	require.NoError(t, err)
-	db.APIKey.Create().
+	profiles := &objects.APIKeyProfiles{}
+	if withBlackhole {
+		profiles = &objects.APIKeyProfiles{ActiveProfile: "default", Profiles: []objects.APIKeyProfile{{Name: "default", Quota: &objects.APIKeyQuota{Period: objects.APIKeyQuotaPeriod{Type: objects.APIKeyQuotaPeriodTypeAllTime}}}}}
+	}
+	apiKeyRow := db.APIKey.Create().
 		SetName("rewrite-key").
 		SetKey(keyVal).
 		SetType(apikey.TypeServiceAccount).
@@ -141,28 +271,63 @@ func newRewriteMatrixHarness(t *testing.T, primaryHandler, backupHandler http.Ha
 		SetUserID(owner.ID).
 		SetProjectID(proj.ID).
 		SetScopes([]string{string(scopes.ScopeReadChannels), string(scopes.ScopeWriteRequests)}).
-		SetProfiles(&objects.APIKeyProfiles{}).
+		SetProfiles(profiles).
 		SaveX(ctx)
 
 	projects := biz.NewProjectService(biz.ProjectServiceParams{CacheConfig: cacheCfg, Ent: db})
 	keys := biz.NewAPIKeyService(biz.APIKeyServiceParams{CacheConfig: cacheCfg, Ent: db, ProjectService: projects, KeyPrefix: "ah"})
 	t.Cleanup(keys.Stop)
 	users := biz.NewUserService(biz.UserServiceParams{CacheConfig: cacheCfg, Ent: db})
-	auth := &biz.AuthService{APIKeyService: keys, SystemService: system, UserService: users}
+	auth := biz.NewAuthService(biz.AuthServiceParams{Ent: db, APIKeyService: keys, UserService: users, SystemService: system})
 	hc := httpclient.NewHttpClient()
 	t.Cleanup(hc.CloseIdleConnections)
-	channels := biz.NewChannelService(biz.ChannelServiceParams{CacheConfig: cacheCfg, Ent: db, SystemService: system, WebhookNotifier: biz.NewWebhookNotifier(system, hc), HttpClient: hc})
+	var node cluster.Config
+	if withBlackhole {
+		node = cluster.Config{Enabled: true, NodeID: "node-b", ControlNode: "node-a",
+			Nodes:             map[string]string{"node-a": "http://127.0.0.1:1", "node-b": "http://127.0.0.1:2"},
+			PeerMeshURLs:      map[string]string{"node-a": "http://127.0.0.1:1"},
+			Channels:          map[int]cluster.ChannelBinding{1: {Owner: "node-b", Identity: "fixture-openai"}, 2: {Owner: "node-b", Identity: "fixture-raw"}},
+			CompactAccounting: cluster.CompactAccountingConfig{Enabled: true, OutboxPath: filepath.Join(t.TempDir(), "compact-outbox.db"), SyncInterval: time.Hour}}
+	}
+	channels := biz.NewChannelService(biz.ChannelServiceParams{CacheConfig: cacheCfg, Ent: db, SystemService: system, WebhookNotifier: biz.NewWebhookNotifier(system, hc), HttpClient: hc, Node: node})
 	t.Cleanup(channels.Stop)
-	models := biz.NewModelService(biz.ModelServiceParams{ChannelService: channels, SystemService: system, Ent: db})
+	models := biz.NewModelService(biz.ModelServiceParams{ChannelService: channels, SystemService: system, Ent: db, CacheConfig: cacheCfg})
+	if withBlackhole {
+		require.NoError(t, system.SetModelSettings(ctx, biz.SystemModelSettings{FallbackToChannelsOnModelNotFound: true}))
+		require.NoError(t, system.Start(ctx))
+		require.NoError(t, projects.Start(ctx))
+		require.NoError(t, models.Start(ctx))
+		require.NoError(t, auth.Start(ctx))
+		t.Cleanup(func() { auth.Stop(); models.Stop(); projects.Stop(); system.Stop() })
+	}
 	selector := orchestrator.NewDefaultSelector(channels, models, system)
 	storage := biz.NewDataStorageService(biz.DataStorageServiceParams{SystemService: system, CacheConfig: cacheCfg, Client: db})
 	usage := biz.NewUsageLogService(db, system, channels)
 	live := biz.NewLiveStreamRegistry()
-	requests := biz.NewRequestService(db, system, usage, storage, live)
+	var requests *biz.RequestService
+	var observationWriter *biz.ForwardingObservationWriter
+	if withBlackhole {
+		writer := biz.NewForwardingObservationWriter(biz.ManagedRequestBodyWriterConfig{})
+		observationWriter = writer
+		requests = biz.NewRequestServiceWithObservationWriter(db, system, usage, storage, live, nil, writer)
+		compact := biz.NewCompactAccountingService(biz.CompactAccountingServiceParams{Ent: db, SystemService: system, UsageLog: usage, Node: node})
+		writer.SetCompactAccountingService(compact)
+		require.NoError(t, writer.Start(ctx))
+		require.NoError(t, compact.Start(ctx))
+		t.Cleanup(func() { _ = compact.Stop(context.Background()); _ = writer.Stop(context.Background()) })
+	} else {
+		requests = biz.NewRequestService(db, system, usage, storage, live)
+	}
 	prompts := biz.NewPromptService(biz.PromptServiceParams{Ent: db})
+	if withBlackhole {
+		require.NoError(t, prompts.Initialize(ctx))
+	}
 	protection := biz.NewPromptProtectionRuleService(biz.PromptProtectionRuleServiceParams{CacheConfig: cacheCfg, Ent: db})
 	t.Cleanup(protection.Stop)
 	quota := biz.NewQuotaService(db, system)
+	if observationWriter != nil {
+		quota = biz.NewQuotaServiceWithObservationWriter(db, system, observationWriter)
+	}
 	traces := biz.NewTraceService(biz.TraceServiceParams{Ent: db, RequestService: requests})
 	limiters := orchestrator.NewChannelLimiterManager()
 
@@ -178,6 +343,7 @@ func newRewriteMatrixHarness(t *testing.T, primaryHandler, backupHandler http.Ha
 		PromptProtectionRuleService: protection, QuotaService: quota, HttpClient: hc,
 		LiveStreamRegistry: live, ChannelLimiterManager: limiters,
 	})
+	rawH := api.NewRawHTTPHandlers(api.RawHTTPHandlersParams{ChannelService: channels, Ent: db, SystemService: system, ObservationWriter: observationWriter, Node: node})
 	geminiH := api.NewGeminiHandlers(api.GeminiHandlersParams{
 		ChannelService: channels, ModelService: models, DefaultSelector: selector,
 		RequestService: requests, SystemService: system, UsageLogService: usage, PromptService: prompts,
@@ -188,8 +354,8 @@ func newRewriteMatrixHarness(t *testing.T, primaryHandler, backupHandler http.Ha
 	gateway := New(Config{Debug: true, RequestTimeout: 10 * time.Second, LLMRequestTimeout: 10 * time.Second})
 	ipAccess, err := middleware.NewIPAccessControlConfig(false, nil, "")
 	require.NoError(t, err)
-	SetupRoutes(gateway, Handlers{OpenAI: openaiH, Anthropic: anthropicH, Gemini: geminiH}, db, Services{
-		TraceService: traces, ThreadService: biz.NewThreadService(db, traces), AuthService: auth, SystemService: system,
+	SetupRoutes(gateway, Handlers{OpenAI: openaiH, Anthropic: anthropicH, Gemini: geminiH, RawHTTP: rawH}, db, Services{
+		TraceService: traces, ThreadService: biz.NewThreadService(db, traces), AuthService: auth, SystemService: system, Node: node, ModelService: models,
 	}, ipAccess)
 
 	srv := httptest.NewServer(gateway.Engine)
@@ -205,6 +371,12 @@ func newRewriteMatrixHarness(t *testing.T, primaryHandler, backupHandler http.Ha
 	h.protection = protection
 	h.usage = usage
 	h.requests = requests
+	h.auth = auth
+	h.keys = keys
+	h.projects = projects
+	h.apiKeyID = apiKeyRow.ID
+	h.quota = quota
+	h.models = models
 	return h, primarySrv, backupSrv
 }
 
@@ -331,14 +503,14 @@ func writeOpenAIResponsesSSE(w http.ResponseWriter, model, text string, inTokens
 
 // TestFullPipeline_WireRewriteEncodingsAndFailoverMatrix exercises the complete
 // Gin + middleware + orchestrator + outbound + persistence pipeline across:
-// - Encodings: plain, gzip, zstd, multi-dict DCZ
-// - Protocols: Anthropic /v1/messages, OpenAI /v1/chat/completions, OpenAI /v1/responses
-// - Rewrites: model remap, OverrideParameters/Headers with Metadata templates & delete/rename,
-//   Prompt injection, PromptProtection masking/rejection, auto_reasoning_effort,
-//   x-anthropic-billing-header stripping, structural web_search_20250305 detection,
-//   message-threads-2026-08-12 continuation, forced stream_options.include_usage
-// - Failover: heterogeneous PassThrough->PassThrough (502 + pre-content ping->error + empty EOF)
-//   and Shallow PassThrough -> Cross-Protocol with TransformOptions (R2).
+//   - Encodings: plain, gzip, zstd, multi-dict DCZ
+//   - Protocols: Anthropic /v1/messages, OpenAI /v1/chat/completions, OpenAI /v1/responses
+//   - Rewrites: model remap, OverrideParameters/Headers with Metadata templates & delete/rename,
+//     Prompt injection, PromptProtection masking/rejection, auto_reasoning_effort,
+//     x-anthropic-billing-header stripping, structural web_search_20250305 detection,
+//     message-threads-2026-08-12 continuation, forced stream_options.include_usage
+//   - Failover: heterogeneous PassThrough->PassThrough (502 + pre-content ping->error + empty EOF)
+//     and Shallow PassThrough -> Cross-Protocol with TransformOptions (R2).
 func TestFullPipeline_WireRewriteEncodingsAndFailoverMatrix(t *testing.T) {
 	t.Run("Encodings_Remap_MetadataTemplateOverrides_and_HeterogeneousFailover", func(t *testing.T) {
 		var failMode string
@@ -510,8 +682,8 @@ func TestFullPipeline_WireRewriteEncodingsAndFailoverMatrix(t *testing.T) {
 		h.addChannel("openai-backup-transform", channel.TypeOpenai, backupSrv.URL+"/v1", 50, []string{"gpt-backup-cross"}, &objects.ChannelSettings{
 			ModelMappings: []objects.ModelMapping{{From: "shared-model", To: "gpt-backup-cross"}},
 			TransformOptions: objects.TransformOptions{
-				ForceArrayInstructions:       true,
-				ForceArrayInputs:             true,
+				ForceArrayInstructions:         true,
+				ForceArrayInputs:               true,
 				ReplaceDeveloperRoleWithSystem: true,
 			},
 		})

@@ -612,7 +612,7 @@ func (t *rawHTTPRetryTransport) applyFailurePolicy(
 		HasRecoveryGen:     attempt.HasRecoveryGen,
 		RecoveryGen:        attempt.RecoveryGen,
 	}
-	t.channels.ApplyRequestFailurePolicy(ctx, perf)
+	t.channels.RecordRawHTTPFailure(ctx, perf)
 }
 
 func peekRawHTTPErrorBody(resp *http.Response) (peeked []byte, oversized bool, readErr error, restored io.ReadCloser) {

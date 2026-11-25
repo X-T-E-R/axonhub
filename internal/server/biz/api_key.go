@@ -56,6 +56,7 @@ type APIKeyService struct {
 	APIKeyCache    *live.IndexedCache[string, *ent.APIKey]
 	apiKeyNotifier watcher.Notifier[live.CacheEvent[string]]
 	keyPrefix      string
+	authRefresh    func(context.Context)
 }
 
 func NewAPIKeyService(params APIKeyServiceParams) *APIKeyService {
@@ -88,10 +89,10 @@ func NewAPIKeyService(params APIKeyServiceParams) *APIKeyService {
 		panic(fmt.Errorf("api key watcher init failed: %w", err))
 	}
 
-	ttl := params.CacheConfig.Memory.Expiration
-	if ttl == 0 {
-		ttl = 5 * time.Minute
-	}
+	// API-key entries are snapshots, not disposable TTL cache entries. A live
+	// refresh/watcher updates them; expiry must never turn a warmed valid key
+	// lookup back into a synchronous database read during inference.
+	const ttl = time.Duration(0)
 
 	svc.apiKeyNotifier = notifier
 	svc.APIKeyCache = live.NewIndexedCache(live.IndexedOptions[string, *ent.APIKey]{
@@ -849,18 +850,21 @@ func (s *APIKeyService) invalidateAPIKeyCaches(ctx context.Context, keys ...stri
 	if len(keys) == 0 {
 		return
 	}
-
 	cacheKeys := buildAPIKeyCacheKeys(keys)
-	// Apply invalidation synchronously in this process. The notifier propagates
-	// the same event to other instances, but its watcher is asynchronous and
-	// must not leave a just-mutated key stale for an immediate local request.
-	for _, cacheKey := range cacheKeys {
-		s.APIKeyCache.Invalidate(cacheKey)
-	}
-
-	if err := s.apiKeyNotifier.Notify(ctx, live.NewInvalidateKeysEvent(cacheKeys...)); err != nil {
-		log.Warn(ctx, "api key cache watcher notify failed", log.Cause(err))
-	}
+	s.afterCommit(ctx, func() {
+		refreshCtx := context.Background()
+		// Apply invalidation synchronously after commit in this process; the
+		// watcher propagates the same event to other instances.
+		for _, cacheKey := range cacheKeys {
+			s.APIKeyCache.Invalidate(cacheKey)
+		}
+		if err := s.apiKeyNotifier.Notify(refreshCtx, live.NewInvalidateKeysEvent(cacheKeys...)); err != nil {
+			log.Warn(refreshCtx, "api key cache watcher notify failed", log.Cause(err))
+		}
+		if s.authRefresh != nil {
+			s.authRefresh(refreshCtx)
+		}
+	})
 }
 
 // InvalidateAPIKeyCaches refreshes API-key authentication state after a

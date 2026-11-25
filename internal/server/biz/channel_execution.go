@@ -28,13 +28,23 @@ func (svc *ChannelService) ChannelOwnerError(id int) error {
 func (svc *ChannelService) NodeConfig() cluster.Config { return svc.node }
 func (svc *ChannelService) OwnsChannel(id int) bool    { return svc.node.Owns(id) }
 
-// Fresh execution fencing complements the global metadata cache. Revoking tags or
-// disabling a channel cannot leave an authorization window until the next reload.
+// AuthorizeExecutionChannel checks the warmed execution snapshot and owner.
+// Management test requests retain their explicit primary-read behavior.
 func (svc *ChannelService) AuthorizeExecutionChannel(ctx context.Context, id int, key *ent.APIKey) (bool, error) {
 	if !svc.node.Enabled {
 		return true, nil
 	}
 	if !svc.node.Owns(id) {
+		return false, nil
+	}
+	source, _ := contexts.GetSource(ctx)
+	managementTest := source == request.SourceTest && authz.RequireScope(ctx, scopes.ScopeReadChannels) == nil
+	if svc.executionSnapshotActive.Load() && !managementTest && ent.TxFromContext(ctx) == nil {
+		for _, cached := range svc.GetEnabledChannels() {
+			if cached.ID == id {
+				return cached.RemoteOwner == "" && KeyAllowsChannel(key, id, cached.Tags), nil
+			}
+		}
 		return false, nil
 	}
 	ch, err := observationPrimaryClient(svc.db).Channel.Get(ctx, id)
@@ -46,8 +56,6 @@ func (svc *ChannelService) AuthorizeExecutionChannel(ctx context.Context, id int
 	}
 	// Only the internal explicit management-test source retains the original
 	// disabled-channel contract. The owner and current tags remain mandatory.
-	source, _ := contexts.GetSource(ctx)
-	managementTest := source == request.SourceTest && authz.RequireScope(ctx, scopes.ScopeReadChannels) == nil
 	return (ch.Status == channel.StatusEnabled || managementTest) && KeyAllowsChannel(key, ch.ID, ch.Tags), nil
 }
 

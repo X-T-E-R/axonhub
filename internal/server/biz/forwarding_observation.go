@@ -70,6 +70,13 @@ func (s *ThreadService) CompactAccountingBypassMetadata(ctx context.Context) boo
 	return s.traceService.CompactAccountingBypassMetadata(ctx)
 }
 
+// SubmitRawHTTPMetadata queues raw request inventory without inventing usage.
+func (w *ForwardingObservationWriter) SubmitRawHTTPMetadata(ctx context.Context, size int64, persist func(context.Context) error) error {
+	ctx = w.WithScope(ctx)
+	defer EndForwardingObservation(ctx)
+	return observationFromContext(ctx).submitMetadata(ctx, size, persist)
+}
+
 // SetCompactAccountingService attaches the local SQLite outbox & syncer service.
 func (w *ForwardingObservationWriter) SetCompactAccountingService(compact *CompactAccountingService) {
 	if w == nil {

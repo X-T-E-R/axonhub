@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"go.uber.org/fx"
 	"go.uber.org/zap"
 
+	"github.com/looplj/axonhub/internal/authz"
 	"github.com/looplj/axonhub/internal/contexts"
 	"github.com/looplj/axonhub/internal/ent"
 	"github.com/looplj/axonhub/internal/ent/apikey"
@@ -17,12 +19,12 @@ import (
 	"github.com/looplj/axonhub/internal/ent/userproject"
 	"github.com/looplj/axonhub/internal/log"
 	"github.com/looplj/axonhub/internal/objects"
+	"github.com/looplj/axonhub/internal/pkg/watcher"
 	"github.com/looplj/axonhub/internal/pkg/xcache"
+	"github.com/looplj/axonhub/internal/pkg/xcache/live"
 	"github.com/looplj/axonhub/internal/pkg/xerrors"
 	"github.com/looplj/axonhub/internal/scopes"
 )
-
-const negativeCacheTTL = 5 * time.Second
 
 type ProjectServiceParams struct {
 	fx.In
@@ -35,16 +37,90 @@ type ProjectService struct {
 	*AbstractService
 
 	ProjectCache        xcache.Cache[xcache.Entry[ent.Project]]
+	projectSnapshot     *live.Cache[map[int]*ent.Project]
+	projectNotifier     watcher.Notifier[live.CacheEvent[struct{}]]
 	permissionValidator *PermissionValidator
+	cacheConfig         xcache.Config
+	projectActive       atomic.Bool
+	authRefresh         func(context.Context)
 }
 
 func NewProjectService(params ProjectServiceParams) *ProjectService {
-	return &ProjectService{
-		AbstractService: &AbstractService{
-			db: params.Ent,
-		},
-		ProjectCache:        xcache.NewFromConfigWithDomain[xcache.Entry[ent.Project]](params.CacheConfig, "project"),
-		permissionValidator: NewPermissionValidator(),
+	s := &ProjectService{AbstractService: &AbstractService{db: params.Ent}, ProjectCache: xcache.NewFromConfigWithDomain[xcache.Entry[ent.Project]](params.CacheConfig, "project"), permissionValidator: NewPermissionValidator(), cacheConfig: params.CacheConfig}
+	return s
+}
+
+func (s *ProjectService) Start(ctx context.Context) error {
+	if s.projectSnapshot != nil {
+		return nil
+	}
+	watcherMode := s.cacheConfig.Mode
+	if watcherMode == "" {
+		watcherMode = xcache.ModeMemory
+	} else if watcherMode == xcache.ModeTwoLevel {
+		watcherMode = watcher.ModeRedis
+	}
+	notifier, err := watcher.NewWatcherFromConfig[live.CacheEvent[struct{}]](watcher.Config{Mode: watcherMode, Redis: s.cacheConfig.Redis}, watcher.WatcherFromConfigOptions{RedisChannel: s.cacheConfig.WatcherChannel("projects"), Buffer: 32})
+	if err != nil {
+		return fmt.Errorf("project watcher init failed: %w", err)
+	}
+	s.projectNotifier = notifier
+	s.projectSnapshot = live.NewCache(live.Options[map[int]*ent.Project]{Name: "axonhub:projects", InitialValue: map[int]*ent.Project{}, RefreshInterval: 15 * time.Second, RefreshTimeout: 5 * time.Second, RefreshFunc: s.refreshProjectSnapshot, Watcher: notifier})
+	if err := s.projectSnapshot.Load(ctx, true); err != nil {
+		s.projectSnapshot.Stop()
+		s.projectSnapshot = nil
+		return fmt.Errorf("project cache initial load failed: %w", err)
+	}
+	s.projectActive.Store(true)
+	return nil
+}
+
+func (s *ProjectService) Stop() {
+	s.projectActive.Store(false)
+	if s.projectSnapshot != nil {
+		s.projectSnapshot.Stop()
+	}
+}
+
+func (s *ProjectService) refreshProjectSnapshot(ctx context.Context, _ map[int]*ent.Project, lastUpdate time.Time) (map[int]*ent.Project, time.Time, bool, error) {
+	projects, err := authz.RunWithSystemBypass(ctx, "project-cache-refresh", func(bypassCtx context.Context) ([]*ent.Project, error) {
+		return s.entFromContext(bypassCtx).Project.Query().All(bypassCtx)
+	})
+	if err != nil {
+		return nil, lastUpdate, false, err
+	}
+	snapshot := make(map[int]*ent.Project, len(projects))
+	var newest time.Time
+	for _, p := range projects {
+		snapshot[p.ID] = p
+		if p.UpdatedAt.After(newest) {
+			newest = p.UpdatedAt
+		}
+	}
+	return snapshot, newest, true, nil
+}
+
+func (s *ProjectService) refreshProjectSnapshotNow(ctx context.Context) {
+	if s.projectSnapshot == nil || !s.projectActive.Load() {
+		return
+	}
+	s.afterCommit(ctx, s.reloadProjectSnapshotAfterCommit)
+}
+
+func (s *ProjectService) reloadProjectSnapshotAfterCommit() {
+	ctx := context.Background()
+	if s.projectSnapshot == nil || !s.projectActive.Load() {
+		return
+	}
+	if err := s.projectSnapshot.Load(ctx, true); err != nil {
+		log.Warn(ctx, "failed to refresh project snapshot after mutation", zap.Error(err))
+		return
+	}
+	if err := s.projectNotifier.Notify(ctx, live.NewForceRefreshEvent[struct{}]()); err != nil {
+		log.Warn(ctx, "failed to notify project cache refresh", zap.Error(err))
+	}
+	if s.authRefresh != nil {
+		s.authRefresh(ctx)
 	}
 }
 
@@ -151,6 +227,7 @@ func (s *ProjectService) CreateProject(ctx context.Context, input ent.CreateProj
 		return nil, fmt.Errorf("failed to assign user to project: %w", err)
 	}
 
+	s.refreshProjectSnapshotNow(ctx)
 	return proj, nil
 }
 
@@ -186,48 +263,24 @@ func (s *ProjectService) UpdateProject(ctx context.Context, id int, input ent.Up
 }
 
 func (s *ProjectService) GetProjectByID(ctx context.Context, id int) (*ent.Project, error) {
+	if s.projectSnapshot != nil && s.projectActive.Load() && ent.TxFromContext(ctx) == nil {
+		if proj := s.projectSnapshot.GetData()[id]; proj != nil {
+			return proj, nil
+		}
+		return nil, fmt.Errorf("failed to get project: %w (id: %d)", ErrProjectNotFound, id)
+	}
 	cacheKey := buildProjectCacheKey(id)
-
-	// Try to get from cache
-	if entry, err := s.ProjectCache.Get(ctx, cacheKey); err == nil {
-		if !entry.IsExpired() {
-			if entry.IsEmpty {
-				return nil, fmt.Errorf("failed to get project: %w (id: %d)", ErrProjectNotFound, id)
-			}
-
-			// Guard against stale cache entries from older versions
-			// (e.g., cache stored bare ent.Project instead of xcache.Entry[ent.Project]).
-			if entry.Value.ID != 0 {
-				return &entry.Value, nil
-			}
-		}
+	if entry, err := s.ProjectCache.Get(ctx, cacheKey); err == nil && !entry.IsExpired() && !entry.IsEmpty && entry.Value.ID != 0 {
+		return &entry.Value, nil
 	}
-
-	client := s.entFromContext(ctx)
-	if client == nil {
-		return nil, fmt.Errorf("ent client not found in context")
-	}
-
-	proj, err := client.Project.Get(ctx, id)
+	proj, err := s.entFromContext(ctx).Project.Get(ctx, id)
 	if err != nil {
-		// Cache negative result to prevent cache penetration
-		if ent.IsNotFound(err) {
-			emptyEntry := xcache.NewEmptyEntry[ent.Project](negativeCacheTTL)
-			_ = s.ProjectCache.Set(ctx, cacheKey, *emptyEntry)
-
-			return nil, fmt.Errorf("failed to get project: %w (id: %d)", ErrProjectNotFound, id)
-		}
 		return nil, fmt.Errorf("failed to get project: %w", err)
 	}
-
-	// Cache positive result
-	entry := xcache.NewEntry(*proj, 0) // Use default TTL
-
-	err = s.ProjectCache.Set(ctx, cacheKey, *entry)
-	if err != nil {
+	entry := xcache.NewEntry(*proj, 0)
+	if err := s.ProjectCache.Set(ctx, cacheKey, *entry); err != nil {
 		log.Warn(ctx, "failed to cache project", zap.Error(err))
 	}
-
 	return proj, nil
 }
 
@@ -318,8 +371,11 @@ func buildProjectCacheKey(id int) string {
 
 // invalidateProjectCache removes a project from cache.
 func (s *ProjectService) invalidateProjectCache(ctx context.Context, id int) {
-	cacheKey := buildProjectCacheKey(id)
-	_ = s.ProjectCache.Delete(ctx, cacheKey)
+	key := buildProjectCacheKey(id)
+	s.afterCommit(ctx, func() {
+		_ = s.ProjectCache.Delete(context.Background(), key)
+		s.refreshProjectSnapshotNow(context.Background())
+	})
 }
 
 // DeleteProject soft deletes a project and handles all related data.
@@ -336,7 +392,7 @@ func (s *ProjectService) DeleteProject(ctx context.Context, id int) error {
 		return fmt.Errorf("permission denied: %w", err)
 	}
 
-	return s.RunInTransaction(ctx, func(ctx context.Context) error {
+	err := s.RunInTransaction(ctx, func(ctx context.Context) error {
 		client := s.entFromContext(ctx)
 
 		// Get project to verify it exists
@@ -375,9 +431,11 @@ func (s *ProjectService) DeleteProject(ctx context.Context, id int) error {
 			return fmt.Errorf("failed to delete project: %w", err)
 		}
 
-		// 5. Invalidate project cache
-		s.invalidateProjectCache(ctx, id)
-
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	s.invalidateProjectCache(ctx, id)
+	return nil
 }

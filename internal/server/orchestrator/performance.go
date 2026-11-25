@@ -191,7 +191,7 @@ func (m *performanceRecording) OnOutboundRawError(ctx context.Context, err error
 		return
 	}
 	if !perf.Canceled {
-		m.outbound.state.FailurePolicyRoutingChanged = m.outbound.state.ChannelService.ApplyRequestFailurePolicy(ctx, perf)
+		m.outbound.state.FailurePolicyRoutingChanged = m.outbound.state.ChannelService.ApplyInlineRequestFailurePolicy(ctx, perf)
 	}
 
 	perfCopy := *perf

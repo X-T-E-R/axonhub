@@ -11,6 +11,9 @@ import (
 )
 
 func (s *AuthService) PortalEnabled(ctx context.Context) (bool, error) {
+	if s.authSnapshot != nil && s.authSnapshot.Active() && ent.TxFromContext(ctx) == nil {
+		return s.authSnapshot.portalIsEnabled(), nil
+	}
 	ctx = authz.WithSystemBypass(ctx, "portal-anonymous-conflict")
 	users, err := s.entFromContext(ctx).User.Query().Where(user.AccessModeEQ(user.AccessModePortal)).Exist(ctx)
 	if err != nil || users {

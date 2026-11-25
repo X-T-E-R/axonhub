@@ -32,6 +32,7 @@ type UserService struct {
 
 	UserCache           xcache.Cache[ent.User]
 	permissionValidator *PermissionValidator
+	authRefresh         func(context.Context)
 }
 
 func NewUserService(params UserServiceParams) *UserService {
@@ -274,12 +275,24 @@ func buildUserCacheKey(id int) string {
 // invalidateUserCache removes a user from cache.
 func (s *UserService) invalidateUserCache(ctx context.Context, id int) {
 	cacheKey := buildUserCacheKey(id)
-	_ = s.UserCache.Delete(ctx, cacheKey)
+	s.afterCommit(ctx, func() {
+		refreshCtx := context.Background()
+		_ = s.UserCache.Delete(refreshCtx, cacheKey)
+		if s.authRefresh != nil {
+			s.authRefresh(refreshCtx)
+		}
+	})
 }
 
 // clearUserCache clears all user cache.
 func (s *UserService) clearUserCache(ctx context.Context) {
-	_ = s.UserCache.Clear(ctx)
+	s.afterCommit(ctx, func() {
+		refreshCtx := context.Background()
+		_ = s.UserCache.Clear(refreshCtx)
+		if s.authRefresh != nil {
+			s.authRefresh(refreshCtx)
+		}
+	})
 }
 
 // ConvertUserToUserInfo converts ent.User to objects.UserInfo.

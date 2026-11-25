@@ -209,6 +209,7 @@ func NewChannelService(params ChannelServiceParams) *ChannelService {
 }
 
 func (svc *ChannelService) Stop() {
+	svc.executionSnapshotActive.Store(false)
 	svc.enabledChannelsCache.Stop()
 	svc.transportPool.CloseIdleConnections()
 }
@@ -232,9 +233,10 @@ type ChannelService struct {
 
 	keyHealthCheckTester ChannelKeyHealthCheckTester
 
-	// Raw routes reload authorization/configuration per request, but key provider
-	// counters and affinity caches have the same service lifetime as LLM providers.
-	rawHTTPKeyProviders sync.Map // channel ID -> *rawHTTPKeyProvider
+	// Raw routes share the channel refresh and preserve key provider counters.
+	executionSnapshotActive atomic.Bool
+	rawHTTPRoutes           atomic.Pointer[rawHTTPRouteSnapshot]
+	rawHTTPKeyProviders     sync.Map // channel ID -> *rawHTTPKeyProvider
 
 	enabledChannelsCache *live.Cache[[]*Channel]
 	channelNotifier      watcher.Notifier[live.CacheEvent[struct{}]]
@@ -326,15 +328,21 @@ func (svc *ChannelService) reloadEnabledChannels(ctx context.Context, current []
 	}
 
 	entities, err := db.Channel.Query().
-		Where(channel.StatusEQ(channel.StatusEnabled)).
 		Order(ent.Desc(channel.FieldOrderingWeight)).
 		All(ctx)
 	if err != nil {
 		return current, lastUpdate, false, err
 	}
 
+	rawRoutes := make(map[int]rawHTTPRoute)
 	sources := make(map[int]*ent.Channel)
 	for _, row := range entities {
+		if IsRawHTTPChannel(row) {
+			rawRoutes[row.ID] = rawHTTPRoute{row: row}
+		}
+		if row.Status != channel.StatusEnabled {
+			continue
+		}
 		if id := credentialSourceID(row.Settings); id != 0 {
 			sources[id] = nil
 		}
@@ -363,6 +371,9 @@ func (svc *ChannelService) reloadEnabledChannels(ctx context.Context, current []
 	}
 
 	for _, c := range entities {
+		if c.Status != channel.StatusEnabled {
+			continue
+		}
 		owner := svc.node.Owner(c.ID)
 		if svc.node.Enabled && owner == "" {
 			// A legacy unassigned channel cannot run, but other channels still load.
@@ -415,7 +426,12 @@ func (svc *ChannelService) reloadEnabledChannels(ctx context.Context, current []
 		svc.preloadModelPrices(ctx, channel)
 
 		channels = append(channels, channel)
+		if route, ok := rawRoutes[c.ID]; ok {
+			route.provider = channel
+			rawRoutes[c.ID] = route
+		}
 	}
+	svc.rawHTTPRoutes.Store(&rawHTTPRouteSnapshot{routes: rawRoutes})
 
 	log.Info(ctx, "loaded channels", log.Int("count", len(channels)))
 

@@ -449,7 +449,11 @@ func (svc *ChannelService) RecordPerformance(ctx context.Context, perf *Performa
 
 // AsyncRecordPerformance records performance metrics to in-memory cache asynchronously.
 func (svc *ChannelService) AsyncRecordPerformance(ctx context.Context, perr *PerformanceRecord) {
-	svc.perfCh <- perr
+	select {
+	case svc.perfCh <- perr:
+	default:
+		log.Warn(ctx, "channel performance queue full", log.Int("channel_id", perr.ChannelID))
+	}
 }
 
 // cleanupExpiredSlots removes time slots older than the cutoff time.
