@@ -40,7 +40,7 @@ func getOrCreateDictDecoder(hash [sha256.Size]byte, dictionary []byte) (*dictDec
 	dec, err := zstd.NewReader(nil,
 		zstd.WithDecoderConcurrency(1),
 		zstd.WithDecoderMaxMemory(httpRequestBodyReadLimit),
-		zstd.WithDecoderMaxWindow(32<<20),
+		zstd.WithDecoderMaxWindow(httpRequestBodyZstdMaxWindow),
 		zstd.WithDecoderDictRaw(0, dictionary),
 	)
 	if err != nil {
@@ -108,7 +108,7 @@ func decodeDictionaryZstd(hash [sha256.Size]byte, dictionary, frame []byte, limi
 	decoded, err := dec.DecodeAll(frame, nil)
 	entry.mu.RUnlock()
 
-	if errors.Is(err, zstd.ErrDecoderSizeExceeded) || int64(len(decoded)) > limit {
+	if errors.Is(err, zstd.ErrDecoderSizeExceeded) || errors.Is(err, zstd.ErrWindowSizeExceeded) || int64(len(decoded)) > limit {
 		return nil, ErrHTTPRequestBodyTooLarge
 	}
 	if err != nil {

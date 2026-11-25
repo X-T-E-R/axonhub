@@ -1458,7 +1458,7 @@ func TestWithTrace_WritesResponseAliasesWhenTracePersistenceFails(t *testing.T) 
 func TestWithTrace_OversizedIdentityRequestBodyReturns413(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	oversized := bytes.Repeat([]byte("a"), (32<<20)+1)
+	oversized := bytes.Repeat([]byte("a"), (96<<20)+1)
 
 	tests := []struct {
 		name       string

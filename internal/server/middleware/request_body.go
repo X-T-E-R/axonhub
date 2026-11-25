@@ -148,7 +148,7 @@ func (t *RequestBodyTransport) Capabilities(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"request_encodings":        []string{"zstd", "gzip"},
 		"request_dictionary":       "dcz",
-		"max_body_bytes":           32 << 20,
+		"max_body_bytes":           96 << 20,
 		"max_dictionary_bytes":     t.maxEntryBytes,
 		"dictionary_ttl_seconds":   int(t.ttl.Seconds()),
 		"dictionary_storage":       "memory",

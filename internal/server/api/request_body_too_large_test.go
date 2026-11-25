@@ -33,7 +33,7 @@ func newMinimalChatHandlers(inbound transformer.Inbound) *ChatCompletionHandlers
 func TestRequestBodyTooLarge_UncompressedEndpointsReturn413(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	oversized := bytes.Repeat([]byte("x"), (32<<20)+1)
+	oversized := bytes.Repeat([]byte("x"), (96<<20)+1)
 
 	anthropicHandlers := &AnthropicHandlers{
 		ChatCompletionHandlers: newMinimalChatHandlers(anthropic.NewInboundTransformer()),
@@ -224,5 +224,24 @@ func TestRequestBodyTooLarge_UncompressedEndpointsReturn413(t *testing.T) {
 			require.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
 			require.Equal(t, tc.want, gjson.GetBytes(w.Body.Bytes(), tc.key).String())
 		}
+	})
+
+	t.Run("peekInferenceModelID extracts model from >32 MiB payload up to 96 MiB", func(t *testing.T) {
+		var buf bytes.Buffer
+		buf.Grow((40 << 20) + 64)
+		buf.WriteString(`{"data":"`)
+		chunk := bytes.Repeat([]byte("A"), 1<<20)
+		for range 40 {
+			buf.Write(chunk)
+		}
+		buf.WriteString(`","model":"gemini-4-neon"}`)
+		raw := buf.Bytes()
+
+		req := httptest.NewRequest(http.MethodPost, "/v1/messages", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		modelID, err := peekInferenceModelID(req)
+		require.NoError(t, err)
+		require.Equal(t, "gemini-4-neon", modelID)
+		require.Equal(t, int64(len(raw)), req.ContentLength)
 	})
 }

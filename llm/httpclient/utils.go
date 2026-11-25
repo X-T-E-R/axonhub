@@ -20,7 +20,12 @@ import (
 )
 
 const (
-	httpRequestBodyReadLimit = 32 << 20
+	httpRequestBodyReadLimit = 96 << 20
+	// klauspost/compress/zstd requires WithDecoderMaxWindow to be a power of 2
+	// and clamps the effective window to WithDecoderMaxMemory (96 MiB), so
+	// 128 MiB is the smallest valid power-of-2 argument admitting single-segment
+	// frames up to 96 MiB.
+	httpRequestBodyZstdMaxWindow = 128 << 20
 	// maxPooledBufferCap caps temporary bytes.Buffer capacities returned to
 	// sync.Pool so multi-MB spike requests never ratchet idle pool memory.
 	maxPooledBufferCap = 256 << 10
@@ -222,7 +227,7 @@ func acquirePlainZstdDecoder() (*zstd.Decoder, error) {
 	return zstd.NewReader(nil,
 		zstd.WithDecoderConcurrency(1),
 		zstd.WithDecoderMaxMemory(httpRequestBodyReadLimit),
-		zstd.WithDecoderMaxWindow(32<<20),
+		zstd.WithDecoderMaxWindow(httpRequestBodyZstdMaxWindow),
 	)
 }
 
@@ -388,7 +393,7 @@ func decodeZstdRequestBody(body []byte, limit int64, extra ...zstd.DOption) ([]b
 		defer releasePlainZstdDecoder(decoder)
 
 		decoded, err := decoder.DecodeAll(body, nil)
-		if errors.Is(err, zstd.ErrDecoderSizeExceeded) || int64(len(decoded)) > limit {
+		if errors.Is(err, zstd.ErrDecoderSizeExceeded) || errors.Is(err, zstd.ErrWindowSizeExceeded) || int64(len(decoded)) > limit {
 			return nil, ErrHTTPRequestBodyTooLarge
 		}
 		if err != nil {
@@ -399,10 +404,11 @@ func decodeZstdRequestBody(body []byte, limit int64, extra ...zstd.DOption) ([]b
 
 	options := []zstd.DOption{
 		zstd.WithDecoderConcurrency(1),
-		// Production's decoded cap is 32 MiB. Keep the existing window allowance
-		// independent of smaller limits used by callers/tests.
+		// Production's decoded cap is 96 MiB (klauspost clamps the power-of-2
+		// 128 MiB max window to MaxMemory). Keep the window allowance independent
+		// of smaller limits used by callers/tests.
 		zstd.WithDecoderMaxMemory(uint64(max(limit, httpRequestBodyReadLimit))),
-		zstd.WithDecoderMaxWindow(32 << 20),
+		zstd.WithDecoderMaxWindow(httpRequestBodyZstdMaxWindow),
 	}
 	options = append(options, extra...)
 	decoder, err := zstd.NewReader(nil, options...)
@@ -412,7 +418,7 @@ func decodeZstdRequestBody(body []byte, limit int64, extra ...zstd.DOption) ([]b
 	defer decoder.Close()
 
 	decoded, err := decoder.DecodeAll(body, nil)
-	if errors.Is(err, zstd.ErrDecoderSizeExceeded) || int64(len(decoded)) > limit {
+	if errors.Is(err, zstd.ErrDecoderSizeExceeded) || errors.Is(err, zstd.ErrWindowSizeExceeded) || int64(len(decoded)) > limit {
 		return nil, ErrHTTPRequestBodyTooLarge
 	}
 	if err != nil {

@@ -3,6 +3,7 @@ package middleware
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -62,7 +63,12 @@ func TestCompressedRequestBodyBeforeTrace(t *testing.T) {
 func TestDecodedRequestBodyRejectsBeforeHandler(t *testing.T) {
 	var bomb bytes.Buffer
 	writer := gzip.NewWriter(&bomb)
-	_, err := writer.Write(bytes.Repeat([]byte("a"), (32<<20)+1))
+	chunk := bytes.Repeat([]byte("a"), 1<<20)
+	for range 96 {
+		_, err := writer.Write(chunk)
+		require.NoError(t, err)
+	}
+	_, err := writer.Write([]byte("a"))
 	require.NoError(t, err)
 	require.NoError(t, writer.Close())
 	for _, tc := range []struct {
@@ -115,4 +121,20 @@ func TestDecodedRequestBodyPreservesUnencodedBody(t *testing.T) {
 			require.Equal(t, http.StatusOK, recorder.Code)
 		})
 	}
+}
+
+func TestRequestBodyTransportCapabilitiesAdvertises96MiB(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	transport := NewRequestBodyTransport()
+	router := gin.New()
+	router.GET("/__portway/capabilities", transport.Capabilities)
+
+	req := httptest.NewRequest(http.MethodGet, "/__portway/capabilities", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	require.Equal(t, float64(96<<20), payload["max_body_bytes"])
 }

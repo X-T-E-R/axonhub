@@ -35,7 +35,7 @@ const (
 	MeshClientIPSigHeader = "X-Axon-Mesh-Client-Sig"
 	meshClientIPKeyDomain = "axonhub-cluster-mesh-client-ip-v1"
 	meshClientIPMaxSkew   = 5 * time.Minute
-	maxMeshPeekBodyBytes  = 32 << 20 // 32 MiB cap for model inspection
+	maxMeshPeekBodyBytes  = 96 << 20 // 96 MiB cap for model inspection
 	meshHopHeaderLoopFlag = "1"
 )
 
