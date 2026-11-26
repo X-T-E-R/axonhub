@@ -150,3 +150,71 @@ func TestKikiLocalReleaseWhenGitHubUnavailable(t *testing.T) {
 		require.Equal(t, "v0.6.10", snapshot.Version)
 	}
 }
+
+func TestKikiUpdaterStreamAndHeadMirror(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("AXONHUB_KIKI_SPECIAL_RELEASES_DIR", dir)
+
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "updater", "stable"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "updater", "electron", "stable"), 0o755))
+	latestJSON := `{"version":"0.6.2","platforms":{"windows-x86_64":{"url":"https://kiki.zjuam.art/api/kiki/mirror/windows-x64","signature":"minisig"}}}`
+	latestYML := "version: 0.7.0\npath: Kiki_0.7.0_x64-setup.exe\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "updater", "stable", "latest.json"), []byte(latestJSON), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "updater", "electron", "stable", "latest.yml"), []byte(latestYML), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "updater", "stable", ".hidden.json"), []byte("{}"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "updater", "stable", "empty.json"), nil, 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "Kiki_0.6.2_x64-setup.exe"), []byte("MZ-special-062-payload"), 0o644))
+
+	svc := &PortalService{}
+
+	// Valid Tauri JSON & Electron YAML updater assets
+	s1, code1, err := svc.OpenKikiUpdaterStream("/stable/latest.json")
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code1)
+	require.Equal(t, "application/json; charset=utf-8", s1.ContentType)
+	require.Equal(t, int64(len(latestJSON)), s1.ContentLength)
+	b1, err := io.ReadAll(s1.Body)
+	require.NoError(t, err)
+	_ = s1.Body.Close()
+	require.Equal(t, latestJSON, string(b1))
+
+	s2, code2, err := svc.OpenKikiUpdaterStream("/electron/stable/latest.yml")
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code2)
+	require.Equal(t, "application/yaml; charset=utf-8", s2.ContentType)
+	require.Equal(t, int64(len(latestYML)), s2.ContentLength)
+	_ = s2.Body.Close()
+
+	// Traversal, hidden files, directories, empty files, and symlinks must all return 404
+	for _, bad := range []string{
+		"",
+		"/",
+		"/../manifest.json",
+		"/../Kiki_0.6.2_x64-setup.exe",
+		"/stable/../../Kiki_0.6.2_x64-setup.exe",
+		`/\..\manifest.json`,
+		"/stable/.hidden.json",
+		"/stable/empty.json",
+		"/stable",
+		"/a/b/c/d/e/f/g.json",
+	} {
+		_, code, err := svc.OpenKikiUpdaterStream(bad)
+		require.ErrorIs(t, err, ErrKikiUpdaterAssetNotFound, "input=%q", bad)
+		require.Equal(t, http.StatusNotFound, code, "input=%q", bad)
+	}
+	if err := os.Symlink(filepath.Join(dir, "Kiki_0.6.2_x64-setup.exe"), filepath.Join(dir, "updater", "stable", "link.exe")); err == nil {
+		_, code, err := svc.OpenKikiUpdaterStream("/stable/link.exe")
+		require.ErrorIs(t, err, ErrKikiUpdaterAssetNotFound)
+		require.Equal(t, http.StatusNotFound, code)
+	}
+
+	// HEAD on local special release preserves exact ContentLength with empty body
+	headStream, headCode, err := svc.OpenKikiMirrorStreamForMethod(t.Context(), "windows-x64", http.MethodHead)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, headCode)
+	require.Equal(t, int64(len("MZ-special-062-payload")), headStream.ContentLength)
+	headBytes, err := io.ReadAll(headStream.Body)
+	require.NoError(t, err)
+	_ = headStream.Body.Close()
+	require.Empty(t, headBytes)
+}

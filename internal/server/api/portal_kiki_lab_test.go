@@ -1012,7 +1012,11 @@ func TestLabPortal_CustomInviteCodeAndPluginArchive(t *testing.T) {
 	router.GET("/api/plugins/:filename", skillHandlers.DownloadPlugin)
 	router.GET("/api/codex/gpt-with-taste.tgz", skillHandlers.DownloadCodexTasteArchive)
 	router.GET("/api/kiki/download/:target", skillHandlers.DownloadKikiInstaller)
+	router.HEAD("/api/kiki/download/:target", skillHandlers.DownloadKikiInstaller)
 	router.GET("/api/kiki/mirror/:target", skillHandlers.MirrorKikiInstaller)
+	router.HEAD("/api/kiki/mirror/:target", skillHandlers.MirrorKikiInstaller)
+	router.GET("/api/kiki/updater/*filepath", skillHandlers.ServeKikiUpdaterAsset)
+	router.HEAD("/api/kiki/updater/*filepath", skillHandlers.ServeKikiUpdaterAsset)
 	router.GET("/install.sh", skillHandlers.RedirectInstallScript)
 	router.POST("/admin/graphql", middleware.WithJWTAuth(auth), middleware.WithLegacyUser(), middleware.WithProjectID(), func(c *gin.Context) { agql.Graphql.ServeHTTP(c.Writer, c.Request) })
 
@@ -1190,6 +1194,46 @@ func TestLabPortal_CustomInviteCodeAndPluginArchive(t *testing.T) {
 		require.Equal(t, fmt.Sprintf("%d", len(installerPayload)), mRec.Header().Get("Content-Length"))
 		require.Equal(t, installerPayload, mRec.Body.Bytes())
 	}
+
+	// HEAD /api/kiki/mirror/:target preserves exact Content-Length & Content-Disposition without body bytes
+	headMirrorReq := httptest.NewRequest(http.MethodHead, "/api/kiki/mirror/windows-x64", nil)
+	headMirrorRec := httptest.NewRecorder()
+	router.ServeHTTP(headMirrorRec, headMirrorReq)
+	require.Equal(t, http.StatusOK, headMirrorRec.Code)
+	require.Equal(t, "application/octet-stream", headMirrorRec.Header().Get("Content-Type"))
+	require.Equal(t, `attachment; filename="Kiki_0.6.0-beta.4_x64-setup.exe"`, headMirrorRec.Header().Get("Content-Disposition"))
+	require.Equal(t, fmt.Sprintf("%d", len(installerPayload)), headMirrorRec.Header().Get("Content-Length"))
+	require.Empty(t, headMirrorRec.Body.Bytes())
+
+	// GET & HEAD /api/kiki/updater/*filepath + path traversal rejection
+	specialDir := t.TempDir()
+	t.Setenv("AXONHUB_KIKI_SPECIAL_RELEASES_DIR", specialDir)
+	require.NoError(t, os.MkdirAll(filepath.Join(specialDir, "updater", "stable"), 0o755))
+	updaterPayload := []byte(`{"version":"0.6.2","notes":"portal"}`)
+	require.NoError(t, os.WriteFile(filepath.Join(specialDir, "updater", "stable", "latest.json"), updaterPayload, 0o644))
+
+	updGetReq := httptest.NewRequest(http.MethodGet, "/api/kiki/updater/stable/latest.json", nil)
+	updGetRec := httptest.NewRecorder()
+	router.ServeHTTP(updGetRec, updGetReq)
+	require.Equal(t, http.StatusOK, updGetRec.Code)
+	require.Equal(t, "no-cache", updGetRec.Header().Get("Cache-Control"))
+	require.Equal(t, "nosniff", updGetRec.Header().Get("X-Content-Type-Options"))
+	require.Equal(t, "application/json; charset=utf-8", updGetRec.Header().Get("Content-Type"))
+	require.Equal(t, fmt.Sprintf("%d", len(updaterPayload)), updGetRec.Header().Get("Content-Length"))
+	require.Equal(t, updaterPayload, updGetRec.Body.Bytes())
+
+	updHeadReq := httptest.NewRequest(http.MethodHead, "/api/kiki/updater/stable/latest.json", nil)
+	updHeadRec := httptest.NewRecorder()
+	router.ServeHTTP(updHeadRec, updHeadReq)
+	require.Equal(t, http.StatusOK, updHeadRec.Code)
+	require.Equal(t, "no-cache", updHeadRec.Header().Get("Cache-Control"))
+	require.Equal(t, fmt.Sprintf("%d", len(updaterPayload)), updHeadRec.Header().Get("Content-Length"))
+	require.Empty(t, updHeadRec.Body.Bytes())
+
+	updBadReq := httptest.NewRequest(http.MethodGet, "/api/kiki/updater/..%2Fmanifest.json", nil)
+	updBadRec := httptest.NewRecorder()
+	router.ServeHTTP(updBadRec, updBadReq)
+	require.Equal(t, http.StatusNotFound, updBadRec.Code)
 
 	// Unknown target -> 404
 	uReq := httptest.NewRequest(http.MethodGet, "/api/kiki/mirror/freebsd-sparc", nil)

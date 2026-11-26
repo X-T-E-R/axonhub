@@ -167,11 +167,22 @@ func sanitizeMirrorFilename(rawName, fallbackTarget string) string {
 // OpenKikiMirrorStream streams the local override when ready, otherwise the latest
 // GitHub Release asset with strict redirect validation and no HTML fallback.
 func (s *PortalService) OpenKikiMirrorStream(ctx context.Context, target string) (*KikiMirrorStream, int, error) {
+	return s.OpenKikiMirrorStreamForMethod(ctx, target, http.MethodGet)
+}
+
+// OpenKikiMirrorStreamForMethod resolves headers (for HEAD) or opens a full body stream (for GET)
+// from the local special-releases directory first, falling back to the verified GitHub Release asset.
+func (s *PortalService) OpenKikiMirrorStreamForMethod(ctx context.Context, target, method string) (*KikiMirrorStream, int, error) {
+	isHead := strings.EqualFold(strings.TrimSpace(method), http.MethodHead)
 	key := strings.ToLower(strings.TrimSpace(target))
 	if !allowedKikiReleaseTargets[key] {
 		return nil, http.StatusNotFound, ErrKikiTargetNotFound
 	}
 	if stream := openKikiSpecialStream(key); stream != nil {
+		if isHead {
+			_ = stream.Body.Close()
+			stream.Body = io.NopCloser(strings.NewReader(""))
+		}
 		return stream, http.StatusOK, nil
 	}
 	targetURL, ok := s.ResolveKikiDownloadRedirect(ctx, key)
@@ -203,14 +214,25 @@ func (s *PortalService) OpenKikiMirrorStream(ctx context.Context, target string)
 		},
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsedURL.String(), nil)
-	if err != nil {
-		return nil, http.StatusBadGateway, ErrKikiMirrorAssetUnavailable
+	doUpstream := func(reqMethod string) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, reqMethod, parsedURL.String(), nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", "axonhub-kiki-portal-mirror/1.0")
+		req.Header.Set("Accept", "application/octet-stream, text/plain;q=0.9, */*;q=0.8")
+		return client.Do(req)
 	}
-	req.Header.Set("User-Agent", "axonhub-kiki-portal-mirror/1.0")
-	req.Header.Set("Accept", "application/octet-stream, text/plain;q=0.9, */*;q=0.8")
 
-	resp, err := client.Do(req)
+	upstreamMethod := http.MethodGet
+	if isHead {
+		upstreamMethod = http.MethodHead
+	}
+	resp, err := doUpstream(upstreamMethod)
+	if err == nil && isHead && (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusMethodNotAllowed) {
+		_ = resp.Body.Close()
+		resp, err = doUpstream(http.MethodGet)
+	}
 	if err != nil {
 		return nil, http.StatusBadGateway, ErrKikiMirrorAssetUnavailable
 	}
@@ -226,9 +248,14 @@ func (s *PortalService) OpenKikiMirrorStream(ctx context.Context, target string)
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
+	body := resp.Body
+	if isHead {
+		_ = resp.Body.Close()
+		body = io.NopCloser(strings.NewReader(""))
+	}
 
 	return &KikiMirrorStream{
-		Body:          resp.Body,
+		Body:          body,
 		ContentLength: resp.ContentLength,
 		ContentType:   contentType,
 		Filename:      filename,

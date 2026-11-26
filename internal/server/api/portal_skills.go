@@ -147,11 +147,11 @@ func (h *PortalSkillsHandlers) DownloadKikiInstaller(c *gin.Context) {
 	c.Redirect(http.StatusFound, targetURL)
 }
 
-// MirrorKikiInstaller handles GET /api/kiki/mirror/:target by streaming the verified
+// MirrorKikiInstaller handles GET and HEAD /api/kiki/mirror/:target by streaming the verified
 // local or GitHub release asset directly through this server using a fixed 32 KiB buffer.
 func (h *PortalSkillsHandlers) MirrorKikiInstaller(c *gin.Context) {
 	c.Header("X-Content-Type-Options", "nosniff")
-	stream, status, err := h.portal.OpenKikiMirrorStream(c.Request.Context(), c.Param("target"))
+	stream, status, err := h.portal.OpenKikiMirrorStreamForMethod(c.Request.Context(), c.Param("target"), c.Request.Method)
 	if err != nil {
 		if errors.Is(err, biz.ErrKikiTargetNotFound) || status == http.StatusNotFound {
 			c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"message": "unknown installer target"}})
@@ -169,11 +169,46 @@ func (h *PortalSkillsHandlers) MirrorKikiInstaller(c *gin.Context) {
 		c.Header("Content-Length", strconv.FormatInt(stream.ContentLength, 10))
 	}
 	c.Header("Content-Type", stream.ContentType)
+	if c.Request.Method == http.MethodHead {
+		c.Status(http.StatusOK)
+		c.Writer.WriteHeaderNow()
+		return
+	}
 	c.Status(http.StatusOK)
 
 	buf := make([]byte, 32*1024)
 	if _, copyErr := io.CopyBuffer(c.Writer, stream.Body, buf); copyErr != nil {
 		log.Warn(c.Request.Context(), "interrupted kiki mirror installer stream", log.Cause(copyErr))
+	}
+}
+
+// ServeKikiUpdaterAsset handles GET and HEAD /api/kiki/updater/*filepath by serving
+// read-only desktop auto-updater metadata/assets from <specialReleasesDir>/updater.
+func (h *PortalSkillsHandlers) ServeKikiUpdaterAsset(c *gin.Context) {
+	c.Header("Cache-Control", "no-cache")
+	c.Header("X-Content-Type-Options", "nosniff")
+
+	stream, status, err := h.portal.OpenKikiUpdaterStream(c.Param("filepath"))
+	if err != nil {
+		c.JSON(status, gin.H{"error": gin.H{"message": "updater asset not found"}})
+		return
+	}
+	defer stream.Body.Close()
+
+	if stream.ContentLength >= 0 {
+		c.Header("Content-Length", strconv.FormatInt(stream.ContentLength, 10))
+	}
+	c.Header("Content-Type", stream.ContentType)
+	if c.Request.Method == http.MethodHead {
+		c.Status(http.StatusOK)
+		c.Writer.WriteHeaderNow()
+		return
+	}
+	c.Status(http.StatusOK)
+
+	buf := make([]byte, 32*1024)
+	if _, copyErr := io.CopyBuffer(c.Writer, stream.Body, buf); copyErr != nil {
+		log.Warn(c.Request.Context(), "interrupted kiki updater asset stream", log.Cause(copyErr))
 	}
 }
 

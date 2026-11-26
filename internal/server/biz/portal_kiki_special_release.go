@@ -2,16 +2,21 @@ package biz
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"maps"
 	"mime"
+	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
 	"golang.org/x/mod/semver"
 )
+
+var ErrKikiUpdaterAssetNotFound = errors.New("kiki updater asset not found")
 
 const defaultKikiSpecialReleasesDir = "/opt/axonhub/kiki-special-releases"
 
@@ -266,4 +271,82 @@ func openKikiSpecialStream(key string) *KikiMirrorStream {
 		ContentType:   contentType,
 		Filename:      sanitizeMirrorFilename(info.Name(), key),
 	}
+}
+
+// OpenKikiUpdaterStream opens a read-only desktop auto-updater metadata or binary file
+// inside <specialReleasesDir>/updater with OS-jailed path traversal & symlink protection.
+func (s *PortalService) OpenKikiUpdaterStream(rawPath string) (*KikiMirrorStream, int, error) {
+	trimmed := strings.TrimPrefix(strings.TrimSpace(rawPath), "/")
+	if trimmed == "" || strings.ContainsAny(trimmed, `\:`) {
+		return nil, http.StatusNotFound, ErrKikiUpdaterAssetNotFound
+	}
+	for _, r := range trimmed {
+		if r < 0x20 || r == 0x7f {
+			return nil, http.StatusNotFound, ErrKikiUpdaterAssetNotFound
+		}
+	}
+	if path.Clean(trimmed) != trimmed {
+		return nil, http.StatusNotFound, ErrKikiUpdaterAssetNotFound
+	}
+	segments := strings.Split(trimmed, "/")
+	if len(segments) == 0 || len(segments) > 6 {
+		return nil, http.StatusNotFound, ErrKikiUpdaterAssetNotFound
+	}
+	for _, seg := range segments {
+		if seg == "" || seg == "." || seg == ".." || strings.HasPrefix(seg, ".") {
+			return nil, http.StatusNotFound, ErrKikiUpdaterAssetNotFound
+		}
+	}
+
+	nativeRel := filepath.Join(segments...)
+	if !filepath.IsLocal(nativeRel) {
+		return nil, http.StatusNotFound, ErrKikiUpdaterAssetNotFound
+	}
+
+	root, err := os.OpenRoot(filepath.Join(kikiSpecialReleasesDir(), "updater"))
+	if err != nil {
+		return nil, http.StatusNotFound, ErrKikiUpdaterAssetNotFound
+	}
+	defer root.Close()
+
+	before, err := root.Lstat(nativeRel)
+	if err != nil || !before.Mode().IsRegular() || before.Size() <= 0 {
+		return nil, http.StatusNotFound, ErrKikiUpdaterAssetNotFound
+	}
+	file, err := root.Open(nativeRel)
+	if err != nil {
+		return nil, http.StatusNotFound, ErrKikiUpdaterAssetNotFound
+	}
+	after, err := file.Stat()
+	if err != nil || !os.SameFile(before, after) || !after.Mode().IsRegular() || after.Size() <= 0 {
+		_ = file.Close()
+		return nil, http.StatusNotFound, ErrKikiUpdaterAssetNotFound
+	}
+
+	var contentType string
+	switch strings.ToLower(filepath.Ext(after.Name())) {
+	case ".json":
+		contentType = "application/json; charset=utf-8"
+	case ".yml", ".yaml":
+		contentType = "application/yaml; charset=utf-8"
+	case ".sha256", ".txt", ".sig", ".minisig":
+		contentType = "text/plain; charset=utf-8"
+	case ".exe":
+		contentType = "application/vnd.microsoft.portable-executable"
+	case ".dmg":
+		contentType = "application/x-apple-diskimage"
+	case ".zip":
+		contentType = "application/zip"
+	case ".tgz", ".gz":
+		contentType = "application/gzip"
+	default:
+		contentType = "application/octet-stream"
+	}
+
+	return &KikiMirrorStream{
+		Body:          file,
+		ContentLength: after.Size(),
+		ContentType:   contentType,
+		Filename:      sanitizeMirrorFilename(after.Name(), "updater"),
+	}, http.StatusOK, nil
 }

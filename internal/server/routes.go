@@ -140,6 +140,8 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 			publicGroup.GET("/api/codex/gpt-with-taste.tgz", handlers.PortalSkills.DownloadCodexTasteArchive)
 			publicGroup.GET("/api/kiki/latest", handlers.PortalSkills.LatestKikiRelease)
 			publicGroup.GET("/api/kiki/latest-release", handlers.PortalSkills.LatestKikiRelease)
+			publicGroup.GET("/api/kiki/updater/*filepath", handlers.PortalSkills.ServeKikiUpdaterAsset)
+			publicGroup.HEAD("/api/kiki/updater/*filepath", handlers.PortalSkills.ServeKikiUpdaterAsset)
 			publicGroup.GET("/install.sh", handlers.PortalSkills.RedirectInstallScript)
 		}
 	}
@@ -147,7 +149,9 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		// Installer mirror streams use a dedicated 30-minute timeout so multi-hundred-MB
 		// desktop binaries are not cut off by server.Config.RequestTimeout.
 		server.GET("/api/kiki/download/:target", middleware.WithTimeout(30*time.Minute), handlers.PortalSkills.DownloadKikiInstaller)
+		server.HEAD("/api/kiki/download/:target", middleware.WithTimeout(30*time.Minute), handlers.PortalSkills.DownloadKikiInstaller)
 		server.GET("/api/kiki/mirror/:target", middleware.WithTimeout(30*time.Minute), handlers.PortalSkills.MirrorKikiInstaller)
+		server.HEAD("/api/kiki/mirror/:target", middleware.WithTimeout(30*time.Minute), handlers.PortalSkills.MirrorKikiInstaller)
 	}
 
 	signInLimiter := middleware.NewIPRateLimiter(0.5, 20) // 20 burst, 30/min refill
