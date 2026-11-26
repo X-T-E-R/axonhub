@@ -186,14 +186,16 @@ func TestKikiQuotaEndpoint_AuthTagsUsageAndDesensitizedPoolQuotas(t *testing.T) 
 	require.Equal(t, 2, resp.PersonalUsage.Requests7d)
 	require.Equal(t, int64(450), resp.PersonalUsage.Tokens7d)
 
-	require.Len(t, resp.PoolQuotas, 2)
+	// swe-2 is internal to Kiki explore (Published: false in DefaultPortalModelSeries),
+	// so PoolQuotas returns only swe-2-1 and never leaks swe-2 as auto-swe-2.
+	require.Len(t, resp.PoolQuotas, 1)
 	bySlug := map[string]*objects.PortalSeriesQuota{}
 	for _, sq := range resp.PoolQuotas {
 		bySlug[sq.Slug] = sq
 	}
-	require.Contains(t, bySlug, "swe-2")
+	require.NotContains(t, bySlug, "swe-2")
+	require.NotContains(t, bySlug, "auto-swe-2")
 	require.Contains(t, bySlug, "swe-2-1")
-	require.Equal(t, []string{"anthropic/messages"}, bySlug["swe-2"].APIFormats)
 	require.Equal(t, []string{"anthropic/messages"}, bySlug["swe-2-1"].APIFormats)
 	require.Contains(t, bySlug["swe-2-1"].ExpectedQuota, "限时提供至 2026-12-19")
 

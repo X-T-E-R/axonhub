@@ -3,9 +3,12 @@ package biz
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +20,25 @@ const (
 	defaultKikiReleasesAPIURL = "https://api.github.com/repos/X-T-E-R/kiki/releases?per_page=5"
 	defaultKikiReleasesWebURL = "https://github.com/X-T-E-R/kiki/releases/latest"
 	kikiReleaseCacheTTL       = 5 * time.Minute
+	kikiMirrorStreamTimeout   = 30 * time.Minute
+	kikiMirrorMaxRedirects    = 5
+
+	GitForWindowsMirrorURL   = "https://registry.npmmirror.com/binary.html?path=git-for-windows/"
+	GitForWindowsOfficialURL = "https://gitforwindows.org/"
 )
+
+var (
+	ErrKikiTargetNotFound         = errors.New("unknown installer target")
+	ErrKikiMirrorAssetUnavailable = errors.New("release binary asset unavailable")
+)
+
+// KikiMirrorStream carries an upstream GitHub Release asset stream and verified headers.
+type KikiMirrorStream struct {
+	Body          io.ReadCloser
+	ContentLength int64
+	ContentType   string
+	Filename      string
+}
 
 // KikiReleaseSnapshot represents the latest non-draft GitHub Release of Kiki
 // (preferring the newest published tag, including active 0.6.x beta builds).
@@ -53,11 +74,156 @@ type kikiReleaseSyncCache struct {
 	lastSuccess *KikiReleaseSnapshot
 }
 
-var globalKikiReleaseCache = &kikiReleaseSyncCache{
-	apiURL: defaultKikiReleasesAPIURL,
-	httpClient: &http.Client{
-		Timeout: 8 * time.Second,
-	},
+var (
+	globalKikiReleaseCache = &kikiReleaseSyncCache{
+		apiURL: defaultKikiReleasesAPIURL,
+		httpClient: &http.Client{
+			Timeout: 8 * time.Second,
+		},
+	}
+
+	kikiMirrorTransportMu sync.RWMutex
+	kikiMirrorTransport   http.RoundTripper = http.DefaultTransport
+)
+
+// SetKikiMirrorTransportForTest overrides the HTTP transport used by OpenKikiMirrorStream
+// in unit tests without relaxing the production GitHub host allowlist.
+func SetKikiMirrorTransportForTest(rt http.RoundTripper) func() {
+	kikiMirrorTransportMu.Lock()
+	prev := kikiMirrorTransport
+	if rt == nil {
+		kikiMirrorTransport = http.DefaultTransport
+	} else {
+		kikiMirrorTransport = rt
+	}
+	kikiMirrorTransportMu.Unlock()
+	return func() {
+		kikiMirrorTransportMu.Lock()
+		kikiMirrorTransport = prev
+		kikiMirrorTransportMu.Unlock()
+	}
+}
+
+// ValidateGitHubMirrorURL strictly enforces https:// on github.com or *.githubusercontent.com
+// (no userinfo, no custom port other than 443) to prevent SSRF or open-proxy abuse.
+func ValidateGitHubMirrorURL(rawURL string) (*url.URL, bool) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u == nil {
+		return nil, false
+	}
+	if !strings.EqualFold(u.Scheme, "https") || u.User != nil {
+		return nil, false
+	}
+	if port := u.Port(); port != "" && port != "443" {
+		return nil, false
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "github.com" || (strings.HasSuffix(host, ".githubusercontent.com") && len(host) > len(".githubusercontent.com")) {
+		return u, true
+	}
+	return nil, false
+}
+
+// IsGitHubReleaseBinaryAssetURL rejects HTML GitHub Releases pages (/releases/latest,
+// /releases/tag/...) so the mirror endpoint only streams actual release binaries/checksums.
+func IsGitHubReleaseBinaryAssetURL(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	cleanPath := strings.TrimSpace(u.Path)
+	if cleanPath == "" || cleanPath == "/" {
+		return false
+	}
+	if host == "github.com" {
+		return strings.Contains(cleanPath, "/releases/download/")
+	}
+	return strings.HasSuffix(host, ".githubusercontent.com")
+}
+
+func sanitizeMirrorFilename(rawName, fallbackTarget string) string {
+	base := path.Base(strings.TrimSpace(rawName))
+	var b strings.Builder
+	for _, r := range base {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	cleaned := strings.Trim(b.String(), ".")
+	if cleaned == "" || cleaned == "latest" || cleaned == "download" {
+		cleaned = "kiki-" + strings.Map(func(r rune) rune {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '-' {
+				return r
+			}
+			return '-'
+		}, strings.ToLower(strings.TrimSpace(fallbackTarget)))
+	}
+	return cleaned
+}
+
+// OpenKikiMirrorStream resolves the latest GitHub Release asset for target, validates
+// every redirect hop against the strict GitHub HTTPS allowlist (max 5 redirects),
+// rejects HTML fallback responses, and returns an unbuffered io.ReadCloser for streaming.
+func (s *PortalService) OpenKikiMirrorStream(ctx context.Context, target string) (*KikiMirrorStream, int, error) {
+	targetURL, ok := s.ResolveKikiDownloadRedirect(ctx, target)
+	if !ok {
+		return nil, http.StatusNotFound, ErrKikiTargetNotFound
+	}
+	parsedURL, allowed := ValidateGitHubMirrorURL(targetURL)
+	if !allowed || !IsGitHubReleaseBinaryAssetURL(parsedURL) {
+		return nil, http.StatusBadGateway, ErrKikiMirrorAssetUnavailable
+	}
+	filename := sanitizeMirrorFilename(parsedURL.Path, target)
+
+	kikiMirrorTransportMu.RLock()
+	rt := kikiMirrorTransport
+	kikiMirrorTransportMu.RUnlock()
+
+	client := &http.Client{
+		Transport: rt,
+		Timeout:   kikiMirrorStreamTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= kikiMirrorMaxRedirects {
+				return errors.New("too many redirects")
+			}
+			u, ok := ValidateGitHubMirrorURL(req.URL.String())
+			if !ok || !IsGitHubReleaseBinaryAssetURL(u) {
+				return errors.New("redirect target outside github release asset allowlist")
+			}
+			return nil
+		},
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsedURL.String(), nil)
+	if err != nil {
+		return nil, http.StatusBadGateway, ErrKikiMirrorAssetUnavailable
+	}
+	req.Header.Set("User-Agent", "axonhub-kiki-portal-mirror/1.0")
+	req.Header.Set("Accept", "application/octet-stream, text/plain;q=0.9, */*;q=0.8")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, http.StatusBadGateway, ErrKikiMirrorAssetUnavailable
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		return nil, http.StatusBadGateway, ErrKikiMirrorAssetUnavailable
+	}
+	contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
+	if strings.Contains(strings.ToLower(contentType), "text/html") {
+		_ = resp.Body.Close()
+		return nil, http.StatusBadGateway, ErrKikiMirrorAssetUnavailable
+	}
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+
+	return &KikiMirrorStream{
+		Body:          resp.Body,
+		ContentLength: resp.ContentLength,
+		ContentType:   contentType,
+		Filename:      filename,
+	}, http.StatusOK, nil
 }
 
 // PublicOrigin returns the effective public portal origin (e.g. https://kiki.zjuam.art).
@@ -331,39 +497,40 @@ func findAssetURL(assets []githubReleaseAsset, exactName string) string {
 }
 
 // DefaultAutoSyncedDownloads builds the out-of-the-box Kiki installer links
-// backed by `/api/kiki/download/*` so newly published GitHub Releases take
-// effect automatically without manual admin edits.
+// backed by `/api/kiki/mirror/*` (campus/domestic GitHub-free streaming mirror)
+// and the domestic Git for Windows mirror so newly published GitHub Releases
+// work immediately even without direct github.com connectivity.
 func DefaultAutoSyncedDownloads() []*objects.PortalDownloadLink {
 	return []*objects.PortalDownloadLink{
 		{
 			Platform: "windows",
 			Label:    "Kiki 桌面版 (Windows x64)",
-			URL:      "/api/kiki/download/windows-x64",
-			Note:     "GitHub 最新版自动同步 · 免管理员安装",
+			URL:      "/api/kiki/mirror/windows-x64",
+			Note:     "本站镜像直连 · 免连 GitHub · 免管理员安装",
 		},
 		{
 			Platform: "windows",
-			Label:    "Git for Windows",
-			URL:      "https://gitforwindows.org/",
-			Note:     "供 Bash 工具运行脚本",
+			Label:    "Git for Windows（国内镜像直连）",
+			URL:      GitForWindowsMirrorURL,
+			Note:     "供 Bash 工具运行脚本 · 免连 GitHub",
 		},
 		{
 			Platform: "macos",
 			Label:    "Kiki 桌面版 (macOS Apple Silicon)",
-			URL:      "/api/kiki/download/macos-arm64",
-			Note:     "M1–M4 芯片 · macOS 13.5+",
+			URL:      "/api/kiki/mirror/macos-arm64",
+			Note:     "本站镜像直连 · M1–M4 芯片 · macOS 13.5+",
 		},
 		{
 			Platform: "macos",
 			Label:    "Kiki 桌面版 (macOS Intel)",
-			URL:      "/api/kiki/download/macos-x64",
-			Note:     "Intel 芯片 · macOS 13.5+",
+			URL:      "/api/kiki/mirror/macos-x64",
+			Note:     "本站镜像直连 · Intel 芯片 · macOS 13.5+",
 		},
 		{
 			Platform: "linux",
 			Label:    "Kiki 桌面版 (Linux x64 .deb)",
-			URL:      "/api/kiki/download/linux-deb",
-			Note:     "Ubuntu / Debian 桌面端（纯终端见下方一键命令）",
+			URL:      "/api/kiki/mirror/linux-deb",
+			Note:     "本站镜像直连 · Ubuntu / Debian 桌面端（纯终端见下方一键命令）",
 		},
 	}
 }

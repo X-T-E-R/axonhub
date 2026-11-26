@@ -489,73 +489,184 @@ func TestScrubTelemetryMessage_SpacesAndGeneralPOSIXPaths(t *testing.T) {
 
 func TestPortalContent_NoUpstreamCodenameAndMacOSGUIInstruction(t *testing.T) {
 	ob := DefaultPortalOnboarding()
+	require.Equal(t, "课题组 AI 统一接入与使用门户", ob.HeroTitle)
+	require.Contains(t, ob.HeroSubtitle, "Kiki 桌面端与 OpenAI Codex")
 	require.NotContains(t, ob.SkillsHint, "CPR")
 	require.NotContains(t, ob.SkillsHint, "Tripo")
 	require.Contains(t, ob.SkillsHint, "GPT Image 2.6")
 	require.Contains(t, ob.SkillsHint, "三维模型")
 
 	guides := DefaultPortalGuides()
-	var quickstart string
+	require.Len(t, guides, 5)
+
+	guideBySlug := map[string]*objects.PortalDocument{}
 	for _, g := range guides {
-		if g.Slug == "kiki-quickstart" {
-			quickstart = g.Markdown
-			break
-		}
+		guideBySlug[g.Slug] = g
+		require.NotContains(t, strings.ToLower(g.Markdown), "swe-2-flash")
+		require.NotContains(t, strings.ToLower(g.Markdown), "lightning")
+		require.NotContains(t, strings.ToLower(g.Markdown), "my-little-codex")
+		require.NotContains(t, strings.ToLower(g.Markdown), "astra")
+		require.NotContains(t, g.Markdown, "百万字")
+		require.NotContains(t, g.Markdown, "1M 超长")
+		require.NotContains(t, g.Markdown, "AXONHUB_API_KEY")
+		require.NotContains(t, g.Markdown, `model_provider = "axonhub"`)
 	}
-	require.NotEmpty(t, quickstart)
+	require.Equal(t, []string{
+		"why-kiki-and-rules",
+		"kiki-quickstart",
+		"codex-quickstart",
+		"translation-and-api",
+		"skills-and-wechat",
+	}, []string{guides[0].Slug, guides[1].Slug, guides[2].Slug, guides[3].Slug, guides[4].Slug})
+	require.True(t, guides[0].Pinned)
+	require.True(t, guides[1].Pinned)
+	require.True(t, guides[2].Pinned)
+	require.False(t, guides[3].Pinned)
+	require.False(t, guides[4].Pinned)
+
+	quickstart := guideBySlug["kiki-quickstart"].Markdown
 	require.NotContains(t, strings.ToLower(quickstart), "xattr")
 	require.Contains(t, quickstart, "macOS 首次启动若遇未公证提示，在「应用程序」中按住 Control 键点击 Kiki 选择「打开」确认即可")
 
-	// Portal SWE series and guides must expose both SWE-2 (swe-2) and SWE-2.1
-	// (swe-2.1, limited-time through 2026-12-19) in the 10-model lineup, with
-	// zero swe-2-flash or paid *-lightning entries.
-	var swe2Rule, swe21Rule *objects.PortalModelSeriesRule
+	codexGuide := guideBySlug["codex-quickstart"].Markdown
+	require.Contains(t, codexGuide, "Open config.toml")
+	require.Contains(t, codexGuide, `model_provider = "zju_lab"`)
+	require.Contains(t, codexGuide, `[model_providers.zju_lab]`)
+	require.Contains(t, codexGuide, `name = "ZJU Lab Gateway"`)
+	require.Contains(t, codexGuide, `approvals_reviewer = "auto_review"`)
+	require.Contains(t, codexGuide, `model_context_window = 600000`)
+	require.Contains(t, codexGuide, `model_auto_compact_token_limit = 400000`)
+	require.Contains(t, codexGuide, `max_concurrent_threads_per_session = 15`)
+	require.Contains(t, codexGuide, `experimental_bearer_token`)
+	require.Contains(t, codexGuide, `supports_websockets = false`)
+	require.Contains(t, codexGuide, `stream_idle_timeout_ms = 300000`)
+	require.Contains(t, codexGuide, `env_key = "ZJU_LAB_API_KEY"`)
+	require.Contains(t, codexGuide, `wire_api = "responses"`)
+	require.Contains(t, codexGuide, `codex-auto-review`)
+	require.Contains(t, codexGuide, `https://github.com/NB-Corp/gpt-with-taste`)
+	require.Contains(t, codexGuide, `https://kiki.zjuam.art/api/codex/gpt-with-taste.tgz`)
+	require.Contains(t, codexGuide, `approval_policy = "untrusted"`)
+
+	whyGuide := guideBySlug["why-kiki-and-rules"].Markdown
+	require.Contains(t, whyGuide, "`swe-2.1`")
+	require.Contains(t, whyGuide, "`deepseek-v4.1-flash`")
+
+	// ValidatePortalSettings must pass on defaults cleanly.
+	require.NoError(t, ValidatePortalSettings(objects.PortalSettings{
+		Announcements:              []*objects.PortalDocument{},
+		Guides:                     guides,
+		ModelSeries:                DefaultPortalModelSeries(),
+		AutoIncludeUnmatchedModels: true,
+		Onboarding:                 ob,
+	}))
+
+	// Portal SWE series: swe-2 is retained in rules with Published: false (internal to explore)
+	// so AutoIncludeUnmatchedModels never leaks it as auto-swe-2, while swe-2.1 stays published.
+	var swe2Rule, swe21Rule, kimiRule, codexReviewRule, solRule *objects.PortalModelSeriesRule
 	allSeries := DefaultPortalModelSeries()
-	require.Len(t, allSeries, 10)
+	require.Len(t, allSeries, 11)
+	publishedCount := 0
 	for _, r := range allSeries {
+		if r.Published {
+			publishedCount++
+		}
 		switch r.Slug {
+		case "sol":
+			solRule = r
 		case "swe-2":
 			swe2Rule = r
 		case "swe-2-1":
 			swe21Rule = r
+		case "kimi":
+			kimiRule = r
+		case "codex-auto-review":
+			codexReviewRule = r
 		}
 		require.NotEqual(t, "swe-flash", r.Slug)
 		require.NotContains(t, r.Title, "SWE-2 Flash")
 		require.NotContains(t, strings.ToLower(r.Title), "lightning")
+		require.NotContains(t, r.Subtitle+r.Badge+r.WhenToUse+r.ExpectedQuota, "百万字")
+		require.NotContains(t, r.Subtitle+r.Badge+r.WhenToUse+r.ExpectedQuota, "1M 超长")
+		require.NotContains(t, r.Subtitle+r.Badge+r.WhenToUse+r.ExpectedQuota, "十几篇长综述")
 		for _, pat := range r.ModelPatterns {
 			require.NotContains(t, strings.ToLower(pat), "flash-swe")
 			require.NotContains(t, strings.ToLower(pat), "swe-2-flash")
 			require.NotContains(t, strings.ToLower(pat), "lightning")
 		}
 	}
+	require.Equal(t, 9, publishedCount)
+	require.NotNil(t, codexReviewRule)
+	require.False(t, codexReviewRule.Published, "codex-auto-review is internal to Codex Guardian and must not clutter curated series")
 	require.NotNil(t, swe2Rule)
 	require.Equal(t, "SWE-2", swe2Rule.Title)
+	require.False(t, swe2Rule.Published, "swe-2 is internal to Kiki explore and must not be published on portal")
 	require.Equal(t, []string{"swe-2", "devin/swe-2"}, swe2Rule.ModelPatterns)
+
 	require.NotNil(t, swe21Rule)
 	require.Equal(t, "SWE-2.1", swe21Rule.Title)
+	require.True(t, swe21Rule.Published)
 	require.Equal(t, []string{"swe-2.1", "swe-2-1", "devin/swe-2.1", "devin/swe-2-1"}, swe21Rule.ModelPatterns)
 	require.Contains(t, swe21Rule.ExpectedQuota, "限时提供至 2026-12-19")
 	require.Contains(t, swe21Rule.WhenToUse, "限时提供至 2026-12-19")
 	require.NotContains(t, swe21Rule.ExpectedQuota, "一个月")
 	require.NotContains(t, swe21Rule.WhenToUse, "一个月")
 
-	var safetyGuide string
-	for _, g := range guides {
-		if g.Slug == "external-harness-and-safety" {
-			safetyGuide = g.Markdown
-		}
-		require.NotContains(t, strings.ToLower(g.Markdown), "swe-2-flash")
-		require.NotContains(t, strings.ToLower(g.Markdown), "lightning")
-	}
-	require.Contains(t, safetyGuide, "`swe-2`")
-	require.Contains(t, safetyGuide, "`swe-2.1`")
-	require.Contains(t, safetyGuide, "当前 10 个模型中")
+	require.NotNil(t, solRule)
+	require.Equal(t, "长周定额，单号每周约 4–5.5B tokens（日常高频推荐优先用 GPT-6 Luna，攻坚再用 Sol）", solRule.ExpectedQuota)
 
-	// Synthesized default subscription pack emits both swe-2 and swe-2.1.
+	require.NotNil(t, kimiRule)
+	require.Equal(t, "国产常规对话备选", kimiRule.Subtitle)
+	require.Equal(t, "备选补充", kimiRule.Badge)
+	require.Equal(t, "双周期滚动窗口实时刷新", kimiRule.ExpectedQuota)
+
+	downloads := DefaultAutoSyncedDownloads()
+	require.GreaterOrEqual(t, len(downloads), 5)
+	require.Equal(t, "/api/kiki/mirror/windows-x64", downloads[0].URL)
+	require.Equal(t, GitForWindowsMirrorURL, downloads[1].URL)
+
+	// Synthesized default subscription pack still emits both swe-2 (for internal explore) and swe-2.1.
 	synth := synthesizeDefaultBasePack("https://api.zjuam.art")
 	synthCfg := string(synth[0].data)
 	require.Contains(t, synthCfg, `[models."swe-2"]`)
 	require.Contains(t, synthCfg, `[models."swe-2.1"]`)
 	require.NotContains(t, strings.ToLower(synthCfg), "swe-2-flash")
 	require.NotContains(t, strings.ToLower(synthCfg), "lightning")
+}
+
+func TestValidateGitHubMirrorURL_StrictAllowlistAndBinaryCheck(t *testing.T) {
+	allowedAssetURLs := []string{
+		"https://github.com/X-T-E-R/kiki/releases/download/kiki-v0.6.0-beta.4/Kiki_0.6.0-beta.4_x64-setup.exe",
+		"https://objects.githubusercontent.com/github-production-release-asset-2e65be/12345/Kiki_0.6.0_aarch64.dmg",
+		"https://release-assets.githubusercontent.com/github-production-release-asset/99999/kiki-linux-x64.sha256",
+	}
+	for _, raw := range allowedAssetURLs {
+		u, ok := ValidateGitHubMirrorURL(raw)
+		require.True(t, ok, raw)
+		require.True(t, IsGitHubReleaseBinaryAssetURL(u), raw)
+	}
+
+	// HTML GitHub release pages pass host validation but MUST fail binary-asset check.
+	for _, htmlURL := range []string{
+		"https://github.com/X-T-E-R/kiki/releases/latest",
+		"https://github.com/X-T-E-R/kiki/releases/tag/kiki-v0.6.0-beta.4",
+		"https://github.com/",
+	} {
+		u, ok := ValidateGitHubMirrorURL(htmlURL)
+		require.True(t, ok, htmlURL)
+		require.False(t, IsGitHubReleaseBinaryAssetURL(u), htmlURL)
+	}
+
+	// SSRF / open-proxy attempts MUST fail host/scheme validation.
+	for _, bad := range []string{
+		"http://github.com/X-T-E-R/kiki/releases/download/v1/a.exe",
+		"https://github.com:8443/X-T-E-R/kiki/releases/download/v1/a.exe",
+		"https://user:pass@github.com/X-T-E-R/kiki/releases/download/v1/a.exe",
+		"https://evilgithub.com/X-T-E-R/kiki/releases/download/v1/a.exe",
+		"https://githubusercontent.com/blob",
+		"https://127.0.0.1/api/secret",
+		"https://169.254.169.254/latest/meta-data/",
+	} {
+		_, ok := ValidateGitHubMirrorURL(bad)
+		require.False(t, ok, bad)
+	}
 }

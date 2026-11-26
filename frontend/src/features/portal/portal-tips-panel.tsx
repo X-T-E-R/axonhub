@@ -40,7 +40,7 @@ export function PortalTipsPanel({ wechatSteps = [], guides = [], className }: Po
             </div>
             <Link
               to='/portal/guides'
-              search={{ doc: wechatGuide?.slug || 'wechat-kiki-assistant' }}
+              search={{ doc: wechatGuide?.slug || 'skills-and-wechat' }}
               className='text-primary inline-flex min-h-7 shrink-0 items-center gap-0.5 text-xs font-medium underline-offset-4 hover:underline'
             >
               <span>{t('portal.tips.openGuide')}</span>
@@ -81,7 +81,7 @@ export function PortalTipsPanel({ wechatSteps = [], guides = [], className }: Po
           )}
         </li>
 
-        {/* Tip 2: Codex CLI with GPT */}
+        {/* Tip 2: OpenAI Codex Desktop / IDE with GPT */}
         <li className='flex items-start justify-between gap-3 py-3.5'>
           <div className='min-w-0 space-y-1'>
             <h3 className='text-foreground text-sm font-semibold'>{t('portal.tips.codexTitle')}</h3>
@@ -89,7 +89,7 @@ export function PortalTipsPanel({ wechatSteps = [], guides = [], className }: Po
           </div>
           <Link
             to='/portal/guides'
-            search={{ doc: 'external-harness-and-safety' }}
+            search={{ doc: 'codex-quickstart' }}
             className='text-primary inline-flex min-h-7 shrink-0 items-center gap-0.5 text-xs font-medium underline-offset-4 hover:underline'
           >
             <span>{t('portal.tips.openGuide')}</span>
@@ -97,22 +97,23 @@ export function PortalTipsPanel({ wechatSteps = [], guides = [], className }: Po
           </Link>
         </li>
 
-        {/* Tip 3: DeepSeek-only lightweight API / translation */}
+        {/* Tip 3: DeepSeek-only Zotero / Immersive Translate / Python scripts */}
         <li className='flex items-start justify-between gap-3 py-3.5'>
           <div className='min-w-0 space-y-1'>
             <h3 className='text-foreground text-sm font-semibold'>{t('portal.tips.apiTitle')}</h3>
             <p className='text-muted-foreground text-xs leading-relaxed'>{t('portal.tips.apiDesc')}</p>
           </div>
           <Link
-            to='/portal/keys'
+            to='/portal/guides'
+            search={{ doc: 'translation-and-api' }}
             className='text-primary inline-flex min-h-7 shrink-0 items-center gap-0.5 text-xs font-medium underline-offset-4 hover:underline'
           >
-            <span>{t('portal.tips.openKeys')}</span>
+            <span>{t('portal.tips.openGuide')}</span>
             <ArrowUpRight className='size-3.5' aria-hidden='true' />
           </Link>
         </li>
 
-        {/* Tip 4: Anti-ban cracking redline */}
+        {/* Tip 4: Shared pool rules & anti-ban redline */}
         <li className='flex items-start justify-between gap-3 py-3.5'>
           <div className='min-w-0 space-y-1'>
             <h3 className='text-foreground text-sm font-semibold'>{t('portal.tips.safetyTitle')}</h3>
@@ -120,7 +121,7 @@ export function PortalTipsPanel({ wechatSteps = [], guides = [], className }: Po
           </div>
           <Link
             to='/portal/guides'
-            search={{ doc: 'external-harness-and-safety' }}
+            search={{ doc: 'why-kiki-and-rules' }}
             className='text-primary inline-flex min-h-7 shrink-0 items-center gap-0.5 text-xs font-medium underline-offset-4 hover:underline'
           >
             <span>{t('portal.tips.openGuide')}</span>

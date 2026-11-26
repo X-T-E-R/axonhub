@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
   CONTENT_QUERY,
+  KEYS_QUERY,
   POOL_QUOTAS_QUERY,
   SKILLS_QUERY,
   SUBSCRIPTION_QUERY,
@@ -64,6 +65,12 @@ export default function PortalOverview() {
     { projectID: group?.id },
     !!group?.callable
   );
+  const keysQuery = usePortalQuery<{ keys: { items: PortalKey[] } }>(
+    'keys',
+    KEYS_QUERY,
+    { projectID: group?.id, first: 20 },
+    !!group?.member
+  );
   const poolQuotas = usePortalQuery<{ poolQuotas: PortalSeriesQuota[] }>(
     'pool-quotas',
     POOL_QUOTAS_QUERY,
@@ -117,7 +124,7 @@ export default function PortalOverview() {
         </div>
       )}
 
-      {/* Section 1 (Primary Stage): Dynamic Subscription Panel & 3-Step Onboarding Spine */}
+      {/* Section 1 (Primary Stage): Orientation Strip + Dual-Client (Kiki / OpenAI Codex) 3-Step Spine */}
       <OnboardingSpine
         projectID={group.id}
         callable={group.callable}
@@ -126,6 +133,7 @@ export default function PortalOverview() {
         subscription={subscription.data?.subscription}
         subscriptionLoading={subscription.isLoading}
         subscriptionError={subscription.error instanceof Error ? subscription.error : null}
+        keys={keysQuery.data?.keys.items ?? []}
         hideSkillsHint
         hideWechatInline
       />

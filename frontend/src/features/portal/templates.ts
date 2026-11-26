@@ -1,5 +1,5 @@
 import type { PortalModel } from './data';
-import { deriveModelAccessPolicy } from './portal-helpers';
+import { buildCodexConfigToml, deriveModelAccessPolicy } from './portal-helpers';
 
 export interface AccessTemplate {
   id: string;
@@ -16,18 +16,25 @@ const curl =
 
 const codexCliTemplate = (): AccessTemplate => ({
   id: 'codex',
-  label: 'Codex CLI (~/.codex/config.toml)',
+  label: 'OpenAI Codex 桌面端 / CLI (config.toml)',
   language: 'toml',
-  code: (base, model) =>
-    `# ~/.codex/config.toml — 仅限 Codex CLI 交互使用，严禁裸 API 脚本跑批或破解用途\nmodel = ${JSON.stringify(model)}\nmodel_provider = "axonhub"\n\n[model_providers.axonhub]\nname = "AxonHub"\nbase_url = ${JSON.stringify(base + '/v1')}\nenv_key = "AXONHUB_API_KEY"\nwire_api = "responses"`,
+  code: (base, model, secret) => buildCodexConfigToml(base, model, secret, 'bearer'),
 });
 
-const harnessEnvTemplate = (): AccessTemplate => ({
-  id: 'harness-env',
-  label: 'Agent Harness (Claude Code / Env)',
-  language: 'bash',
-  code: (base, model, secret) =>
-    `# 仅限 Kiki / 合规编程 Agent Harness 交互使用，严禁 Python/curl 裸脚本调用\nexport ANTHROPIC_BASE_URL=${JSON.stringify(base)}\nexport ANTHROPIC_AUTH_TOKEN=${JSON.stringify(secret)}\nexport ANTHROPIC_MODEL=${JSON.stringify(model)}`,
+const translateParamsTemplate = (): AccessTemplate => ({
+  id: 'translate-config',
+  label: '沉浸式翻译 / Zotero 参数速查',
+  language: 'toml',
+  code: (base, model, secret) => {
+    const cleanBase = base.replace(/\/+$/, '');
+    return [
+      '# 沉浸式翻译 / Zotero 标准参数（仅限 deepseek-v4.1-flash）',
+      `base_url = ${JSON.stringify(cleanBase + '/v1')}`,
+      `endpoint = ${JSON.stringify(cleanBase + '/v1/chat/completions')}`,
+      `api_key = ${JSON.stringify(secret)}`,
+      `model = ${JSON.stringify(model)}`,
+    ].join('\n');
+  },
 });
 
 const openAIChatSdkTemplate = (): AccessTemplate => ({
@@ -52,29 +59,25 @@ export function accessTemplates(model: Pick<PortalModel, 'type' | 'apiFormats'> 
   const formats = model.apiFormats;
   const templates: AccessTemplate[] = [];
 
-  // Enforce strict anti-ban harness & external-API boundaries whenever a concrete chat/unknown model ID is known.
+  // Enforce strict client-access boundaries whenever a concrete chat/unknown model ID is known.
   const isChatOrUnknown = model.type === 'chat' || model.type === 'unknown' || !model.type;
   if (isChatOrUnknown && model.id) {
     const policy = deriveModelAccessPolicy(model.id, formats, model.type);
     if (policy.accessTier === 'kiki_only') {
-      // Gemini pool has strict upstream client-fingerprint risk control: never emit raw curl/SDK scripts.
+      // Gemini / Claude Opus / SWE / Kimi shared subscription pools accept Kiki client only: never emit external CLI or raw scripts.
       return [];
     }
     if (policy.accessTier === 'codex_harness') {
-      // GPT pool uses Responses wire format and is allowed only inside Kiki or Codex CLI (no raw curl batching).
+      // GPT pool uses Responses wire format and is supported in Kiki and OpenAI Codex Desktop / CLI.
       if (formats.includes('openai/responses') || formats.length === 0) {
         return [codexCliTemplate()];
       }
       return [];
     }
-    if (policy.accessTier === 'harness_only') {
-      // Claude / Kimi K3.1 / SWE pools are restricted to managed Agent Harnesses (no raw curl scripts).
-      return [harnessEnvTemplate()];
-    }
     if (policy.accessTier === 'api_allowed') {
-      // DeepSeek V4.1 Flash is the sole model cleared for lightweight API / translation / connectivity tests.
+      // DeepSeek V4.1 Flash is the sole model cleared for translation plugins and lightweight Python/curl scripts.
       if (formats.includes('openai/chat_completions') || formats.includes('anthropic/messages') || formats.length === 0) {
-        return [openAIChatSdkTemplate(), openAIChatCurlTemplate()];
+        return [translateParamsTemplate(), openAIChatSdkTemplate(), openAIChatCurlTemplate()];
       }
     }
   }

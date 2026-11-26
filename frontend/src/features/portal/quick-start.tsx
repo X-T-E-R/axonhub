@@ -26,7 +26,7 @@ import {
 } from './portal-helpers';
 import { accessTemplates } from './templates';
 
-type QuickStartScopeFilter = 'all' | 'api_allowed' | 'external_harness';
+type QuickStartScopeFilter = 'all' | 'codex_harness' | 'api_allowed';
 
 const ACCESS_TIER_BADGE_STYLE: Record<ModelAccessTier, string> = {
   api_allowed:
@@ -34,7 +34,6 @@ const ACCESS_TIER_BADGE_STYLE: Record<ModelAccessTier, string> = {
   codex_harness: 'border-primary/30 bg-primary/10 text-foreground',
   kiki_only:
     'border-amber-700/25 bg-amber-500/10 text-amber-900 dark:border-amber-400/30 dark:text-amber-300',
-  harness_only: 'border-border/80 bg-secondary/80 text-muted-foreground',
   internal_auto: 'border-border/80 bg-secondary/80 text-muted-foreground',
   cloud_media: 'border-primary/30 bg-primary/10 text-foreground',
 };
@@ -67,12 +66,13 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
     return list.filter((m) => {
       const policy = deriveModelAccessPolicy(m.id, m.apiFormats, m.type);
       if (scopeFilter === 'api_allowed') return policy.accessTier === 'api_allowed';
-      return policy.accessTier === 'codex_harness' || policy.accessTier === 'harness_only';
+      return policy.accessTier === 'codex_harness';
     });
   }, [rawAvailableModels, scopeFilter]);
 
   const [modelID, setModelID] = useState(initialModel?.id || '');
   const [templateID, setTemplateID] = useState('');
+  const [revealing, setRevealing] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -93,15 +93,22 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
   const base = resolveGatewayDataOrigin(window.location.origin);
 
   async function copyCode() {
+    if (!selectedKey) {
+      toast.error(t('portal.noKeysHelp'));
+      return;
+    }
+    setRevealing(true);
     try {
-      const { revealKey } = selectedKey
-        ? await portalRequest<{ revealKey: string }>('mutation Reveal($id: Int!) { revealKey(id: $id) }', { id: selectedKey.id })
-        : { revealKey: '$AXONHUB_API_KEY' };
+      const { revealKey } = await portalRequest<{ revealKey: string }>('mutation Reveal($id: Int!) { revealKey(id: $id) }', {
+        id: selectedKey.id,
+      });
       if (!mounted.current || !template || !model) return;
       await navigator.clipboard.writeText(template.code(base, model.id, revealKey));
       toast.success(t('portal.copied'));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('portal.copyFailed'));
+    } finally {
+      if (mounted.current) setRevealing(false);
     }
   }
 
@@ -118,8 +125,8 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
           {(
             [
               { id: 'all', labelKey: 'portal.filterScopeAll' },
+              { id: 'codex_harness', labelKey: 'portal.filterScopeCodex' },
               { id: 'api_allowed', labelKey: 'portal.filterScopeApi' },
-              { id: 'external_harness', labelKey: 'portal.filterScopeHarness' },
             ] as const
           ).map((tab) => {
             const active = scopeFilter === tab.id;
@@ -194,11 +201,9 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
                 </option>
                 {availableModels.map((m) => {
                   const p = deriveModelAccessPolicy(m.id, m.apiFormats, m.type);
-                  const fmts = formatApiFormatLabels(m.apiFormats, m.type).join(' / ');
                   return (
                     <option key={m.id} value={m.id}>
-                      {m.id}
-                      {fmts ? ` · ${fmts}` : ''} · {t(p.shortLabelKey)}
+                      {m.id} · {t(p.shortLabelKey)}
                     </option>
                   );
                 })}
@@ -253,7 +258,7 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
                   </Button>
                   <Link
                     to='/portal/guides'
-                    search={{ doc: 'external-harness-and-safety' }}
+                    search={{ doc: 'why-kiki-and-rules' }}
                     className='text-primary inline-flex items-center gap-1 text-xs font-medium underline-offset-4 hover:underline'
                   >
                     <span>{t('portal.viewExternalSafetyGuide')}</span>
@@ -279,13 +284,30 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
                       </option>
                     ))}
                   </select>
-                  <Button size='sm' variant='outline' className='h-9' onClick={() => void copyCode()}>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    className='h-9'
+                    disabled={!selectedKey || revealing}
+                    onClick={() => void copyCode()}
+                  >
                     {t('portal.copyCode')}
                   </Button>
+                  {template?.id === 'codex' && (
+                    <Link
+                      to='/portal/guides'
+                      search={{ doc: 'codex-quickstart' }}
+                      className='text-primary ml-auto inline-flex items-center gap-1 text-xs font-medium underline-offset-4 hover:underline'
+                    >
+                      <span>{t('portal.codex.readFullGuide')}</span>
+                      <ArrowUpRight className='size-3.5' aria-hidden='true' />
+                    </Link>
+                  )}
                 </div>
                 <CodeBlock
                   key={`${model?.id}:${template.id}:${selectedKey?.id}`}
-                  code={template.code(base, model!.id, selectedKey?.maskedKey || '$AXONHUB_API_KEY')}
+                  code={template.code(base, model!.id, selectedKey?.maskedKey || 'ah-••••••••')}
                   language={template.language}
                   className='max-w-full overflow-x-auto'
                 />
@@ -303,7 +325,7 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
           <p className='text-muted-foreground max-w-[48ic] leading-relaxed'>{t('portal.safetyRedlineShort')}</p>
           <Link
             to='/portal/guides'
-            search={{ doc: 'external-harness-and-safety' }}
+            search={{ doc: 'why-kiki-and-rules' }}
             className='text-primary inline-flex shrink-0 items-center gap-1 font-medium underline-offset-4 hover:underline'
           >
             <span>{t('portal.viewExternalSafetyGuide')}</span>

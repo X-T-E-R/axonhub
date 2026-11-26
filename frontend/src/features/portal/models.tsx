@@ -49,8 +49,8 @@ const GROUP_MODES: { id: ModelGroupMode; labelKey: string }[] = [
 ];
 const ACCESS_FILTERS: { id: ModelAccessFilter; labelKey: string }[] = [
   { id: 'all', labelKey: 'portal.accessFilterAll' },
-  { id: 'api_allowed', labelKey: 'portal.capabilityApiAllowed' },
   { id: 'codex_harness', labelKey: 'portal.capabilityCodexHarness' },
+  { id: 'api_allowed', labelKey: 'portal.capabilityApiAllowed' },
   { id: 'special', labelKey: 'portal.accessFilterSpecial' },
 ];
 
@@ -187,7 +187,7 @@ export default function PortalModels() {
         </div>
         <Link
           to='/portal/guides'
-          search={{ doc: 'external-harness-and-safety' }}
+          search={{ doc: 'why-kiki-and-rules' }}
           className='text-primary inline-flex shrink-0 items-center gap-1 font-medium underline-offset-4 hover:underline'
         >
           <span>{t('portal.viewExternalSafetyGuide')}</span>

@@ -235,7 +235,7 @@ export default function PortalKeys() {
           </Link>
           <Link
             to='/portal/guides'
-            search={{ doc: 'external-harness-and-safety' }}
+            search={{ doc: 'why-kiki-and-rules' }}
             className='text-muted-foreground hover:text-primary inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline'
           >
             <span>{t('portal.viewExternalSafetyGuide')}</span>

@@ -63,7 +63,6 @@ const ACCESS_TIER_CHIP_CLASS: Record<ModelAccessTier, string> = {
   codex_harness: 'border-primary/30 bg-primary/10 text-foreground',
   kiki_only:
     'border-amber-700/25 bg-amber-500/10 text-amber-900 dark:border-amber-400/30 dark:text-amber-300',
-  harness_only: 'border-border/80 bg-secondary/75 text-muted-foreground',
   internal_auto: 'border-border/80 bg-secondary/75 text-muted-foreground',
   cloud_media: 'border-primary/30 bg-primary/10 text-foreground',
 };

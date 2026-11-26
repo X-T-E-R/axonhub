@@ -33,6 +33,10 @@ var (
 		"E:/kiki-wt/.tmp/lab-kiki-pack/plugins",
 		"/opt/axonhub/lab-kiki-pack/plugins",
 	}
+	defaultCodexSearchDirs = []string{
+		"E:/kiki-wt/.tmp/lab-kiki-pack/codex",
+		"/opt/axonhub/lab-kiki-pack/codex",
+	}
 )
 
 type skillIndexFile struct {
@@ -220,6 +224,50 @@ func (s *PortalService) PublicPluginArchive(rawFilename string) (*SkillArchiveRe
 	digest := hex.EncodeToString(sum[:])
 	return &SkillArchiveResult{
 		Slug:      strings.TrimSuffix(filename, ".zip"),
+		Bytes:     raw,
+		SHA256:    digest,
+		SizeBytes: int64(len(raw)),
+		ETag:      `"sha256-` + digest[:32] + `"`,
+	}, nil
+}
+
+func (c PortalLabConfig) resolveCodexDir() string {
+	if sd := c.resolveSkillsDir(); sd != "" {
+		sibling := filepath.Join(filepath.Dir(sd), "codex")
+		if st, err := os.Stat(sibling); err == nil && st.IsDir() {
+			return sibling
+		}
+	}
+	if bp := c.resolveBasePackPath(); bp != "" {
+		sibling := filepath.Join(filepath.Dir(bp), "codex")
+		if st, err := os.Stat(sibling); err == nil && st.IsDir() {
+			return sibling
+		}
+	}
+	for _, candidate := range defaultCodexSearchDirs {
+		if st, err := os.Stat(candidate); err == nil && st.IsDir() {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// PublicCodexTasteArchive serves the open-source MIT `gpt-with-taste.tgz` bundle
+// from `<packDir>/codex/gpt-with-taste.tgz` with os.OpenRoot confinement so
+// campus/domestic Codex users can install without direct GitHub connectivity.
+func (s *PortalService) PublicCodexTasteArchive() (*SkillArchiveResult, error) {
+	dir := s.portalLab.resolveCodexDir()
+	if dir == "" {
+		return nil, ErrSkillNotFound
+	}
+	raw, _, err := readConfinedRegularFile(dir, "gpt-with-taste.tgz", maxBasePackCompressedBytes)
+	if err != nil {
+		return nil, ErrSkillNotFound
+	}
+	sum := sha256.Sum256(raw)
+	digest := hex.EncodeToString(sum[:])
+	return &SkillArchiveResult{
+		Slug:      "gpt-with-taste",
 		Bytes:     raw,
 		SHA256:    digest,
 		SizeBytes: int64(len(raw)),

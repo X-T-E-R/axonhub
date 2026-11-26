@@ -74,7 +74,7 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 			Badge:         "长期稳定",
 			ModelPatterns: []string{"gpt-6.2-sol", "gpt-6.2-sol*", "axon/gpt-6.2-sol"},
 			WhenToUse:     "硬核算法、公式量纲核验、严密代码审查与模拟审稿挑刺。",
-			ExpectedQuota: "长期稳定，单号每周约 6–7B tokens（适合硬核算法、公式量纲核验与模拟审稿挑刺）",
+			ExpectedQuota: "长周定额，单号每周约 4–5.5B tokens（日常高频推荐优先用 GPT-6 Luna，攻坚再用 Sol）",
 			Published:     true,
 			Order:         40,
 		},
@@ -90,14 +90,25 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 			Order:         50,
 		},
 		{
+			Slug:          "codex-auto-review",
+			Title:         "Codex Auto Review",
+			Subtitle:      "OpenAI Codex 自动安全审批内置模型",
+			Badge:         "内部专用",
+			ModelPatterns: []string{"codex-auto-review", "codex-auto-review*", "axon/codex-auto-review"},
+			WhenToUse:     "供 OpenAI Codex 开启 approvals_reviewer = \"auto_review\" 时自动调用，无需手动选择。",
+			ExpectedQuota: "随 GPT 通道自动调度",
+			Published:     false,
+			Order:         55,
+		},
+		{
 			Slug:          "swe-2",
 			Title:         "SWE-2",
-			Subtitle:      "高速代码库定位与多文件检索底座",
-			Badge:         "高速检索",
+			Subtitle:      "高速代码库定位与多文件检索底座（Kiki 内部子代理专用）",
+			Badge:         "内部专用",
 			ModelPatterns: []string{"swe-2", "devin/swe-2"},
-			WhenToUse:     "原版高速代码定位与多文件检索底座，适合仓库结构探索、调用链追踪与快速文件定位。",
-			ExpectedQuota: "共享工程池，适合日常代码定位与多文件检索",
-			Published:     true,
+			WhenToUse:     "仅供 Kiki 内部 explore 子代理自动调用进行代码定位与快速检索，不在主对话模型列表中单独开放。",
+			ExpectedQuota: "Kiki 内部子代理自动调度",
+			Published:     false,
 			Order:         58,
 		},
 		{
@@ -114,32 +125,32 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 		{
 			Slug:          "cmd-ds",
 			Title:         "DeepSeek V4.1 Flash",
-			Subtitle:      "高速中文与轻量推理 · 500k",
-			Badge:         "高速中文",
+			Subtitle:      "开放 API · 翻译插件与轻量脚本专享 · 500k",
+			Badge:         "开放 API",
 			ModelPatterns: []string{"deepseek-v4.1-flash", "deepseek-v4-flash", "cmd/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash", "deepseek-v4*"},
-			WhenToUse:     "高速中文资料整理、轻量脚本与高性价比日常推理。",
-			ExpectedQuota: "共享池每月约 5B tokens",
+			WhenToUse:     "唯一支持沉浸式翻译、Zotero 文献翻译与 Python 轻量脚本调用的模型，兼具高速中文日常整理。",
+			ExpectedQuota: "共享商业 API 池每月约 5B tokens（翻译插件与轻量脚本请固定选它）",
 			Published:     true,
 			Order:         70,
 		},
 		{
 			Slug:          "kimi",
 			Title:         "Kimi K3.1 Pro",
-			Subtitle:      "1M 超长上下文长文综述",
-			Badge:         "1M 长文",
+			Subtitle:      "国产常规对话备选",
+			Badge:         "备选补充",
 			ModelPatterns: []string{"k3.1-pro", "k3*", "kimi*"},
-			WhenToUse:     "一次性塞入十几篇长综述或整本教材归纳、超长中文上下文精读。",
-			ExpectedQuota: "双周期滚动窗口实时刷新（适合一次性塞入十几篇长综述/整本教材归纳）",
+			WhenToUse:     "普通中文日常问答与换口味备选（文献精读、复杂推理与工程编码请直接选用 Gemini 4 或 GPT-6.2）。",
+			ExpectedQuota: "双周期滚动窗口实时刷新",
 			Published:     true,
 			Order:         80,
 		},
 		{
 			Slug:          "opus",
 			Title:         "Claude Opus 5.5",
-			Subtitle:      "英文顶刊精修与复杂重构（仅主对话可选）",
+			Subtitle:      "英文顶刊精修与复杂重构（仅 Kiki 主对话可选）",
 			Badge:         "余量较少",
 			ModelPatterns: []string{"claude-opus-5-5", "claude-opus*"},
-			WhenToUse:     "英文一区论文终稿润色、Rebuttal 精修或疑难架构点杀（仅主控主对话可选，子代理不默认消耗）。",
+			WhenToUse:     "英文一区论文终稿润色、Rebuttal 精修或疑难架构点杀（仅 Kiki 客户端主对话可选，不支持外部客户端）。",
 			ExpectedQuota: "配额较少，请仅在英文一区终稿润色、Rebuttal 或疑难重构时点杀使用",
 			Published:     true,
 			Order:         90,
@@ -149,21 +160,21 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 
 func DefaultPortalOnboarding() *objects.PortalOnboardingSettings {
 	return &objects.PortalOnboardingSettings{
-		HeroTitle:    "课题组 Kiki 统一接入与使用手册",
-		HeroSubtitle: "一条专属订阅链接自动配齐全部模型、学术检索、云控多模态媒体（生图 / TTS / 3D）、Office 套件与每日热更新，校园网直连免代理。",
-		Downloads: DefaultAutoSyncedDownloads(),
+		HeroTitle:    "课题组 AI 统一接入与使用门户",
+		HeroSubtitle: "校园网免代理直连组内共享旗舰模型池（Gemini 4 · GPT-6.2 · Claude Opus 5.5 · SWE-2.1），官方原生支持 Kiki 桌面端与 OpenAI Codex 两大客户端。",
+		Downloads:    DefaultAutoSyncedDownloads(),
 		QuickstartSteps: []*objects.PortalOnboardingStep{
 			{
-				Title:       "安装并打开 Kiki 客户端",
-				Description: "下载对应系统桌面版完成安装（Windows 需装有 Git for Windows），无需手动填写任何 API 地址或搜索密钥。",
+				Title:       "下载并打开 Kiki 客户端",
+				Description: "按系统下载桌面版安装包（默认走本站镜像直连免连 GitHub，自动同步最新版；Windows 建议同步安装 Git for Windows 国内镜像）。",
 			},
 			{
 				Title:       "一键导入你的专属课题组订阅",
-				Description: "点击上方「一键导入到 Kiki」直接唤起桌面端订阅弹窗（可按需勾选部分模块，或选择仅一次性导入），也可在 Kiki「设置 → 订阅与配置」粘贴订阅链接。",
+				Description: "点击「一键导入到 Kiki」直接唤起桌面端完成绑定（可选自动同步或仅一次性导入），无需手动填写接口地址或密钥。",
 			},
 			{
-				Title:       "开始使用并保持自动同步",
-				Description: "订阅默认选用 Gemini 4 Neon 主力模型并开启官方 Kiki Office 插件，后台调整模型或配置后会自动热更新且保留你的个人偏好。",
+				Title:       "开始使用并保持自动热更新",
+				Description: "默认启用 Gemini 4 Neon 主力模型并内置官方 kiki-office 与断连自动续跑插件；后台更新模型后会自动同步且保留个人偏好。",
 			},
 		},
 		WechatSteps: []*objects.PortalOnboardingStep{
@@ -180,71 +191,235 @@ func DefaultPortalOnboarding() *objects.PortalOnboardingSettings {
 				Description: "Kiki 弹出「收到一条消息」卡片后，目标选「角色：Kiki」并勾上「同时设为日常会话」，点击「绑定」即可随时在手机微信查文献、跑代码与收通知。",
 			},
 		},
-		SkillsHint: "无需手动解压搬运，在技能架复制安装口令直接发给 Kiki 即可校验 SHA256 自动装入个人目录；云控多模态媒体生成（GPT Image 2.6 / 阿里云百炼作图、ElevenLabs / 百炼语音 TTS、三维模型）复用同一把网关密钥，调用前自动拉取最新在线模型目录。",
+		SkillsHint: "在按需技能架复制安装口令发给 Kiki 即可校验 SHA256 自动装入个人目录；云控多模态媒体生成（GPT Image 2.6 / 阿里云百炼作图、ElevenLabs / 百炼语音 TTS、三维模型）复用同一把个人密钥，调用前自动同步最新在线模型目录。",
 	}
 }
 
 func DefaultPortalGuides() []*objects.PortalDocument {
 	return []*objects.PortalDocument{
 		{
-			Slug:      "kiki-quickstart",
-			Title:     "Kiki 3 步快速上手指南",
+			Slug:      "why-kiki-and-rules",
+			Title:     "新手必读：Kiki 与 Codex 怎么选？为什么主力模型限制客户端",
 			Published: true,
 			Pinned:    true,
 			Order:     10,
 			Markdown: strings.TrimSpace(`
-## 3 步完成课题组 Kiki 配置
+## 一张表看懂：不同场景该用哪个客户端？
 
-1. **安装最新版 Kiki 客户端**：在门户首页下载对应系统桌面安装包（GitHub 最新版自动同步；Windows 需安装 Git for Windows；macOS 首次启动若遇未公证提示，在「应用程序」中按住 Control 键点击 Kiki 选择「打开」确认即可）。
-2. **GUI 一键导入专属动态订阅**：打开 Kiki 桌面版后点击门户上的「一键导入到 Kiki」唤起订阅弹窗（支持多订阅并存、按需勾选模块或选仅一次性导入），单把网关密钥自动激活全部授权模型、双路学术搜索（Exa + Tavily）、云控多模态媒体通道与官方 ` + "`kiki-office`" + ` 插件。
-3. **自动同步与云控媒体热更**：Kiki 自动同步后台新增模型与配置且保留个人偏好；需要 AIGC 检测、SCI 文献检索或生图 / TTS / 三维 ` + "`.glb`" + ` 生成时，在技能架一键复制口令发给 Kiki 即可自动安装。
+课题组门户为你同时开通了个人专属订阅与网关个人密钥，官方原生支持 **Kiki 桌面端** 与 **OpenAI Codex** 两大主力客户端，并为翻译插件单独保留了开放 API 模型：
 
-> **安全提示**：专属订阅链接与 API Key 仅限本人使用，请勿外传；如不慎泄露，可在门户随时点击「重置订阅链接」一键吊销。
-`),
-		},
-		{
-			Slug:      "external-harness-and-safety",
-			Title:     "Codex 外接、协议格式与防封号红线（必读）",
-			Published: true,
-			Pinned:    true,
-			Order:     15,
-			Markdown: strings.TrimSpace(`
-## 1. 在其他工具中使用网关（` + "`https://api.zjuam.art`" + `）
-
-除 Kiki 客户端外，数据面网关 **` + "`https://api.zjuam.art/v1`" + `** 依然对合规工具开放服务，但不同模型家族的**原生协议**与**上游风控策略**差异很大，请严格按以下矩阵接入：
-
-- **GPT 系列（` + "`gpt-6.2-sol`" + ` / ` + "`gpt-6-luna`" + `）· 原生 ` + "`OpenAI Responses`" + ` 格式**：
-  可在 **OpenAI Codex CLI** 等原生支持 ` + "`/v1/responses`" + ` 协议的 Agent Harness 中外接使用（` + "`~/.codex/config.toml`" + ` 示例）：
-  ` + "```toml\n  model = \"gpt-6.2-sol\"\n  model_provider = \"zju_lab\"\n\n  [model_providers.zju_lab]\n  name = \"ZJU Lab Gateway\"\n  base_url = \"https://api.zjuam.art/v1\"\n  env_key = \"AXONHUB_API_KEY\"\n  wire_api = \"responses\"\n  ```" + `
-- **Gemini 全系（` + "`gemini-4-neon / carbon / hydrogen`" + `）· 强风控保护**：
-  上游对客户端请求指纹、系统提示词包裹与工具定义顺序有极强风控校验，**强烈建议仅在 Kiki 客户端内使用**；切勿接入其他第三方客户端或改写请求头，否则极易报错或触发账号风控。
-- **DeepSeek / Kimi / SWE / Claude · 原生 ` + "`Chat / Messages`" + ` 格式**：
-  ` + "`deepseek-v4.1-flash`" + `（` + "`/v1/chat/completions`" + ` & ` + "`/v1/messages`" + `）以及 ` + "`k3.1-pro`" + `、` + "`swe-2`" + `、` + "`swe-2.1`" + `、` + "`claude-opus-5-5`" + `（` + "`/v1/messages`" + `）并非 OpenAI ` + "`Responses`" + ` 推理流格式，直接填进仅支持 ` + "`Responses`" + ` 的 Codex CLI 等专有 Harness 会出现协议不适配。
+| 使用场景 | 推荐客户端 / 方式 | 可用模型范围 | 核心优势 |
+| --- | --- | --- | --- |
+| 读论文、写顶刊、做文档/PPT、生图与全栈开发（覆盖 90% 场景） | **Kiki 桌面端（首选）** | 全部已授权主力模型（独占 Gemini 4 / Claude Opus 5.5 / SWE-2.1 / Kimi） | 一键导入免配密钥，内置学术检索、去 AI 痕改稿、三线表与微信联动 |
+| 习惯在 Codex 桌面端或 VS Code / Cursor 纯写代码 | **OpenAI Codex（官方支持）** | ` + "`gpt-6.2-sol`" + `、` + "`gpt-6-luna`" + `（含自动审批 ` + "`codex-auto-review`" + `） | 无需安装 Kiki，粘贴全局 ` + "`config.toml`" + ` 即可免环境变量直连 |
+| Zotero / 沉浸式网页翻译、Python 轻量脚本测试 | **标准开放 API** | **唯一开放** ` + "`deepseek-v4.1-flash`" + ` | 走纯商业无状态 API 通道，不触发旗舰订阅池封号 |
 
 ---
 
-## 2. 三条硬性防封号红线（全组共享号池，请共同守护）
+## 为什么主力模型不能填进第三方聊天软件或自写脚本裸调？
 
-1. **严禁裸调 API 跑批（所有主力模型仅限 Agent Harness 内使用）**：
-   **严禁编写 Python / Node / ` + "`curl`" + ` 脚本直接裸调 ` + "`gpt-6.2-sol`" + `、` + "`gpt-6-luna`" + `、` + "`gemini-4-*`" + `、` + "`claude-opus-5-5`" + `、` + "`k3.1-pro`" + `、` + "`swe-2`" + `、` + "`swe-2.1`" + `**（包括禁止用于批量刷数据集、爬虫清洗、评测跑分或网页翻译插件）！脱离受管 Agent Harness 的裸请求缺乏完整上下文指纹，会直接触发上游风控导致账号封禁。
-2. **轻量 API 外接 / 脚本测试 / 沉浸式翻译：唯一开放 ` + "`deepseek-v4.1-flash`" + `**：
-   当前 10 个模型中，**仅有 ` + "`deepseek-v4.1-flash`" + ` 走纯商业无状态 API 通道**。如果你需要接沉浸式翻译、Zotero PDF 翻译、小模型连通性测试或轻量文本处理，**请且仅请选用 ` + "`deepseek-v4.1-flash`" + `**（接口地址 ` + "`https://api.zjuam.art/v1/chat/completions`" + `）。
-3. **严禁用于破解软件、逆向绕过与违规安全载荷（零容忍）**：
-   **严禁在任何客户端或模型中发起软件破解、注册机/序列号绕过、商业DRM脱壳、恶意漏洞利用或免杀木马等请求**。此类高危内容会触发上游安全审计并直接封停整个共享账号池！
+不少同学第一次进来会问：**“既然我有个人 API Key，能不能把 ` + "`gemini-4-neon`" + `、` + "`gpt-6.2-sol`" + ` 或 ` + "`claude-opus-5-5`" + ` 填进 Chatbox、Cherry Studio、沉浸式翻译，或者写个 Python 循环跑数据集？”**
+
+答案是**绝对不行**，原因很实在：
+
+1. **主力模型来自组内共享的官方高阶订阅号池，而非普通商业按量 API**：上游官方会实时校验客户端请求头、对话会话特征与请求频率。一旦填进第三方套壳聊天软件或用 Python / ` + "`curl`" + ` 脚本裸发请求，上游会立刻判定为异常脚本盗刷并**连坐封停整批共享账号**，导致全组同学无法使用。
+2. **不同模型通道协议与身份要求不同**：组内 GPT 系列走原生 ` + "`OpenAI Responses`" + ` 协议（Kiki 与官方 OpenAI Codex 原生支持），而 ` + "`claude-opus-5-5`" + ` 等模型在网关侧明确仅接受 Kiki 官方客户端身份请求。
+3. **翻译与轻量脚本已有专门通道**：` + "`deepseek-v4.1-flash`" + ` 部署在独立的纯商业无状态 API 通道上，既高速稳定又没有客户端指纹限制——凡是接 Zotero、沉浸式翻译或写测试脚本，请固定填写 ` + "`deepseek-v4.1-flash`" + `。
+
+---
+
+## 共享号池三条硬性底线（请全组共同守护）
+
+1. **严禁裸脚本跑批主力模型**：严禁使用 Python / Node / ` + "`curl`" + ` 或评测框架批量调用 ` + "`gemini-4-*`" + `、` + "`gpt-6.2-sol`" + `、` + "`gpt-6-luna`" + `、` + "`claude-opus-5-5`" + `、` + "`swe-2.1`" + `、` + "`k3.1-pro`" + `。
+2. **严禁用于软件逆向破解与违规载荷（零容忍）**：严禁在任何客户端或模型中发起软件破解、注册机/序列号绕过、商业 DRM 脱壳、漏洞利用或免杀木马等请求——此类请求会触发上游安全审计并直接封停整个课题组号池。
+3. **凭证仅限本人使用**：请勿将个人订阅链接或 ` + "`ah-`" + ` 密钥外传或提交至公开 Git 仓库；如不慎泄露，请立即在门户首页点击「重置订阅链接」或在「我的 API Key」页面轮换密钥。
 `),
 		},
 		{
-			Slug:      "wechat-kiki-assistant",
-			Title:     "手机微信绑定 Kiki 个人小助理（3 步）",
+			Slug:      "kiki-quickstart",
+			Title:     "Kiki 桌面端 3 步安装与一键订阅指南",
 			Published: true,
-			Pinned:    false,
+			Pinned:    true,
 			Order:     20,
 			Markdown: strings.TrimSpace(`
-## 3 步把 Kiki 小助理接入个人微信
+## 第 1 步：按系统下载并安装 Kiki 桌面端
 
-1. **添加微信渠道并扫码**：打开 Kiki 桌面版 **设置 → 通知与消息 → 通道与账号**，点击 **添加渠道 → 微信 → 能和 Kiki 对话**，用手机微信直接扫码登录（登录凭据仅保存在你本机）。
-2. **开启监听并发消息触发**：在微信渠道行打开 **监听** 开关，用微信号给它发送任意一条消息（例如“你好”）。
-3. **绑定内置 Kiki 角色**：Kiki 弹出 **收到一条消息** 卡片后，目标选择 **角色：` + "`Kiki`" + `**（勾选 **同时设为日常会话**），点击 **绑定**。之后出门在外手机微信私聊即可查文献、让电脑跑代码或回复数字审批问题。
+前往门户首页「Kiki 桌面端」标签页下载对应系统安装包（主按钮默认走**本站镜像直连 · 免连 GitHub**，自动同步最新版，右侧亦保留 GitHub 原源备选）：
+
+- **Windows（x64）**：点击 ` + "`Kiki 桌面版 (Windows x64)`" + ` 本站镜像按钮直接下载安装（免管理员权限）。建议同时点击旁边的 **Git for Windows（国内镜像直连）** 完成安装，以便 Kiki 内置的本地脚本与自动化工具正常运行。
+- **macOS（Apple Silicon / Intel）**：M1–M4 芯片请下载 ` + "`Apple Silicon`" + ` 本站镜像版，旧款 Intel Mac 下载 ` + "`Intel`" + ` 版。macOS 首次启动若遇未公证提示，在「应用程序」中按住 Control 键点击 Kiki 选择「打开」确认即可。
+- **Linux GPU 服务器（无界面）**：在门户首页操作系统栏切到「Linux GPU 服务器」，直接复制预填了你专属订阅地址的一行终端安装命令（脚本默认优先走本站镜像免连 GitHub）执行即可。
+
+---
+
+## 第 2 步：一键导入课题组专属订阅
+
+1. 启动桌面端 Kiki，回到门户首页点击 **「一键导入到 Kiki」** 按钮，浏览器会直接唤起桌面端订阅弹窗。
+2. 保持默认的 **自动同步更新** 模式点击确认，单条订阅即可自动配齐当前分组全部授权模型、学术检索通道（Exa + Tavily）、云控多模态媒体生成与官方 ` + "`kiki-office`" + ` 插件。
+3. 若浏览器未弹出唤起提示，可点击门户上的「复制订阅链接」，打开 Kiki **设置 → 订阅与配置 → 添加订阅** 粘贴链接完成绑定。
+
+---
+
+## 第 3 步：模型切换、热更新与安全重置
+
+- **按任务切换模型**：对话输入框下方可随时切换模型——日常全模态与论文精读默认用 ` + "`Gemini 4 Neon`" + `，开题立意与高审美表达用 ` + "`Gemini 4 Carbon`" + `，硬核算法与审稿挑刺用 ` + "`GPT-6.2 Sol`" + `，多文件代码修改用 ` + "`SWE-2.1`" + `，英文一区终稿润色可按需点杀 ` + "`Claude Opus 5.5`" + `。
+- **无感热更新**：后台新增模型或更新路由后，Kiki 会在后台自动拉取同步，同时完整保留你在本地修改的主题、默认模型与个人技能。
+- **查看余量与吊销泄露链接**：各模型实时状态与滚动窗口余量见门户「模型与额度」页；若不慎在截图中暴露了订阅地址，点击门户首页「重置订阅链接」即可秒级作废旧链接。
+`),
+		},
+		{
+			Slug:      "codex-quickstart",
+			Title:     "OpenAI Codex 桌面端与插件完整接入教程",
+			Published: true,
+			Pinned:    true,
+			Order:     30,
+			Markdown: strings.TrimSpace(`
+## 适用场景与可用模型
+
+如果你日常习惯在 **OpenAI Codex 桌面应用**（Windows / macOS 官方桌面端，含新版 ChatGPT 桌面应用内的 ` + "`Codex`" + ` 视图）或 **VS Code / Cursor 官方 Codex 扩展** 中写代码，无需安装 Kiki，即可通过网关接口 **` + "`https://api.zjuam.art/v1`" + `** 官方原生直连组内 GPT 旗舰号池：
+
+- **` + "`gpt-6.2-sol`" + `**：深度严密推理主力（支持 ` + "`high`" + ` / ` + "`xhigh`" + ` 思考强度），适合复杂算法推导、棘手 Bug 根因定位与代码审查。
+- **` + "`gpt-6-luna`" + `**：高速全能工程主力，适合高频日常编码、多文件重构与快速迭代。
+- **` + "`codex-auto-review`" + `**：配置 ` + "`approvals_reviewer = \"auto_review\"`" + ` 后，Codex 会自动调用同通道已接通的 ` + "`codex-auto-review`" + ` 模型完成命令安全审批。
+
+---
+
+## 第 1 步：在桌面端或 IDE 插件中打开全局 ` + "`config.toml`" + `
+
+1. 打开 **OpenAI Codex 桌面应用**（或新版 ChatGPT 桌面端切到 ` + "`Codex`" + ` 视图），亦可在 VS Code / Cursor 扩展商店安装官方 **OpenAI Codex** 扩展。
+2. 点击界面右上角齿轮图标 **Settings（设置）→ Open config.toml**，直接用编辑器打开你的**用户全局配置文件**：
+   - **Windows 全局路径**：` + "`%USERPROFILE%\\.codex\\config.toml`" + `（即 ` + "`C:\\Users\\你的用户名\\.codex\\config.toml`" + `）
+   - **macOS / Linux 全局路径**：` + "`~/.codex/config.toml`" + `
+3. **重要提醒**：必须写入上述**用户主目录全局 ` + "`config.toml`" + `**！新版 Codex 安全策略会直接忽略单个代码仓库项目文件夹下 ` + "`.codex/config.toml`" + ` 中的 ` + "`model_provider`" + ` 与 ` + "`model_providers`" + ` 配置。
+
+> **无界面 Linux GPU 服务器补充**：仅在纯终端服务器环境下，才需通过 ` + "`npm install -g @openai/codex`" + ` 安装命令行版，同样编辑服务器上的 ` + "`~/.codex/config.toml`" + ` 即可。
+
+---
+
+## 第 2 步：一键复制并粘贴完整桌面端 ` + "`config.toml`" + `（免配环境变量）
+
+桌面端图形应用在 Windows / macOS 上经常读不到终端 Shell 环境变量。推荐直接在**门户首页 →「OpenAI Codex」标签页第 2 步**点击 **「一键复制完整配置（含个人密钥）」**，将以下课题组实战验证的完整配置写入全局 ` + "`config.toml`" + ` 并保存（保存后新开一个会话即可生效）：
+
+` + "```toml\nmodel = \"gpt-6.2-sol\" # 日常高频极速可改为 \"gpt-6-luna\"\nmodel_reasoning_effort = \"high\"\nmodel_context_window = 600000\nmodel_auto_compact_token_limit = 400000\napprovals_reviewer = \"auto_review\"\nmodel_provider = \"zju_lab\"\n\n[agents]\nmax_concurrent_threads_per_session = 15\ndefault_subagent_reasoning_effort = \"medium\"\n\n[model_providers.zju_lab]\nname = \"ZJU Lab Gateway\"\nbase_url = \"https://api.zjuam.art/v1\"\nwire_api = \"responses\"\nexperimental_bearer_token = \"替换为你的ah-个人密钥\"\nsupports_websockets = false\nstream_idle_timeout_ms = 300000\n```" + `
+
+- **配置亮点说明**：
+  - ` + "`experimental_bearer_token`" + ` 直接填入你的个人 ` + "`ah-`" + ` 密钥，彻底省去桌面应用读不到环境变量的烦恼（注意保护本机配置文件权限，切勿提交到公开 Git 仓库）。
+  - ` + "`model_context_window = 600000`" + ` 与 ` + "`model_auto_compact_token_limit = 400000`" + ` 对齐组内 ` + "`600k`" + ` 上下文与自动压缩水位；` + "`[agents]`" + ` 开启最高 15 并发子代理协同；` + "`supports_websockets = false`" + ` 与 ` + "`stream_idle_timeout_ms = 300000`" + ` 保障长推理流稳定不断连。
+  - ` + "`name`" + ` 请保持 ` + "`\"ZJU Lab Gateway\"`" + `，**切勿写成 ` + "`\"OpenAI\"`**" + `，否则会触发官方内置账号登录拦截。
+
+### 可选：改用环境变量模式（适合同步 Git Dotfiles 或多人共机服务器）
+
+如果你需要将 ` + "`config.toml`" + ` 纳入版本管理而不希望在文件里明文保存密钥，可将 ` + "`[model_providers.zju_lab]`" + ` 中的 ` + "`experimental_bearer_token`" + ` 行替换为：
+
+` + "```toml\nenv_key = \"ZJU_LAB_API_KEY\"\n```" + `
+
+随后在系统中设置 ` + "`ZJU_LAB_API_KEY`" + ` 环境变量（Windows PowerShell 执行 ` + "`[Environment]::SetEnvironmentVariable(\"ZJU_LAB_API_KEY\", \"你的ah-密钥\", \"User\")`" + ` 后重启应用；macOS / Linux 将 ` + "`export ZJU_LAB_API_KEY=\"你的ah-密钥\"`" + ` 写入 ` + "`~/.zshrc`" + ` 或 ` + "`~/.bashrc`" + `）。
+
+---
+
+## 第 3 步（推荐）：安装课题组开源 ` + "`GPT with Taste`" + ` 行为提示词配方
+
+Kiki 客户端已默认内置同款工程与审美提示词配方；在 Codex 桌面端安装该公开 MIT 配方（[https://github.com/NB-Corp/gpt-with-taste](https://github.com/NB-Corp/gpt-with-taste)）后，可让 GPT 摆脱机械反问与空洞套话，获得果断拍板、代码整洁与高审美的同款体验。
+
+门户已内置免连 GitHub 的离线镜像包，直接按你的操作系统执行对应命令即可：
+
+- **Windows PowerShell（免连 GitHub 本站镜像）**：
+
+` + "```powershell\n$u = \"https://kiki.zjuam.art/api/codex/gpt-with-taste.tgz\"\ncurl.exe -fsSL $u -o taste.tgz; tar.exe -xzf taste.tgz\ncd gpt-with-taste; node scripts/install.mjs --hooks\n```" + `
+
+- **macOS / Linux 终端（免连 GitHub 本站镜像）**：
+
+` + "```bash\nu=\"https://kiki.zjuam.art/api/codex/gpt-with-taste.tgz\"\ncurl -fsSL \"$u\" | tar -xz && cd gpt-with-taste\nnode scripts/install.mjs --hooks\n```" + `
+
+- **备选方式（网络可直连 GitHub 时）**：
+
+` + "```bash\ngit clone https://github.com/NB-Corp/gpt-with-taste.git\ncd gpt-with-taste && node scripts/install.mjs --hooks\n```" + `
+
+执行完成后，在 Codex 桌面端打开 **Settings → Hooks** 信任启用已安装的 Hook，随后**新开一个会话**即可生效。
+
+---
+
+## 常见问题排查（2026 最新版避坑）
+
+1. **启动报错提示废弃字段**：请勿从旧版网帖复制已废弃的 ` + "`approval_policy = \"untrusted\"`" + ` 或 ` + "`wire_api = \"chat\"`" + `，新版 Codex 会直接报错拒绝启动；安全自动审批请使用上方的 ` + "`approvals_reviewer = \"auto_review\"`" + `，协议固定为 ` + "`wire_api = \"responses\"`" + `。
+2. **配置写了但 Codex 仍提示登录官方账号**：请检查是否误把 ` + "`config.toml`" + ` 放进了当前项目目录的 ` + "`.codex/`" + ` 下——必须通过右上角 **Settings → Open config.toml** 写入用户主目录全局配置，且确保顶层 ` + "`model_provider = \"zju_lab\"`" + ` 位于所有 ` + "`[表头]`" + ` 之前。
+3. **能否在 Codex 里把 ` + "`model`" + ` 改成 ` + "`gemini-4-neon`" + ` 或 ` + "`claude-opus-5-5`" + `？**：不能。Gemini、Claude Opus 与 SWE 并非 OpenAI ` + "`Responses`" + ` 协议，且共享号池在网关侧强制校验 Kiki 客户端身份；使用这些模型请直接打开 Kiki 桌面端。
+`),
+		},
+		{
+			Slug:      "translation-and-api",
+			Title:     "Zotero / 沉浸式翻译与 Python 轻量脚本接入（DeepSeek 专享）",
+			Published: true,
+			Pinned:    false,
+			Order:     40,
+			Markdown: strings.TrimSpace(`
+## 标准开放 API 参数速查表
+
+课题组所有模型中，**` + "`deepseek-v4.1-flash`" + ` 是唯一运行在纯商业无状态 API 通道上的开放模型**。配置网页翻译、文献阅读插件或轻量连通性脚本时，请严格按以下参数填写（切勿填写其他主力模型以免触发封号）：
+
+| 参数项 | 填写内容 | 备注说明 |
+| --- | --- | --- |
+| 接口基础地址（Base URL） | ` + "`https://api.zjuam.art/v1`" + ` | 若插件要求填完整对话端点，请填 ` + "`https://api.zjuam.art/v1/chat/completions`" + ` |
+| API Key | ` + "`ah-开头的门户个人密钥`" + ` | 在门户左侧「我的 API Key」页点击复制按钮获取 |
+| 模型名称（Model） | ` + "`deepseek-v4.1-flash`" + ` | 唯一开放外部插件与脚本调用的高速模型 |
+
+---
+
+## 1. 沉浸式翻译（浏览器网页 / 在线 PDF 双语对照）
+
+1. 点击浏览器右上角「沉浸式翻译」扩展图标，进入 **设置 → 翻译服务**，选择 **OpenAI**（或添加自定义 OpenAI 兼容服务）。
+2. 将 **自定义 API 接口地址** 设为 ` + "`https://api.zjuam.art/v1/chat/completions`" + `，填入你的门户个人 ` + "`API Key`" + `。
+3. 在 **模型（Model）** 栏开启自定义输入，准确填写 ` + "`deepseek-v4.1-flash`" + `，点击「测试服务」确认连通即可。
+
+---
+
+## 2. Zotero PDF Translate（文献阅读划词与摘要翻译）
+
+1. 打开 Zotero 桌面端顶部菜单 **编辑 → 设置（首选项）→ 翻译 → 服务**。
+2. 翻译源选择 ` + "`OpenAI`" + `，接口地址填写 ` + "`https://api.zjuam.art/v1/chat/completions`" + `，密钥填入你的门户个人 Key。
+3. 模型名称改为 ` + "`deepseek-v4.1-flash`" + `（温度建议设为 ` + "`0.2`" + ` 以保持学术术语稳定）。
+
+---
+
+## 3. Python 轻量脚本调用示例
+
+安装官方 SDK（` + "`pip install openai`" + `）后，可按如下最小示例调用 ` + "`deepseek-v4.1-flash`" + `（同样可在门户「模型与额度」页底部一键复制带真实个人密钥的代码）：
+
+` + "```python\nfrom openai import OpenAI\n\nclient = OpenAI(\n    api_key=\"替换为你的ah-个人密钥\",\n    base_url=\"https://api.zjuam.art/v1\",\n)\n\nresponse = client.chat.completions.create(\n    model=\"deepseek-v4.1-flash\",\n    messages=[\n        {\"role\": \"user\", \"content\": \"请将以下英文摘要翻译为流畅的中文学术表述：...\"}\n    ],\n)\nprint(response.choices[0].message.content)\n```" + `
+`),
+		},
+		{
+			Slug:      "skills-and-wechat",
+			Title:     "进阶效率：17 款科研技能按需安装与手机微信小助理",
+			Published: true,
+			Pinned:    false,
+			Order:     50,
+			Markdown: strings.TrimSpace(`
+## 一、按需安装 17 款课题组精选科研与创作技能
+
+为了让 Kiki 基础订阅保持干净轻量，进阶垂直技能采用**按需自装**机制：
+
+1. 打开门户左侧 **「按需技能架」**，可按分类筛选或直接搜索需要的能力。
+2. 点击单个技能右侧的 **「复制 AI 自装口令」**（或勾选多项后点击批量复制），直接粘贴发送给 Kiki 对话窗口。
+3. Kiki 会自动从课题组门户下载对应技能包、逐一核对 ` + "`SHA256`" + ` 完整性校验值，并解压安装到你的个人 ` + "`skills/`" + ` 目录，全程无需手动解压搬运。
+
+### 课题组高频必装技能推荐
+
+- **AIGC 检出率与去 AI 痕双轨审计（` + "`aigc-detector`" + `）**：离线零消耗扫描中英文论文中的高频 AI 句法特征，定位重点段落辅助人工精修。
+- **人类级论文写作与顶刊润色（` + "`nb-writing`" + `）**：覆盖中英文学术论文起草、英文一区（Q1）摘要与正文改稿润色及工程文档撰写。
+- **SCI 文献与专利检索（` + "`paper-search`" + `）**：打通学术数据库、Web of Science 与引文网络拓展，自动复用门户同一把个人密钥。
+- **出版级学术文档与组会演示（` + "`office-craft`" + ` · ` + "`talk-craft`" + `）**：生成标准三线表 ` + "`.docx`" + `、带公式校验的实验看板 ` + "`.xlsx`" + ` 与保留学校母版的组会 ` + "`.pptx`" + `。
+- **参数化机械 CAD 与专利附图（` + "`parametric-cad`" + `）**：建模可水密打印的三维零件网格并导出 600 DPI 中文专利黑白消隐工程图。
+
+---
+
+## 二、3 步把 Kiki 小助理接入个人手机微信
+
+绑定后，外出不在工位时也能直接用手机微信私聊自己电脑上的 Kiki 查文献、看实验进度或下发跑代码任务：
+
+1. **添加微信渠道并扫码**：打开电脑端 Kiki **设置 → 通知与消息 → 通道与账号**，点击 **添加渠道 → 微信 → 能和 Kiki 对话**，用手机微信扫码确认（微信登录凭证仅保存在你自己的电脑本地，不经过门户服务器）。
+2. **开启监听并发消息触发**：在微信渠道列表中打开 **监听** 开关，用手机给该微信发送任意一条消息（例如“你好”）。
+3. **绑定日常会话角色**：电脑端 Kiki 弹出 **收到一条消息** 卡片后，目标选择 **角色：` + "`Kiki`" + `**，勾选 **同时设为日常会话**，点击 **绑定** 即可完成。
 `),
 		},
 	}

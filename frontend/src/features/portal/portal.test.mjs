@@ -351,6 +351,8 @@ test('models with no compatible protocol receive no template', () => {
   assert.deepEqual(ids(model('video_generation', ['openai/chat_completions'])), []);
   assert.match(quickStartSource, /const templates = model \? accessTemplates\(model\) : \[\];/);
   assert.match(quickStartSource, /templates\.length > 0 \?/);
+  assert.doesNotMatch(quickStartSource, /AXONHUB_API_KEY/);
+  assert.match(quickStartSource, /disabled=\{!selectedKey \|\| revealing\}/);
 });
 
 const {
@@ -359,9 +361,18 @@ const {
   isSubscriptionDependentCommand,
   buildKikiSubscribeSchemeURL,
   buildOSInstallCommand,
+  buildCodexConfigToml,
+  buildCodexEnvCommand,
+  buildCodexTasteCommand,
+  CODEX_TASTE_ARCHIVE_PATH,
+  CODEX_TASTE_INSTALL_CMD,
+  CODEX_TASTE_REPO_URL,
+  GIT_FOR_WINDOWS_MIRROR_URL,
+  GIT_FOR_WINDOWS_OFFICIAL_URL,
   filterDownloadsByOS,
   resolveOSDownloads,
   resolveGatewayDataOrigin,
+  resolvePortalWebOrigin,
   splitFullName,
   cohortLabelKey,
   toQuotaBarWindows,
@@ -452,21 +463,64 @@ test('live apiFormats badges, access policy, template safety enforcement, and fa
   assert.equal(deriveModelAccessPolicy('deepseek-v4.1-flash', ['openai/chat_completions', 'anthropic/messages'], 'chat').accessTier, 'api_allowed');
   assert.equal(deriveModelAccessPolicy('gpt-6.2-sol', ['openai/responses'], 'chat').accessTier, 'codex_harness');
   assert.equal(deriveModelAccessPolicy('gpt-6-luna', ['openai/responses'], 'chat').accessTier, 'codex_harness');
+  assert.equal(deriveModelAccessPolicy('codex-auto-review', ['openai/responses'], 'chat').accessTier, 'codex_harness');
   assert.equal(deriveModelAccessPolicy('gemini-4-neon', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
   assert.equal(deriveModelAccessPolicy('gemini-4-carbon', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
   assert.equal(deriveModelAccessPolicy('gemini-4-hydrogen', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
-  assert.equal(deriveModelAccessPolicy('claude-opus-5-5', ['anthropic/messages'], 'chat').accessTier, 'harness_only');
-  assert.equal(deriveModelAccessPolicy('k3.1-pro', ['anthropic/messages'], 'chat').accessTier, 'harness_only');
-  assert.equal(deriveModelAccessPolicy('swe-2', ['anthropic/messages'], 'chat').accessTier, 'harness_only');
-  assert.equal(deriveModelAccessPolicy('swe-2.1', ['anthropic/messages'], 'chat').accessTier, 'harness_only');
+  assert.equal(deriveModelAccessPolicy('claude-opus-5-5', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
+  assert.equal(deriveModelAccessPolicy('k3.1-pro', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
+  assert.equal(deriveModelAccessPolicy('swe-2', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
+  assert.equal(deriveModelAccessPolicy('swe-2.1', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
   assert.equal(deriveModelAccessPolicy('typesafe/jev', ['typesafe/systemone'], 'chat').accessTier, 'internal_auto');
   assert.equal(deriveModelAccessPolicy('cloud-media', ['http/raw'], 'image_generation').accessTier, 'cloud_media');
 
-  // Strict template policy: Gemini blocked, GPT Codex-only, Claude/Kimi/SWE harness-only, DeepSeek allows Python/curl
+  // Strict 3-tier template policy: Gemini/Claude Opus/Kimi/SWE are Kiki-only ([]), GPT is zju_lab Codex-only, DeepSeek allows translate/Python/curl
   assert.deepEqual(ids({ id: 'gemini-4-neon', type: 'chat', apiFormats: ['anthropic/messages', 'gemini/contents'] }), []);
+  assert.deepEqual(ids({ id: 'claude-opus-5-5', type: 'chat', apiFormats: ['anthropic/messages'] }), []);
+  assert.deepEqual(ids({ id: 'swe-2.1', type: 'chat', apiFormats: ['anthropic/messages'] }), []);
+  assert.deepEqual(ids({ id: 'swe-2', type: 'chat', apiFormats: ['anthropic/messages'] }), []);
+  assert.deepEqual(ids({ id: 'k3.1-pro', type: 'chat', apiFormats: ['anthropic/messages'] }), []);
   assert.deepEqual(ids({ id: 'gpt-6.2-sol', type: 'chat', apiFormats: ['openai/responses', 'openai/chat_completions'] }), ['codex']);
-  assert.deepEqual(ids({ id: 'claude-opus-5-5', type: 'chat', apiFormats: ['anthropic/messages'] }), ['harness-env']);
-  assert.deepEqual(ids({ id: 'deepseek-v4.1-flash', type: 'chat', apiFormats: ['openai/chat_completions'] }), ['chat', 'chat-curl']);
+  assert.deepEqual(ids({ id: 'deepseek-v4.1-flash', type: 'chat', apiFormats: ['openai/chat_completions'] }), ['translate-config', 'chat', 'chat-curl']);
+
+  // Verify unified desktop-first zju_lab Codex config.toml & env helpers
+  const codexTpl = accessTemplates({ id: 'gpt-6.2-sol', type: 'chat', apiFormats: ['openai/responses'] })[0];
+  assert.equal(codexTpl.label, 'OpenAI Codex 桌面端 / CLI (config.toml)');
+  const codexRendered = codexTpl.code('https://api.zjuam.art', 'gpt-6.2-sol', 'ah-real-key-123');
+  assert.match(codexRendered, /model = "gpt-6\.2-sol"/);
+  assert.match(codexRendered, /model_context_window = 600000/);
+  assert.match(codexRendered, /model_auto_compact_token_limit = 400000/);
+  assert.match(codexRendered, /approvals_reviewer = "auto_review"/);
+  assert.match(codexRendered, /model_provider = "zju_lab"/);
+  assert.match(codexRendered, /max_concurrent_threads_per_session = 15/);
+  assert.match(codexRendered, /\[model_providers\.zju_lab\]/);
+  assert.match(codexRendered, /name = "ZJU Lab Gateway"/);
+  assert.match(codexRendered, /experimental_bearer_token = "ah-real-key-123"/);
+  assert.match(codexRendered, /supports_websockets = false/);
+  assert.match(codexRendered, /stream_idle_timeout_ms = 300000/);
+  assert.doesNotMatch(codexRendered, /model_provider = "axonhub"/);
+  assert.doesNotMatch(codexRendered, /ANTHROPIC_BASE_URL/);
+
+  const codexEnvToml = buildCodexConfigToml('https://api.zjuam.art', 'gpt-6-luna', 'ah-unused', 'env');
+  assert.match(codexEnvToml, /model = "gpt-6-luna"/);
+  assert.match(codexEnvToml, /env_key = "ZJU_LAB_API_KEY"/);
+  assert.doesNotMatch(codexEnvToml, /experimental_bearer_token/);
+
+  assert.match(buildCodexEnvCommand('windows', 'ah-secret-win'), /SetEnvironmentVariable\("ZJU_LAB_API_KEY", "ah-secret-win", "User"\)/);
+  assert.match(buildCodexEnvCommand('unix', 'ah-secret-mac'), /export ZJU_LAB_API_KEY="ah-secret-mac"/);
+  assert.equal(CODEX_TASTE_REPO_URL, 'https://github.com/NB-Corp/gpt-with-taste');
+  assert.equal(CODEX_TASTE_ARCHIVE_PATH, '/api/codex/gpt-with-taste.tgz');
+  assert.match(CODEX_TASTE_INSTALL_CMD, /NB-Corp\/gpt-with-taste\.git.*node scripts\/install\.mjs --hooks/);
+  assert.equal(resolvePortalWebOrigin('http://127.0.0.1:5173'), 'https://kiki.zjuam.art');
+  assert.match(
+    buildCodexTasteCommand('windows', 'http://127.0.0.1:5173'),
+    /curl\.exe -fsSL https:\/\/kiki\.zjuam\.art\/api\/codex\/gpt-with-taste\.tgz -o gpt-with-taste\.tgz; tar\.exe -xzf gpt-with-taste\.tgz/
+  );
+  assert.match(
+    buildCodexTasteCommand('unix', 'https://kiki.zjuam.art'),
+    /curl -fsSL https:\/\/kiki\.zjuam\.art\/api\/codex\/gpt-with-taste\.tgz \| tar -xz && cd gpt-with-taste && node scripts\/install\.mjs --hooks/
+  );
+  assert.equal(buildCodexTasteCommand('git'), CODEX_TASTE_INSTALL_CMD);
 
   const sample = [
     { slug: 'gemini-4-neon', title: 'Gemini 4 Neon', subtitle: '', badge: '', models: ['gemini-4-neon'], whenToUse: '', expectedQuota: '', availability: 'abundant', windows: [], autoDiscovered: false },
@@ -493,7 +547,7 @@ test('live apiFormats badges, access policy, template safety enforcement, and fa
   assert.equal(cohortLabelKey('lab-core'), 'portal.cohorts.labCore');
 });
 
-test('resolveOSDownloads guarantees GitHub auto-synced Kiki downloads and distinguishes primary installers from helper links', () => {
+test('resolveOSDownloads guarantees campus mirror Kiki downloads with GitHub fallback and domestic Git for Windows mirror', () => {
   const latest = {
     tag: 'kiki-v0.6.0-beta.3',
     version: 'v0.6.0-beta.3',
@@ -503,18 +557,26 @@ test('resolveOSDownloads guarantees GitHub auto-synced Kiki downloads and distin
     assets: {},
   };
   const winFallback = resolveOSDownloads([], 'windows', latest);
-  assert.equal(winFallback.length, 1);
-  assert.equal(winFallback[0].url, '/api/kiki/download/windows-x64');
+  assert.equal(winFallback.length, 2);
+  assert.equal(winFallback[0].url, '/api/kiki/mirror/windows-x64');
+  assert.equal(winFallback[0].fallbackUrl, '/api/kiki/download/windows-x64');
   assert.equal(winFallback[0].isPrimary, true);
-  assert.match(winFallback[0].note, /v0\.6\.0-beta\.3/);
+  assert.match(winFallback[0].note, /本站镜像直连.*v0\.6\.0-beta\.3/);
+  assert.equal(winFallback[1].url, GIT_FOR_WINDOWS_MIRROR_URL);
+  assert.equal(winFallback[1].fallbackUrl, GIT_FOR_WINDOWS_OFFICIAL_URL);
+  assert.equal(winFallback[1].isPrimary, false);
 
   const macFallback = resolveOSDownloads([], 'macos', latest);
   assert.deepEqual(
     macFallback.map((d) => d.url),
+    ['/api/kiki/mirror/macos-arm64', '/api/kiki/mirror/macos-x64']
+  );
+  assert.deepEqual(
+    macFallback.map((d) => d.fallbackUrl),
     ['/api/kiki/download/macos-arm64', '/api/kiki/download/macos-x64']
   );
 
-  // When admin configures Git for Windows + Kiki Desktop, Kiki stays primary ahead of helper link
+  // Even when admin configures legacy /api/kiki/download/* + git-scm.com, primary upgrades to mirror with fallback preserved
   const mixed = resolveOSDownloads(
     [
       { platform: 'windows', label: 'Git for Windows', url: 'https://git-scm.com/downloads/win', note: '前置依赖' },
@@ -524,8 +586,12 @@ test('resolveOSDownloads guarantees GitHub auto-synced Kiki downloads and distin
     latest
   );
   assert.equal(mixed[0].label, 'Kiki Desktop (Windows x64)');
+  assert.equal(mixed[0].url, '/api/kiki/mirror/windows-x64');
+  assert.equal(mixed[0].fallbackUrl, '/api/kiki/download/windows-x64');
   assert.equal(mixed[0].isPrimary, true);
   assert.equal(mixed[1].label, 'Git for Windows');
+  assert.equal(mixed[1].url, GIT_FOR_WINDOWS_MIRROR_URL);
+  assert.equal(mixed[1].fallbackUrl, GIT_FOR_WINDOWS_OFFICIAL_URL);
   assert.equal(mixed[1].isPrimary, false);
 });
 
@@ -669,11 +735,37 @@ test('root branding, auth portal-path isolation, command menu, signup reminder, 
   assert.match(viteConfig, /'\/install\.sh':/, 'vite proxy must forward /install.sh');
 
   const zhPortal = JSON.parse(zhPortalRaw);
-  assert.match(zhPortal.registration.passwordSafetyReminder, /建议不要使用自己的常用密码/);
+  const enPortal = JSON.parse(enPortalRaw);
+  assert.match(zhPortal['registration.passwordSafetyReminder'], /建议不要使用自己的常用密码/);
+  assert.deepEqual(
+    Object.keys(zhPortal).sort(),
+    Object.keys(enPortal).sort(),
+    'zh-CN/portal.json and en/portal.json must maintain 100% exact key parity'
+  );
+  assert.doesNotMatch(zhPortalRaw, /百万字|1M 超长|十几篇长综述|受管 Agent Harness|工具顺序风控/i);
+  assert.doesNotMatch(zhPortalRaw, /\p{Extended_Pictographic}/u, 'portal zh-CN copy must contain zero UI emojis');
+  assert.doesNotMatch(enPortalRaw, /\p{Extended_Pictographic}/u, 'portal en copy must contain zero UI emojis');
 
   const ledgerSource = readFileSync(join(sourceRoot, 'features/portal/pool-quota-ledger.tsx'), 'utf8');
   assert.doesNotMatch(ledgerSource, /gemini-4-neon|gpt-6\.2-sol|deepseek-v4\.1-flash/, 'PoolQuotaLedger must be 100% data-driven with zero hardcoded models');
   assert.match(ledgerSource, /barWindows\.length > 0/, 'QuotaWindowBars must only render when real rolling windows exist');
+
+  // Ensure zero stale legacy guide slugs or Claude Code ANTHROPIC_BASE_URL templates remain in portal features
+  for (const file of ['overview.tsx', 'onboarding-spine.tsx', 'portal-tips-panel.tsx', 'models.tsx', 'quick-start.tsx', 'keys.tsx', 'templates.ts']) {
+    const content = readFileSync(join(sourceRoot, 'features/portal', file), 'utf8');
+    assert.doesNotMatch(content, /external-harness-and-safety|wechat-kiki-assistant/, `${file} must use new decoupled guide slugs`);
+    assert.doesNotMatch(content, /ANTHROPIC_BASE_URL|my-little-codex/i, `${file} must not leak deprecated templates or private repo names`);
+    assert.doesNotMatch(content, /\p{Extended_Pictographic}/u, `${file} must contain zero UI emojis`);
+  }
+
+  // Verify backend portal_content.go invariants directly (swe-2 Published: false, 5 decoupled guides, zero Kimi hype)
+  const portalContentGo = readFileSync(resolve(frontendRoot, '..', 'internal/server/biz/portal_content.go'), 'utf8');
+  assert.match(portalContentGo, /Slug:\s*"swe-2"[\s\S]*?Published:\s*false/, 'swe-2 must have Published: false in DefaultPortalModelSeries()');
+  assert.doesNotMatch(portalContentGo, /百万字|1M 超长|十几篇长综述/, 'portal_content.go must contain zero Kimi K3.1 Pro long-context hype');
+  assert.doesNotMatch(portalContentGo, /\p{Extended_Pictographic}/u, 'portal_content.go guides must contain zero emojis');
+  for (const slug of ['why-kiki-and-rules', 'kiki-quickstart', 'codex-quickstart', 'translation-and-api', 'skills-and-wechat']) {
+    assert.match(portalContentGo, new RegExp(`Slug:\\s*"${slug}"`), `portal_content.go must define decoupled guide ${slug}`);
+  }
 });
 
 test('live AxonHub type="unknown" and generic OpenAI 10-format channels classify cleanly without false special buckets', () => {
@@ -736,11 +828,29 @@ test('live AxonHub type="unknown" and generic OpenAI 10-format channels classify
   assert.equal(deriveModelAccessPolicy('deepseek-v4.1-flash', genericOpenAI10, 'unknown').accessTier, 'api_allowed');
   assert.deepEqual(
     accessTemplates({ id: 'deepseek-v4.1-flash', type: 'unknown', apiFormats: genericOpenAI10 }).map((t) => t.id),
-    ['chat', 'chat-curl']
+    ['translate-config', 'chat', 'chat-curl']
   );
 
   assert.equal(deriveModelAccessPolicy('typesafe/jev', genericOpenAI10, 'unknown').accessTier, 'internal_auto');
   assert.equal(deriveModelAccessPolicy('cloud-media', ['http/raw'], 'unknown').accessTier, 'cloud_media');
+});
+
+test('PortalMarkdown renders GFM pipe tables as semantic HTML tables while blocking XSS inside cells', () => {
+  const md = [
+    '## 参数速查',
+    '',
+    '| 参数项 | 填写内容 | 链接 |',
+    '| --- | --- | --- |',
+    '| 接口地址 | `https://api.zjuam.art/v1` | [安全链接](https://kiki.zjuam.art) |',
+    '| 危险输入 | <script>alert(9)</script> | [bad](javascript:alert(10)) |',
+  ].join('\n');
+  const html = renderMarkdown(md);
+  assert.match(html, /<table\b/);
+  assert.match(html, /<thead\b/);
+  assert.match(html, /<tbody\b/);
+  assert.match(html, /https:\/\/api\.zjuam\.art\/v1/);
+  assert.doesNotMatch(html, /<script\b/i);
+  assert.doesNotMatch(html, /javascript:/i);
 });
 
 test('Cognition / SWE family classifies both SWE-2 and SWE-2.1, applying 2026-12-19 cutoff badge only to SWE-2.1', () => {

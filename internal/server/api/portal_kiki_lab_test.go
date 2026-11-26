@@ -952,10 +952,17 @@ func TestLabPortal_CustomInviteCodeAndPluginArchive(t *testing.T) {
 	packRoot := t.TempDir()
 	skillsDir := filepath.Join(packRoot, "skills")
 	pluginsDir := filepath.Join(packRoot, "plugins")
+	codexDir := filepath.Join(packRoot, "codex")
 	require.NoError(t, os.MkdirAll(skillsDir, 0o755))
 	require.NoError(t, os.MkdirAll(pluginsDir, 0o755))
+	require.NoError(t, os.MkdirAll(codexDir, 0o755))
 	pluginBytes := []byte("PK\x03\x04fake-kiki-cloud-media-zip")
 	require.NoError(t, os.WriteFile(filepath.Join(pluginsDir, "kiki-cloud-media-0.1.0.zip"), pluginBytes, 0o644))
+	codexTasteBytes := makeTestTarGz(t, map[string]string{
+		"gpt-with-taste/package.json":        `{"name":"gpt-with-taste","license":"MIT"}`,
+		"gpt-with-taste/scripts/install.mjs": "console.log('installed');\n",
+	})
+	require.NoError(t, os.WriteFile(filepath.Join(codexDir, "gpt-with-taste.tgz"), codexTasteBytes, 0o644))
 
 	labCfg := biz.PortalLabConfig{
 		SubscriptionSecret: "custom-inv-hmac-secret",
@@ -1003,6 +1010,9 @@ func TestLabPortal_CustomInviteCodeAndPluginArchive(t *testing.T) {
 	router.Use(middleware.WithEntClient(db))
 	router.POST("/admin/auth/signup", authHandlers.SignUp)
 	router.GET("/api/plugins/:filename", skillHandlers.DownloadPlugin)
+	router.GET("/api/codex/gpt-with-taste.tgz", skillHandlers.DownloadCodexTasteArchive)
+	router.GET("/api/kiki/download/:target", skillHandlers.DownloadKikiInstaller)
+	router.GET("/api/kiki/mirror/:target", skillHandlers.MirrorKikiInstaller)
 	router.GET("/install.sh", skillHandlers.RedirectInstallScript)
 	router.POST("/admin/graphql", middleware.WithJWTAuth(auth), middleware.WithLegacyUser(), middleware.WithProjectID(), func(c *gin.Context) { agql.Graphql.ServeHTTP(c.Writer, c.Request) })
 
@@ -1059,8 +1069,11 @@ func TestLabPortal_CustomInviteCodeAndPluginArchive(t *testing.T) {
 	require.Equal(t, http.StatusOK, shRec.Code)
 	shBody := shRec.Body.String()
 	require.Contains(t, shBody, "curl -fL")
+	require.Contains(t, shBody, "/api/kiki/mirror/${TARGET}")
+	require.Contains(t, shBody, "/api/kiki/mirror/${TARGET}.sha256")
 	require.Contains(t, shBody, "/api/kiki/download/${TARGET}")
 	require.Contains(t, shBody, "/api/kiki/download/${TARGET}.sha256")
+	require.Less(t, strings.Index(shBody, "/api/kiki/mirror/${TARGET}"), strings.Index(shBody, "/api/kiki/download/${TARGET}"))
 	require.Contains(t, shBody, "sha256sum")
 	require.Contains(t, shBody, "shasum -a 256")
 	require.Contains(t, shBody, "head -c 4")
@@ -1068,10 +1081,147 @@ func TestLabPortal_CustomInviteCodeAndPluginArchive(t *testing.T) {
 	require.Contains(t, shBody, "chmod +x")
 	require.Contains(t, shBody, `mv -f "${TMP_BIN}" "${INSTALL_DIR}/kiki"`)
 
+	// Codex gpt-with-taste.tgz archive download + ETag 304
+	tasteReq := httptest.NewRequest(http.MethodGet, "/api/codex/gpt-with-taste.tgz", nil)
+	tasteRec := httptest.NewRecorder()
+	router.ServeHTTP(tasteRec, tasteReq)
+	require.Equal(t, http.StatusOK, tasteRec.Code)
+	require.Equal(t, "application/gzip", tasteRec.Header().Get("Content-Type"))
+	require.Contains(t, tasteRec.Header().Get("Content-Disposition"), `filename="gpt-with-taste.tgz"`)
+	require.Equal(t, "public, max-age=3600", tasteRec.Header().Get("Cache-Control"))
+	require.Equal(t, codexTasteBytes, tasteRec.Body.Bytes())
+	tasteETag := tasteRec.Header().Get("ETag")
+	require.NotEmpty(t, tasteETag)
+
+	taste304Req := httptest.NewRequest(http.MethodGet, "/api/codex/gpt-with-taste.tgz", nil)
+	taste304Req.Header.Set("If-None-Match", tasteETag)
+	taste304Rec := httptest.NewRecorder()
+	router.ServeHTTP(taste304Rec, taste304Req)
+	require.Equal(t, http.StatusNotModified, taste304Rec.Code)
+
 	snap, err := biz.ParseLatestKikiReleaseForTest([]byte(`[{"tag_name":"kiki-v0.6.0-beta.4","draft":false,"prerelease":true,"html_url":"https://github.com/X-T-E-R/kiki/releases/tag/kiki-v0.6.0-beta.4","assets":[{"name":"Kiki_0.6.0-beta.4_x64-setup.exe","browser_download_url":"https://github.com/X-T-E-R/kiki/releases/download/kiki-v0.6.0-beta.4/Kiki_0.6.0-beta.4_x64-setup.exe"}]}]`))
 	require.NoError(t, err)
 	require.Equal(t, "v0.6.0-beta.4", snap.Version)
 	require.Contains(t, snap.Assets["windows-x64"], "Kiki_0.6.0-beta.4_x64-setup.exe")
+
+	// Streaming installer mirror (/api/kiki/mirror/:target & ?mirror=1) + SSRF / HTML rejection
+	installerPayload := bytes.Repeat([]byte("MZ-kiki-win64-installer-chunk-"), 3000) // >80 KB -> exercises multi-chunk 32 KB io.CopyBuffer
+	restoreSnap := biz.SetKikiReleaseSnapshotForTest(&biz.KikiReleaseSnapshot{
+		Tag:        "kiki-v0.6.0-beta.4",
+		Version:    "v0.6.0-beta.4",
+		ReleaseURL: "https://github.com/X-T-E-R/kiki/releases/tag/kiki-v0.6.0-beta.4",
+		Assets: map[string]string{
+			"windows-x64":    "https://github.com/X-T-E-R/kiki/releases/download/kiki-v0.6.0-beta.4/Kiki_0.6.0-beta.4_x64-setup.exe",
+			"macos-x64":      "https://github.com/X-T-E-R/kiki/releases/download/kiki-v0.6.0-beta.4/Kiki_0.6.0-beta.4_x64.dmg",
+			"linux-deb":      "https://github.com/X-T-E-R/kiki/releases/download/kiki-v0.6.0-beta.4/Kiki_0.6.0-beta.4_amd64.deb",
+			"linux-appimage": "https://github.com/X-T-E-R/kiki/releases/download/kiki-v0.6.0-beta.4/Kiki_0.6.0-beta.4_amd64.AppImage",
+			// Note: macos-arm64 intentionally omitted -> ResolveKikiDownloadRedirect falls back to HTML ReleaseURL
+		},
+	}, "")
+	defer restoreSnap()
+
+	restoreRT := biz.SetKikiMirrorTransportForTest(roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.String() {
+		case "https://github.com/X-T-E-R/kiki/releases/download/kiki-v0.6.0-beta.4/Kiki_0.6.0-beta.4_x64-setup.exe":
+			h := make(http.Header)
+			h.Set("Location", "https://objects.githubusercontent.com/github-production-release-asset/12345/blob-uuid")
+			return &http.Response{
+				StatusCode: http.StatusFound,
+				Header:     h,
+				Body:       io.NopCloser(strings.NewReader("")),
+				Request:    req,
+			}, nil
+		case "https://objects.githubusercontent.com/github-production-release-asset/12345/blob-uuid":
+			h := make(http.Header)
+			h.Set("Content-Type", "application/octet-stream")
+			h.Set("Content-Length", fmt.Sprintf("%d", len(installerPayload)))
+			return &http.Response{
+				StatusCode:    http.StatusOK,
+				Header:        h,
+				ContentLength: int64(len(installerPayload)),
+				Body:          io.NopCloser(bytes.NewReader(installerPayload)),
+				Request:       req,
+			}, nil
+		case "https://github.com/X-T-E-R/kiki/releases/download/kiki-v0.6.0-beta.4/Kiki_0.6.0-beta.4_x64.dmg":
+			// Evil off-allowlist redirect hop -> CheckRedirect must block!
+			h := make(http.Header)
+			h.Set("Location", "https://evil.example.com/Kiki.dmg")
+			return &http.Response{
+				StatusCode: http.StatusFound,
+				Header:     h,
+				Body:       io.NopCloser(strings.NewReader("")),
+				Request:    req,
+			}, nil
+		case "https://github.com/X-T-E-R/kiki/releases/download/kiki-v0.6.0-beta.4/Kiki_0.6.0-beta.4_amd64.deb":
+			// Upstream unexpectedly returns HTML error page -> must reject as 502!
+			h := make(http.Header)
+			h.Set("Content-Type", "text/html; charset=utf-8")
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     h,
+				Body:       io.NopCloser(strings.NewReader("<!DOCTYPE html><html>Rate limited</html>")),
+				Request:    req,
+			}, nil
+		default:
+			if strings.Contains(req.URL.Path, "Kiki_0.6.0-beta.4_amd64.AppImage") {
+				// Infinite redirect loop on github.com -> CheckRedirect max 5 hops must abort!
+				h := make(http.Header)
+				h.Set("Location", req.URL.String()+"?hop=1")
+				return &http.Response{
+					StatusCode: http.StatusFound,
+					Header:     h,
+					Body:       io.NopCloser(strings.NewReader("")),
+					Request:    req,
+				}, nil
+			}
+			return nil, fmt.Errorf("unexpected upstream request: %s", req.URL.String())
+		}
+	}))
+	defer restoreRT()
+
+	for _, mirrorPath := range []string{"/api/kiki/mirror/windows-x64", "/api/kiki/download/windows-x64?mirror=1"} {
+		mReq := httptest.NewRequest(http.MethodGet, mirrorPath, nil)
+		mRec := httptest.NewRecorder()
+		router.ServeHTTP(mRec, mReq)
+		require.Equal(t, http.StatusOK, mRec.Code, mirrorPath)
+		require.Equal(t, "application/octet-stream", mRec.Header().Get("Content-Type"))
+		require.Equal(t, "public, max-age=1800", mRec.Header().Get("Cache-Control"))
+		require.Equal(t, `attachment; filename="Kiki_0.6.0-beta.4_x64-setup.exe"`, mRec.Header().Get("Content-Disposition"))
+		require.Equal(t, fmt.Sprintf("%d", len(installerPayload)), mRec.Header().Get("Content-Length"))
+		require.Equal(t, installerPayload, mRec.Body.Bytes())
+	}
+
+	// Unknown target -> 404
+	uReq := httptest.NewRequest(http.MethodGet, "/api/kiki/mirror/freebsd-sparc", nil)
+	uRec := httptest.NewRecorder()
+	router.ServeHTTP(uRec, uReq)
+	require.Equal(t, http.StatusNotFound, uRec.Code)
+
+	// Missing binary asset that degraded to HTML release page -> 502 JSON, never HTML
+	htmlFallbackReq := httptest.NewRequest(http.MethodGet, "/api/kiki/mirror/macos-arm64", nil)
+	htmlFallbackRec := httptest.NewRecorder()
+	router.ServeHTTP(htmlFallbackRec, htmlFallbackReq)
+	require.Equal(t, http.StatusBadGateway, htmlFallbackRec.Code)
+	require.Contains(t, htmlFallbackRec.Header().Get("Content-Type"), "application/json")
+
+	// Off-allowlist redirect -> 502 JSON
+	evilRedirectReq := httptest.NewRequest(http.MethodGet, "/api/kiki/mirror/macos-x64", nil)
+	evilRedirectRec := httptest.NewRecorder()
+	router.ServeHTTP(evilRedirectRec, evilRedirectReq)
+	require.Equal(t, http.StatusBadGateway, evilRedirectRec.Code)
+
+	// Upstream text/html content-type -> 502 JSON, never streams HTML as .deb
+	htmlUpstreamReq := httptest.NewRequest(http.MethodGet, "/api/kiki/mirror/linux-deb", nil)
+	htmlUpstreamRec := httptest.NewRecorder()
+	router.ServeHTTP(htmlUpstreamRec, htmlUpstreamReq)
+	require.Equal(t, http.StatusBadGateway, htmlUpstreamRec.Code)
+	require.NotContains(t, htmlUpstreamRec.Body.String(), "<!DOCTYPE html>")
+
+	// >5 redirect hops -> 502 JSON
+	loopReq := httptest.NewRequest(http.MethodGet, "/api/kiki/mirror/linux-appimage", nil)
+	loopRec := httptest.NewRecorder()
+	router.ServeHTTP(loopRec, loopReq)
+	require.Equal(t, http.StatusBadGateway, loopRec.Code)
 }
 
 func TestLabPortal_RawHTTPForwardSubjectGraphQLRoundTrip(t *testing.T) {
@@ -1189,7 +1339,7 @@ func TestLabPortal_SWE21SeriesCatalog(t *testing.T) {
 
 	member := db.User.Create().SetEmail("swe@zjuam.art").SetPassword("x").SetAccessMode(user.AccessModePortal).SaveX(ctx)
 
-	sweModels := []string{"swe-2.1"}
+	sweModels := []string{"swe-2", "swe-2.1"}
 	sweCh := db.Channel.Create().
 		SetName("SWE Pool").
 		SetType(channel.TypeAnthropic).
@@ -1204,21 +1354,23 @@ func TestLabPortal_SWE21SeriesCatalog(t *testing.T) {
 	defer channels.Stop()
 	channels.SetEnabledChannelsForTest([]*biz.Channel{{Channel: sweCh}})
 
-	db.Model.Create().
-		SetModelID("swe-2.1").
-		SetName("SWE-2.1").
-		SetType(entmodel.TypeChat).
-		SetStatus(entmodel.StatusEnabled).
-		SetDeveloper("cognition").
-		SetIcon("Code").
-		SetGroup("cognition").
-		SetModelCard(&objects.ModelCard{}).
-		SetSettings(&objects.ModelSettings{
-			Associations: []*objects.ModelAssociation{
-				{Type: "channel_model", ChannelModel: &objects.ChannelModelAssociation{ChannelID: sweCh.ID, ModelID: "swe-2.1"}},
-			},
-		}).
-		SaveX(ctx)
+	for _, mid := range sweModels {
+		db.Model.Create().
+			SetModelID(mid).
+			SetName(strings.ToUpper(mid)).
+			SetType(entmodel.TypeChat).
+			SetStatus(entmodel.StatusEnabled).
+			SetDeveloper("cognition").
+			SetIcon("Code").
+			SetGroup("cognition").
+			SetModelCard(&objects.ModelCard{}).
+			SetSettings(&objects.ModelSettings{
+				Associations: []*objects.ModelAssociation{
+					{Type: "channel_model", ChannelModel: &objects.ChannelModelAssociation{ChannelID: sweCh.ID, ModelID: mid}},
+				},
+			}).
+			SaveX(ctx)
+	}
 
 	group := db.Project.Create().
 		SetName("SWE Group").
@@ -1261,9 +1413,11 @@ func TestLabPortal_SWE21SeriesCatalog(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	require.Empty(t, resp.Errors)
 
-	require.Len(t, resp.Data.Models, 1)
-	require.Equal(t, "swe-2.1", resp.Data.Models[0].ID)
+	require.Len(t, resp.Data.Models, 2)
+	require.Equal(t, []string{"swe-2", "swe-2.1"}, []string{resp.Data.Models[0].ID, resp.Data.Models[1].ID})
 
+	// swe-2 has Published: false in DefaultPortalModelSeries() (internal to explore),
+	// so poolQuotas exposes only swe-2-1 and never leaks swe-2 as auto-swe-2.
 	require.Len(t, resp.Data.PoolQuotas, 1)
 	require.Equal(t, "swe-2-1", resp.Data.PoolQuotas[0].Slug)
 	require.Equal(t, "SWE-2.1", resp.Data.PoolQuotas[0].Title)

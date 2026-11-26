@@ -2,8 +2,12 @@ package api
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/fx"
@@ -128,7 +132,12 @@ func (h *PortalSkillsHandlers) LatestKikiRelease(c *gin.Context) {
 
 // DownloadKikiInstaller handles GET /api/kiki/download/:target and redirects to the
 // latest GitHub Release installer binary (`windows-x64`, `macos-arm64`, `macos-x64`, `linux-deb`, etc.).
+// Passing `?mirror=1` delegates to MirrorKikiInstaller so callers can stream through this host.
 func (h *PortalSkillsHandlers) DownloadKikiInstaller(c *gin.Context) {
+	if m := strings.ToLower(strings.TrimSpace(c.Query("mirror"))); m == "1" || m == "true" {
+		h.MirrorKikiInstaller(c)
+		return
+	}
 	c.Header("Cache-Control", "no-cache")
 	targetURL, ok := h.portal.ResolveKikiDownloadRedirect(c.Request.Context(), c.Param("target"))
 	if !ok {
@@ -136,6 +145,65 @@ func (h *PortalSkillsHandlers) DownloadKikiInstaller(c *gin.Context) {
 		return
 	}
 	c.Redirect(http.StatusFound, targetURL)
+}
+
+// MirrorKikiInstaller handles GET /api/kiki/mirror/:target by streaming the verified
+// GitHub Release binary/checksum directly through this server using a fixed 32 KiB buffer
+// (zero full-file RAM buffering, strict GitHub HTTPS host allowlist, max 5 redirects).
+func (h *PortalSkillsHandlers) MirrorKikiInstaller(c *gin.Context) {
+	c.Header("X-Content-Type-Options", "nosniff")
+	stream, status, err := h.portal.OpenKikiMirrorStream(c.Request.Context(), c.Param("target"))
+	if err != nil {
+		if errors.Is(err, biz.ErrKikiTargetNotFound) || status == http.StatusNotFound {
+			c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"message": "unknown installer target"}})
+			return
+		}
+		c.JSON(http.StatusBadGateway, gin.H{"error": gin.H{"message": err.Error()}})
+		return
+	}
+	defer stream.Body.Close()
+
+	_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(30 * time.Minute))
+	c.Header("Cache-Control", "public, max-age=1800")
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", stream.Filename))
+	if stream.ContentLength >= 0 {
+		c.Header("Content-Length", strconv.FormatInt(stream.ContentLength, 10))
+	}
+	c.Header("Content-Type", stream.ContentType)
+	c.Status(http.StatusOK)
+
+	buf := make([]byte, 32*1024)
+	if _, copyErr := io.CopyBuffer(c.Writer, stream.Body, buf); copyErr != nil {
+		log.Warn(c.Request.Context(), "interrupted kiki mirror installer stream", log.Cause(copyErr))
+	}
+}
+
+// DownloadCodexTasteArchive handles GET /api/codex/gpt-with-taste.tgz for GitHub-free
+// Codex behavioral prompt & hooks installation.
+func (h *PortalSkillsHandlers) DownloadCodexTasteArchive(c *gin.Context) {
+	c.Header("Cache-Control", "public, max-age=3600")
+	c.Header("X-Content-Type-Options", "nosniff")
+
+	res, err := h.portal.PublicCodexTasteArchive()
+	if err != nil {
+		if errors.Is(err, biz.ErrSkillNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"message": "gpt-with-taste archive not found"}})
+			return
+		}
+		log.Error(c.Request.Context(), "failed to serve gpt-with-taste archive", log.Cause(err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{"message": "gpt-with-taste archive unavailable"}})
+		return
+	}
+
+	c.Header("ETag", res.ETag)
+	if ifNoneMatchMatches(c.GetHeader("If-None-Match"), res.ETag) {
+		c.Status(http.StatusNotModified)
+		return
+	}
+
+	c.Header("Content-Disposition", `attachment; filename="gpt-with-taste.tgz"`)
+	c.Header("Content-Length", strconv.Itoa(len(res.Bytes)))
+	c.Data(http.StatusOK, "application/gzip", res.Bytes)
 }
 
 // RedirectInstallScript handles GET /install.sh by serving a self-contained POSIX
@@ -178,8 +246,13 @@ TMP_SHA="$(mktemp "${INSTALL_DIR}/.kiki.sha256.XXXXXX")"
 trap 'rm -f "${TMP_BIN}" "${TMP_SHA}"' EXIT
 
 echo "Downloading latest Kiki CLI (${TARGET}) from ` + origin + `..."
-curl -fL -sS "` + origin + `/api/kiki/download/${TARGET}" -o "${TMP_BIN}"
-curl -fL -sS "` + origin + `/api/kiki/download/${TARGET}.sha256" -o "${TMP_SHA}"
+if ! curl -fL -sS "` + origin + `/api/kiki/mirror/${TARGET}" -o "${TMP_BIN}"; then
+  echo "Mirror unavailable, falling back to GitHub release redirect..." >&2
+  curl -fL -sS "` + origin + `/api/kiki/download/${TARGET}" -o "${TMP_BIN}"
+fi
+if ! curl -fL -sS "` + origin + `/api/kiki/mirror/${TARGET}.sha256" -o "${TMP_SHA}"; then
+  curl -fL -sS "` + origin + `/api/kiki/download/${TARGET}.sha256" -o "${TMP_SHA}"
+fi
 
 HEAD_BYTES="$(head -c 4 "${TMP_BIN}" | tr -d '\0')"
 case "${HEAD_BYTES}" in

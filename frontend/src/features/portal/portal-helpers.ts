@@ -10,6 +10,8 @@ import type { ChannelQuotaWindow } from '@/features/channels/data/schema';
 
 export interface ResolvedPortalDownload extends PortalDownloadLink {
   isPrimary: boolean;
+  fallbackUrl?: string;
+  fallbackKind?: 'github' | 'official';
 }
 
 export type PortalOSTarget = 'windows' | 'macos' | 'linux' | 'android';
@@ -20,9 +22,21 @@ export type ModelAccessTier =
   | 'api_allowed'
   | 'codex_harness'
   | 'kiki_only'
-  | 'harness_only'
   | 'internal_auto'
   | 'cloud_media';
+
+export type CodexAuthMode = 'bearer' | 'env';
+export type CodexEnvOS = 'windows' | 'unix';
+export type CodexTasteInstallMode = 'windows' | 'unix' | 'git';
+
+export const CODEX_PROVIDER_ID = 'zju_lab';
+export const CODEX_ENV_KEY = 'ZJU_LAB_API_KEY';
+export const CODEX_TASTE_REPO_URL = 'https://github.com/NB-Corp/gpt-with-taste';
+export const CODEX_TASTE_ARCHIVE_PATH = '/api/codex/gpt-with-taste.tgz';
+export const CODEX_TASTE_INSTALL_CMD =
+  'git clone https://github.com/NB-Corp/gpt-with-taste.git && cd gpt-with-taste && node scripts/install.mjs --hooks';
+export const GIT_FOR_WINDOWS_MIRROR_URL = 'https://registry.npmmirror.com/binary.html?path=git-for-windows/';
+export const GIT_FOR_WINDOWS_OFFICIAL_URL = 'https://gitforwindows.org/';
 export type ModelSeriesGroupKey =
   | 'google'
   | 'openai'
@@ -63,6 +77,100 @@ export function buildKikiSubscribeSchemeURL(
 ): string {
   if (!subscriptionURL) return '';
   return `kiki://subscribe?url=${encodeURIComponent(subscriptionURL)}&name=${encodeURIComponent(name)}&mode=${encodeURIComponent(mode)}`;
+}
+
+/**
+ * Builds the battle-tested OpenAI Codex desktop / CLI `~/.codex/config.toml`
+ * targeting the ZJU Lab Gateway (`model_provider = "zju_lab"`).
+ * Defaults to `bearer` mode (`experimental_bearer_token`) so Windows/macOS
+ * desktop GUI apps work immediately without shell environment variable issues.
+ */
+export function buildCodexConfigToml(
+  baseOrigin: string,
+  modelID: string = 'gpt-6.2-sol',
+  secretOrMasked: string = 'ah-••••••••',
+  authMode: CodexAuthMode = 'bearer'
+): string {
+  const cleanBase = (baseOrigin || DEFAULT_GATEWAY_DATA_ORIGIN).replace(/\/+$/, '');
+  const v1URL = cleanBase.endsWith('/v1') ? cleanBase : `${cleanBase}/v1`;
+  const modelHint = modelID === 'gpt-6.2-sol' ? ' # 日常高频极速可改为 "gpt-6-luna"' : '';
+  const authLine =
+    authMode === 'env'
+      ? `env_key = ${JSON.stringify(CODEX_ENV_KEY)}`
+      : `experimental_bearer_token = ${JSON.stringify(secretOrMasked || 'ah-••••••••')}`;
+
+  return [
+    `model = ${JSON.stringify(modelID)}${modelHint}`,
+    'model_reasoning_effort = "high"',
+    'model_context_window = 600000',
+    'model_auto_compact_token_limit = 400000',
+    'approvals_reviewer = "auto_review"',
+    `model_provider = ${JSON.stringify(CODEX_PROVIDER_ID)}`,
+    '',
+    '[agents]',
+    'max_concurrent_threads_per_session = 15',
+    'default_subagent_reasoning_effort = "medium"',
+    '',
+    `[model_providers.${CODEX_PROVIDER_ID}]`,
+    'name = "ZJU Lab Gateway"',
+    `base_url = ${JSON.stringify(v1URL)}`,
+    'wire_api = "responses"',
+    authLine,
+    'supports_websockets = false',
+    'stream_idle_timeout_ms = 300000',
+  ].join('\n');
+}
+
+/**
+ * Builds an OS-specific shell command to persist `ZJU_LAB_API_KEY` for optional
+ * CLI / Git-dotfiles `env_key` mode.
+ */
+export function buildCodexEnvCommand(os: CodexEnvOS, secretOrMasked: string): string {
+  const val = secretOrMasked || 'ah-••••••••';
+  if (os === 'windows') {
+    const psEscaped = val.replace(/`/g, '``').replace(/"/g, '`"').replace(/\$/g, '`$');
+    return `[Environment]::SetEnvironmentVariable("${CODEX_ENV_KEY}", "${psEscaped}", "User"); $env:${CODEX_ENV_KEY} = "${psEscaped}"`;
+  }
+  const shEscaped = val.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\$/g, '\\$').replace(/`/g, '\\`');
+  return `grep -q '${CODEX_ENV_KEY}=' ~/.zshrc 2>/dev/null && sed -i.bak 's|^export ${CODEX_ENV_KEY}=.*|export ${CODEX_ENV_KEY}="${shEscaped}"|' ~/.zshrc || printf '\\nexport ${CODEX_ENV_KEY}="%s"\\n' "${shEscaped}" >> ~/.zshrc; export ${CODEX_ENV_KEY}="${shEscaped}"`;
+}
+
+/**
+ * Resolves the public portal web origin (`https://kiki.zjuam.art` on localhost/preview)
+ * so mirror download commands copied during local previews or on production work directly.
+ */
+export function resolvePortalWebOrigin(windowOrigin: string): string {
+  try {
+    const parsed = new URL(windowOrigin);
+    const host = parsed.hostname.toLowerCase();
+    if (host === '127.0.0.1' || host === 'localhost') {
+      return DEFAULT_PORTAL_WEB_ORIGIN;
+    }
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return DEFAULT_PORTAL_WEB_ORIGIN;
+  }
+}
+
+/**
+ * Builds the `GPT with Taste` install command for Codex Desktop / CLI.
+ * Defaults to the campus/domestic portal `.tgz` mirror (using `-o` + `tar.exe -xzf`
+ * on Windows so PowerShell 5.1 never corrupts binary stdin pipes), with `git clone`
+ * kept as an optional alternative.
+ */
+export function buildCodexTasteCommand(
+  mode: CodexTasteInstallMode = 'windows',
+  portalOrigin: string = DEFAULT_PORTAL_WEB_ORIGIN
+): string {
+  if (mode === 'git') {
+    return CODEX_TASTE_INSTALL_CMD;
+  }
+  const cleanOrigin = resolvePortalWebOrigin(portalOrigin).replace(/\/+$/, '');
+  const archiveURL = `${cleanOrigin}${CODEX_TASTE_ARCHIVE_PATH}`;
+  if (mode === 'windows') {
+    return `curl.exe -fsSL ${archiveURL} -o gpt-with-taste.tgz; tar.exe -xzf gpt-with-taste.tgz; cd gpt-with-taste; node scripts/install.mjs --hooks`;
+  }
+  return `curl -fsSL ${archiveURL} | tar -xz && cd gpt-with-taste && node scripts/install.mjs --hooks`;
 }
 
 /**
@@ -180,8 +288,10 @@ export function filterDownloadsByOS(downloads: PortalDownloadLink[], os: PortalO
 }
 
 /**
- * Resolves downloadable installers for the selected OS tab, guaranteeing GitHub-synced
- * `/api/kiki/download/*` links even when admin `onboarding.downloads` is empty.
+ * Resolves downloadable installers for the selected OS tab, guaranteeing campus/domestic
+ * GitHub-free `/api/kiki/mirror/*` primary links (with `/api/kiki/download/*` GitHub direct
+ * fallback) and the domestic Git for Windows mirror even when `onboarding.downloads` has
+ * legacy `/api/kiki/download/*` or `gitforwindows.org` URLs or is empty.
  */
 export function resolveOSDownloads(
   configuredDownloads: PortalDownloadLink[],
@@ -196,35 +306,52 @@ export function resolveOSDownloads(
     windows: [
       {
         platform: 'windows',
-        label: 'Kiki Desktop (Windows x64)',
-        url: '/api/kiki/download/windows-x64',
-        note: versionTag || 'GitHub 最新版',
+        label: 'Kiki 桌面版 (Windows x64)',
+        url: '/api/kiki/mirror/windows-x64',
+        note: versionTag ? `本站镜像直连 · 免连 GitHub · ${versionTag}` : '本站镜像直连 · 免连 GitHub',
         isPrimary: true,
+        fallbackUrl: '/api/kiki/download/windows-x64',
+        fallbackKind: 'github',
+      },
+      {
+        platform: 'windows',
+        label: 'Git for Windows（国内镜像直连）',
+        url: GIT_FOR_WINDOWS_MIRROR_URL,
+        note: '供 Bash 工具运行脚本 · 免连 GitHub',
+        isPrimary: false,
+        fallbackUrl: GIT_FOR_WINDOWS_OFFICIAL_URL,
+        fallbackKind: 'official',
       },
     ],
     macos: [
       {
         platform: 'macos',
-        label: 'Kiki Desktop (macOS Apple Silicon)',
-        url: '/api/kiki/download/macos-arm64',
-        note: versionTag ? `M1–M4 · ${versionTag}` : 'M1–M4',
+        label: 'Kiki 桌面版 (macOS Apple Silicon)',
+        url: '/api/kiki/mirror/macos-arm64',
+        note: versionTag ? `本站镜像直连 · M1–M4 · ${versionTag}` : '本站镜像直连 · M1–M4',
         isPrimary: true,
+        fallbackUrl: '/api/kiki/download/macos-arm64',
+        fallbackKind: 'github',
       },
       {
         platform: 'macos',
-        label: 'Kiki Desktop (macOS Intel)',
-        url: '/api/kiki/download/macos-x64',
-        note: 'x64',
+        label: 'Kiki 桌面版 (macOS Intel)',
+        url: '/api/kiki/mirror/macos-x64',
+        note: '本站镜像直连 · Intel x64',
         isPrimary: false,
+        fallbackUrl: '/api/kiki/download/macos-x64',
+        fallbackKind: 'github',
       },
     ],
     linux: [
       {
         platform: 'linux',
-        label: 'Kiki Desktop (.deb)',
-        url: '/api/kiki/download/linux-deb',
-        note: versionTag ? `Ubuntu/Debian · ${versionTag}` : 'Ubuntu / Debian',
+        label: 'Kiki 桌面版 (Linux x64 .deb)',
+        url: '/api/kiki/mirror/linux-deb',
+        note: versionTag ? `本站镜像直连 · Ubuntu/Debian · ${versionTag}` : '本站镜像直连 · Ubuntu / Debian',
         isPrimary: false,
+        fallbackUrl: '/api/kiki/download/linux-deb',
+        fallbackKind: 'github',
       },
     ],
   };
@@ -233,16 +360,56 @@ export function resolveOSDownloads(
     return fallbackByOS[os];
   }
 
-  const isKikiAsset = (d: PortalDownloadLink) => /\/api\/kiki\/download\/|\bkiki\b/i.test(`${d.url} ${d.label}`);
+  const isKikiAsset = (d: PortalDownloadLink) => /\/api\/kiki\/(?:mirror|download)\/|\bkiki\b/i.test(`${d.url} ${d.label}`);
   const hasKikiInstaller = matched.some(isKikiAsset);
 
-  const annotated: ResolvedPortalDownload[] = matched.map((d) => ({
-    ...d,
-    isPrimary: isKikiAsset(d) && os !== 'linux',
-  }));
+  const normalizeEntry = (d: PortalDownloadLink): ResolvedPortalDownload => {
+    const kikiMatch = d.url.match(/\/api\/kiki\/(?:mirror|download)\/([a-z0-9.-]+)/i);
+    if (kikiMatch) {
+      const target = kikiMatch[1];
+      const rawNote = (d.note || '').trim();
+      const upgradedNote =
+        !rawNote || /^GitHub 最新版/i.test(rawNote)
+          ? rawNote
+            ? rawNote.replace(/^GitHub 最新版(自动同步)?/i, '本站镜像直连 · 免连 GitHub')
+            : '本站镜像直连 · 免连 GitHub'
+          : rawNote.includes('镜像')
+            ? rawNote
+            : `本站镜像直连 · ${rawNote}`;
+      return {
+        ...d,
+        url: `/api/kiki/mirror/${target}`,
+        note: upgradedNote,
+        isPrimary: os !== 'linux' && target !== 'macos-x64',
+        fallbackUrl: `/api/kiki/download/${target}`,
+        fallbackKind: 'github',
+      };
+    }
+
+    const isGitForWin =
+      /gitforwindows\.org|git-scm\.com\/downloads\/win|npmmirror\.com.*git-for-windows/i.test(d.url) ||
+      /\bgit\s+for\s+windows\b/i.test(d.label);
+    if (isGitForWin) {
+      return {
+        ...d,
+        url: GIT_FOR_WINDOWS_MIRROR_URL,
+        isPrimary: false,
+        fallbackUrl: GIT_FOR_WINDOWS_OFFICIAL_URL,
+        fallbackKind: 'official',
+      };
+    }
+
+    return {
+      ...d,
+      isPrimary: isKikiAsset(d) && os !== 'linux',
+    };
+  };
+
+  const annotated: ResolvedPortalDownload[] = matched.map(normalizeEntry);
 
   if (!hasKikiInstaller) {
-    return [...fallbackByOS[os], ...annotated];
+    const kikiOnlyFallbacks = fallbackByOS[os].filter((f) => f.fallbackKind === 'github');
+    return [...kikiOnlyFallbacks, ...annotated];
   }
 
   return annotated.sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
@@ -479,24 +646,17 @@ export function deriveModelAccessPolicy(
       shortLabelKey: 'portal.accessPolicy.apiAllowedShort',
     };
   }
-  if (/(?:^|[\s,/])gpt[-_]|openai/.test(joined)) {
+  if (/(?:^|[\s,/])(?:gpt[-_]|codex[-_])|openai/.test(joined)) {
     return {
       accessTier: 'codex_harness',
       badgeKey: 'portal.accessPolicy.codexHarness',
       shortLabelKey: 'portal.accessPolicy.codexHarnessShort',
     };
   }
-  if (/gemini/.test(joined)) {
-    return {
-      accessTier: 'kiki_only',
-      badgeKey: 'portal.accessPolicy.kikiOnly',
-      shortLabelKey: 'portal.accessPolicy.kikiOnlyShort',
-    };
-  }
   return {
-    accessTier: 'harness_only',
-    badgeKey: 'portal.accessPolicy.harnessOnly',
-    shortLabelKey: 'portal.accessPolicy.harnessOnlyShort',
+    accessTier: 'kiki_only',
+    badgeKey: 'portal.accessPolicy.kikiOnly',
+    shortLabelKey: 'portal.accessPolicy.kikiOnlyShort',
   };
 }
 
