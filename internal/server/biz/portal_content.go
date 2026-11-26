@@ -166,7 +166,7 @@ func DefaultPortalOnboarding() *objects.PortalOnboardingSettings {
 		QuickstartSteps: []*objects.PortalOnboardingStep{
 			{
 				Title:       "下载并打开 Kiki 客户端",
-				Description: "按系统下载桌面版安装包（默认走本站镜像直连免连 GitHub，自动同步最新版；Windows 建议同步安装 Git for Windows 国内镜像）。",
+				Description: "按系统下载桌面版安装包，默认走本站直连，无需访问 GitHub。",
 			},
 			{
 				Title:       "一键导入你的专属课题组订阅",

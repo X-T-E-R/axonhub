@@ -178,7 +178,7 @@
   "portal.clientTabCodex": "OpenAI Codex Desktop / IDE",
   "portal.clientTabCodexBadge": "Official · GPT pool",
   "portal.step2Title": "Download and launch Kiki Desktop",
-  "portal.step2Desc": "Download the installer for your OS (campus mirror direct download with zero GitHub requirement; install Git for Windows domestic mirror on Windows).",
+  "portal.step2Desc": "Download the desktop installer for your OS directly from this site. No GitHub access is needed.",
   "portal.step1Title": "Import your personal lab subscription in one click",
   "portal.step1Desc": "Click Import into Kiki to bind automatically (choose auto-sync or one-time import) with zero manual endpoint or key entry.",
   "portal.step3Title": "Start working with automatic hot-sync",

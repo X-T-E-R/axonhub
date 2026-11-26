@@ -178,7 +178,7 @@
   "portal.clientTabCodex": "OpenAI Codex 桌面端 / 插件",
   "portal.clientTabCodexBadge": "官方支持 · GPT 专享",
   "portal.step2Title": "下载并打开 Kiki 客户端",
-  "portal.step2Desc": "按系统下载桌面版安装包（默认走本站镜像直连免连 GitHub，自动同步最新版；Windows 建议同步安装 Git for Windows 国内镜像）。",
+  "portal.step2Desc": "按系统下载桌面版安装包，默认走本站直连，无需访问 GitHub。",
   "portal.step1Title": "一键导入你的专属课题组订阅",
   "portal.step1Desc": "点击「一键导入到 Kiki」直接唤起桌面端完成绑定（可选自动同步或仅一次性导入），无需手动填写接口地址或密钥。",
   "portal.step3Title": "开始使用并保持自动热更新",
