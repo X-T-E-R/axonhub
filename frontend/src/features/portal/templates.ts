@@ -21,6 +21,48 @@ const codexCliTemplate = (): AccessTemplate => ({
   code: (base, model, secret) => buildCodexConfigToml(base, model, secret, 'bearer'),
 });
 
+const claudeCodeHarnessTemplate = (): AccessTemplate => ({
+  id: 'claude-code-dsh',
+  label: 'Claude Code / DSH (Anthropic Messages 协议)',
+  language: 'bash',
+  code: (base, model, secret) => {
+    const cleanBase = base.replace(/\/+$/, '').replace(/\/v1$/i, '');
+    return [
+      '# 推荐：独立终端启动（免覆盖本机原有 Claude 官方登录）',
+      `export ANTHROPIC_BASE_URL=${JSON.stringify(cleanBase)}`,
+      `export ANTHROPIC_AUTH_TOKEN=${JSON.stringify(secret)}`,
+      `export ANTHROPIC_MODEL=${JSON.stringify(model)}`,
+      'claude',
+      '',
+      '# Windows PowerShell 独立终端启动：',
+      `# $env:ANTHROPIC_BASE_URL = ${JSON.stringify(cleanBase)}`,
+      `# $env:ANTHROPIC_AUTH_TOKEN = ${JSON.stringify(secret)}`,
+      `# $env:ANTHROPIC_MODEL = ${JSON.stringify(model)}; claude`,
+      '',
+      '# 写入 ~/.claude/settings.json ("env") 或 DSH：',
+      `# "ANTHROPIC_BASE_URL": ${JSON.stringify(cleanBase)},`,
+      `# "ANTHROPIC_AUTH_TOKEN": ${JSON.stringify(secret)},`,
+      `# "ANTHROPIC_MODEL": ${JSON.stringify(model)}`,
+    ].join('\n');
+  },
+});
+
+const openCodeCompatibleTemplate = (): AccessTemplate => ({
+  id: 'opencode-compatible',
+  label: 'OpenCode / Cline / Roo Code (OpenAI 兼容接口)',
+  language: 'toml',
+  code: (base, model, secret) => {
+    const cleanBase = base.replace(/\/+$/, '');
+    const v1URL = cleanBase.endsWith('/v1') ? cleanBase : `${cleanBase}/v1`;
+    return [
+      '# OpenCode / Cline / Roo Code 标准 OpenAI 兼容参数',
+      `base_url = ${JSON.stringify(v1URL)}`,
+      `api_key = ${JSON.stringify(secret)}`,
+      `model = ${JSON.stringify(model)}`,
+    ].join('\n');
+  },
+});
+
 const translateParamsTemplate = (): AccessTemplate => ({
   id: 'translate-config',
   label: '沉浸式翻译 / Zotero 参数速查',
@@ -59,26 +101,30 @@ export function accessTemplates(model: Pick<PortalModel, 'type' | 'apiFormats'> 
   const formats = model.apiFormats;
   const templates: AccessTemplate[] = [];
 
-  // Enforce strict client-access boundaries whenever a concrete chat/unknown model ID is known.
+  // Enforce strict channel-based surface boundaries whenever a concrete chat/unknown model ID is known.
   const isChatOrUnknown = model.type === 'chat' || model.type === 'unknown' || !model.type;
   if (isChatOrUnknown && model.id) {
     const policy = deriveModelAccessPolicy(model.id, formats, model.type);
+    const surfaces = policy.supportedSurfaces;
     if (policy.accessTier === 'kiki_only') {
-      // Gemini / Claude Opus / SWE / Kimi shared subscription pools accept Kiki client only: never emit external CLI or raw scripts.
+      // AGY high-risk-control models (Gemini 4 / Claude Opus 5.5) accept Kiki client only: never emit external harness or raw API templates.
       return [];
     }
-    if (policy.accessTier === 'codex_harness') {
-      // GPT pool uses Responses wire format and is supported in Kiki and OpenAI Codex Desktop / CLI.
-      if (formats.includes('openai/responses') || formats.length === 0) {
-        return [codexCliTemplate()];
-      }
-      return [];
+    const surfaceTemplates: AccessTemplate[] = [];
+    if (surfaces.includes('codex') && (formats.includes('openai/responses') || formats.length === 0)) {
+      surfaceTemplates.push(codexCliTemplate());
     }
-    if (policy.accessTier === 'api_allowed') {
-      // DeepSeek V4.1 Flash is the sole model cleared for translation plugins and lightweight Python/curl scripts.
-      if (formats.includes('openai/chat_completions') || formats.includes('anthropic/messages') || formats.length === 0) {
-        return [translateParamsTemplate(), openAIChatSdkTemplate(), openAIChatCurlTemplate()];
-      }
+    if (surfaces.includes('other_harness')) {
+      surfaceTemplates.push(claudeCodeHarnessTemplate(), openCodeCompatibleTemplate());
+    }
+    if (
+      surfaces.includes('api') &&
+      (formats.includes('openai/chat_completions') || formats.includes('anthropic/messages') || formats.length === 0)
+    ) {
+      surfaceTemplates.push(translateParamsTemplate(), openAIChatSdkTemplate(), openAIChatCurlTemplate());
+    }
+    if (surfaces.length > 0) {
+      return surfaceTemplates;
     }
   }
 

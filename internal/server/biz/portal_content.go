@@ -114,10 +114,10 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 		{
 			Slug:          "swe-2-1",
 			Title:         "SWE-2.1",
-			Subtitle:      "编码与终端主力模型 · 限时提供至 2026-12-19",
+			Subtitle:      "编码与终端主力 · 支持其他 Harness · 限时至 2026-12-19",
 			Badge:         "限时至 12-19",
 			ModelPatterns: []string{"swe-2.1", "swe-2-1", "devin/swe-2.1", "devin/swe-2-1"},
-			WhenToUse:     "编码与终端主力模型，适合多文件代码库定位、补丁编写、重构与端到端单测修复（限时提供至 2026-12-19）。",
+			WhenToUse:     "来自独立 SWE 工程渠道，除 Kiki 外支持接入 Claude Code、DSH、OpenCode、Cline 等编程 Harness（严禁裸脚本跑批；限时提供至 2026-12-19）。",
 			ExpectedQuota: "限时提供至 2026-12-19 · 共享工程池，按需用于编码与终端开发",
 			Published:     true,
 			Order:         60,
@@ -125,10 +125,10 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 		{
 			Slug:          "cmd-ds",
 			Title:         "DeepSeek V4.1 Flash",
-			Subtitle:      "开放 API · 翻译插件与轻量脚本专享 · 500k",
+			Subtitle:      "全端通用（Kiki / 其他 Harness / 开放 API）· 500k",
 			Badge:         "开放 API",
 			ModelPatterns: []string{"deepseek-v4.1-flash", "deepseek-v4-flash", "cmd/deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash", "deepseek-v4*"},
-			WhenToUse:     "唯一支持沉浸式翻译、Zotero 文献翻译与 Python 轻量脚本调用的模型，兼具高速中文日常整理。",
+			WhenToUse:     "来自独立商业通道，三栖支持 Kiki、Claude Code / DSH / OpenCode 等编程 Harness，以及沉浸式翻译、Zotero 与 Python 轻量脚本。",
 			ExpectedQuota: "共享商业 API 池每月约 5B tokens（翻译插件与轻量脚本请固定选它）",
 			Published:     true,
 			Order:         70,
@@ -139,7 +139,7 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 			Subtitle:      "国产常规对话备选",
 			Badge:         "备选补充",
 			ModelPatterns: []string{"k3.1-pro", "k3*", "kimi*"},
-			WhenToUse:     "普通中文日常问答与换口味备选（文献精读、复杂推理与工程编码请直接选用 Gemini 4 或 GPT-6.2）。",
+			WhenToUse:     "普通中文日常问答与换口味备选，来自独立 Coding 渠道，支持 Kiki 与 Claude Code / Cline 等编程 Harness（复杂推理请选 Gemini 4 或 GPT-6.2）。",
 			ExpectedQuota: "双周期滚动窗口实时刷新",
 			Published:     true,
 			Order:         80,
@@ -147,10 +147,10 @@ func DefaultPortalModelSeries() []*objects.PortalModelSeriesRule {
 		{
 			Slug:          "opus",
 			Title:         "Claude Opus 5.5",
-			Subtitle:      "英文顶刊精修与复杂重构（仅 Kiki 主对话可选）",
+			Subtitle:      "英文顶刊精修与复杂重构（AGY 强风控 · 仅限 Kiki）",
 			Badge:         "余量较少",
 			ModelPatterns: []string{"claude-opus-5-5", "claude-opus*"},
-			WhenToUse:     "英文一区论文终稿润色、Rebuttal 精修或疑难架构点杀（仅 Kiki 客户端主对话可选，不支持外部客户端）。",
+			WhenToUse:     "英文一区论文终稿润色、Rebuttal 精修或疑难架构点杀（来自 AGY 强风控渠道，仅限 Kiki 主对话可选，严禁接入 Claude Code / DSH）。",
 			ExpectedQuota: "配额较少，请仅在英文一区终稿润色、Rebuttal 或疑难重构时点杀使用",
 			Published:     true,
 			Order:         90,
@@ -199,38 +199,40 @@ func DefaultPortalGuides() []*objects.PortalDocument {
 	return []*objects.PortalDocument{
 		{
 			Slug:      "why-kiki-and-rules",
-			Title:     "新手必读：Kiki 与 Codex 怎么选？为什么主力模型限制客户端",
+			Title:     "新手必读：Kiki、Codex 与其他 Harness 怎么选？为什么部分模型严禁外接",
 			Published: true,
 			Pinned:    true,
 			Order:     10,
 			Markdown: strings.TrimSpace(`
-## 一张表看懂：不同场景该用哪个客户端？
+## 一张表看懂：四类接入方式与可用模型矩阵（可重叠）
 
-课题组门户为你同时开通了个人专属订阅与网关个人密钥，官方原生支持 **Kiki 桌面端** 与 **OpenAI Codex** 两大主力客户端，并为翻译插件单独保留了开放 API 模型：
+课题组门户的模型来自不同上游渠道，**能否接入外部编程客户端（如 Claude Code、DSH、OpenCode）完全取决于该模型底层渠道的风控机制**：
 
-| 使用场景 | 推荐客户端 / 方式 | 可用模型范围 | 核心优势 |
+| 接入方式 / 客户端 | 可用模型范围 | 底层渠道与风控说明 | 典型适用场景 |
 | --- | --- | --- | --- |
-| 读论文、写顶刊、做文档/PPT、生图与全栈开发（覆盖 90% 场景） | **Kiki 桌面端（首选）** | 全部已授权主力模型（独占 Gemini 4 / Claude Opus 5.5 / SWE-2.1 / Kimi） | 一键导入免配密钥，内置学术检索、去 AI 痕改稿、三线表与微信联动 |
-| 习惯在 Codex 桌面端或 VS Code / Cursor 纯写代码 | **OpenAI Codex（官方支持）** | ` + "`gpt-6.2-sol`" + `、` + "`gpt-6-luna`" + `（含自动审批 ` + "`codex-auto-review`" + `） | 无需安装 Kiki，粘贴全局 ` + "`config.toml`" + ` 即可免环境变量直连 |
-| Zotero / 沉浸式网页翻译、Python 轻量脚本测试 | **标准开放 API** | **唯一开放** ` + "`deepseek-v4.1-flash`" + ` | 走纯商业无状态 API 通道，不触发旗舰订阅池封号 |
+| **Kiki 桌面端（推荐 · 全模型）** | **全部已授权模型**（独占 ` + "`gemini-4-*`" + `、` + "`claude-opus-5-5`" + `，并含 GPT / SWE / DeepSeek / Kimi） | 一键订阅自动配齐官方请求身份，免配密钥 | 论文精读、顶刊改稿、生图、三线表 Word/PPT、全栈开发与微信联动 |
+| **OpenAI Codex（官方支持）** | ` + "`gpt-6.2-sol`" + `、` + "`gpt-6-luna`" + `（含自动审批 ` + "`codex-auto-review`" + `） | 原生 OpenAI ` + "`Responses`" + ` 协议池 | 习惯在 Codex 桌面端或 VS Code / Cursor 扩展中写代码 |
+| **其他 Harness（Claude Code / DSH / OpenCode / Cline）** | **` + "`swe-2.1`" + `、` + "`deepseek-v4.1-flash`" + `、` + "`k3.1-pro`" + `** | 非 AGY 独立工程/商业渠道，网关原生兼容 Anthropic ` + "`/v1/messages`" + ` 与 OpenAI ` + "`/v1`" + ` | 习惯使用 Claude Code、DSH、OpenCode、Roo Code 等外部编程代理 |
+| **标准开放 API（翻译插件 / 脚本）** | **唯一开放** ` + "`deepseek-v4.1-flash`" + ` | 纯商业无状态 API 通道，无客户端会话指纹限制 | Zotero 文献翻译、沉浸式网页翻译、Python 轻量脚本测试 |
 
 ---
 
-## 为什么主力模型不能填进第三方聊天软件或自写脚本裸调？
+## 能不能接入 Claude Code / DSH 等外部客户端？为什么有的行、有的完全不行？
 
-不少同学第一次进来会问：**“既然我有个人 API Key，能不能把 ` + "`gemini-4-neon`" + `、` + "`gpt-6.2-sol`" + ` 或 ` + "`claude-opus-5-5`" + ` 填进 Chatbox、Cherry Studio、沉浸式翻译，或者写个 Python 循环跑数据集？”**
+不少同学会问：**“既然我有个人 ` + "`ah-`" + ` 密钥，能不能把 ` + "`claude-opus-5-5`" + ` 或 ` + "`gemini-4-neon`" + ` 填进 Claude Code 或 DSH 里用？”**
 
-答案是**绝对不行**，原因很实在：
+答案很明确：**看底层渠道——有的完全不行，有的可以直接用**：
 
-1. **主力模型来自组内共享的官方高阶订阅号池，而非普通商业按量 API**：上游官方会实时校验客户端请求头、对话会话特征与请求频率。一旦填进第三方套壳聊天软件或用 Python / ` + "`curl`" + ` 脚本裸发请求，上游会立刻判定为异常脚本盗刷并**连坐封停整批共享账号**，导致全组同学无法使用。
-2. **不同模型通道协议与身份要求不同**：组内 GPT 系列走原生 ` + "`OpenAI Responses`" + ` 协议（Kiki 与官方 OpenAI Codex 原生支持），而 ` + "`claude-opus-5-5`" + ` 等模型在网关侧明确仅接受 Kiki 官方客户端身份请求。
-3. **翻译与轻量脚本已有专门通道**：` + "`deepseek-v4.1-flash`" + ` 部署在独立的纯商业无状态 API 通道上，既高速稳定又没有客户端指纹限制——凡是接 Zotero、沉浸式翻译或写测试脚本，请固定填写 ` + "`deepseek-v4.1-flash`" + `。
+1. **` + "`claude-opus-5-5`" + ` 与 ` + "`gemini-4-*`" + ` 来自 AGY（Antigravity）强风控渠道——完全不行（仅限 Kiki）**：AGY 上游会实时校验完整客户端指纹、系统头信息与会话行为序列，且网关侧已将 ` + "`claude-opus-5-5`" + ` 锁定仅放行 Kiki 请求身份。一旦把它们填进 Claude Code、DSH、Chatbox 或自写脚本，不仅请求会被拦截报错，还会触发上游异常风控导致**整池共享账号连坐封停**。
+2. **` + "`swe-2.1`" + `、` + "`deepseek-v4.1-flash`" + ` 与 ` + "`k3.1-pro`" + ` 来自其他独立渠道——可以接入 Claude Code / DSH / OpenCode**：这三款模型分别运行在独立的 SWE 工程池、商业 API 通道与 Kimi Coding 通道上（AxonHub 网关已自动双向打通 Anthropic ` + "`/v1/messages`" + ` 与 OpenAI ` + "`/v1/chat/completions`" + `），没有 AGY 渠道的苛刻指纹限制，可在门户「模型与额度」页底部一键生成配置接入 Claude Code、DSH、OpenCode 或 Cline。
+3. **` + "`gpt-6.2-sol`" + ` 与 ` + "`gpt-6-luna`" + ` 专供 Kiki 与 OpenAI Codex**：走原生 ` + "`Responses`" + ` 协议，支持 Kiki 与官方 OpenAI Codex 桌面端/插件，不用于 Claude Code / DSH。
+4. **翻译插件与自写脚本唯一使用 ` + "`deepseek-v4.1-flash`" + `**：` + "`swe-2.1`" + ` 与 ` + "`k3.1-pro`" + ` 虽支持交互式编程 Harness，但仍属共享工程池，严禁写循环脚本裸跑数据；凡是接 Zotero、沉浸式翻译或写 Python 测试脚本，请固定填写 ` + "`deepseek-v4.1-flash`" + `。
 
 ---
 
 ## 共享号池三条硬性底线（请全组共同守护）
 
-1. **严禁裸脚本跑批主力模型**：严禁使用 Python / Node / ` + "`curl`" + ` 或评测框架批量调用 ` + "`gemini-4-*`" + `、` + "`gpt-6.2-sol`" + `、` + "`gpt-6-luna`" + `、` + "`claude-opus-5-5`" + `、` + "`swe-2.1`" + `、` + "`k3.1-pro`" + `。
+1. **严禁将 AGY 模型外接或裸脚本跑批共享池**：严禁把 ` + "`claude-opus-5-5`" + `、` + "`gemini-4-*`" + ` 填入任何外部客户端；严禁使用 Python / Node / ` + "`curl`" + ` 批量并发跑批除 ` + "`deepseek-v4.1-flash`" + ` 以外的任何模型。
 2. **严禁用于软件逆向破解与违规载荷（零容忍）**：严禁在任何客户端或模型中发起软件破解、注册机/序列号绕过、商业 DRM 脱壳、漏洞利用或免杀木马等请求——此类请求会触发上游安全审计并直接封停整个课题组号池。
 3. **凭证仅限本人使用**：请勿将个人订阅链接或 ` + "`ah-`" + ` 密钥外传或提交至公开 Git 仓库；如不慎泄露，请立即在门户首页点击「重置订阅链接」或在「我的 API Key」页面轮换密钥。
 `),
@@ -348,44 +350,71 @@ Kiki 客户端已默认内置同款工程与审美提示词配方；在 Codex �
 		},
 		{
 			Slug:      "translation-and-api",
-			Title:     "Zotero / 沉浸式翻译与 Python 轻量脚本接入（DeepSeek 专享）",
+			Title:     "其他 Harness（Claude Code / DSH / OpenCode）与翻译插件 / API 接入指南",
 			Published: true,
 			Pinned:    false,
 			Order:     40,
 			Markdown: strings.TrimSpace(`
-## 标准开放 API 参数速查表
+## 一、接入其他编程 Harness（Claude Code / DSH / OpenCode / Cline）
 
-课题组所有模型中，**` + "`deepseek-v4.1-flash`" + ` 是唯一运行在纯商业无状态 API 通道上的开放模型**。配置网页翻译、文献阅读插件或轻量连通性脚本时，请严格按以下参数填写（切勿填写其他主力模型以免触发封号）：
+由于 ` + "`swe-2.1`" + `、` + "`deepseek-v4.1-flash`" + ` 与 ` + "`k3.1-pro`" + ` 来自非 AGY 的独立渠道，网关已同时开放 **Anthropic Messages 接口（` + "`https://api.zjuam.art`" + `）** 与 **OpenAI 兼容接口（` + "`https://api.zjuam.art/v1`" + `）**，可直接接入外部编程代理：
+
+| 模型 ID | 推荐度与定位 | 支持的外部 Harness | 是否允许裸脚本 API |
+| --- | --- | --- | --- |
+| ` + "`swe-2.1`" + ` | **主力推荐**（代码定位、多文件补丁与重构，限时至 12-19） | Claude Code、DSH、OpenCode、Cline、Roo Code | 否（仅限交互式 Harness） |
+| ` + "`deepseek-v4.1-flash`" + ` | **高速通用**（全天稳定、响应极快） | Claude Code、DSH、OpenCode、Cline、Aider | **是（支持翻译与脚本）** |
+| ` + "`k3.1-pro`" + ` | 备选补充（常规中文交互） | Claude Code、Cline、Roo Code | 否（仅限交互式 Harness） |
+
+> **严禁混填提醒**：切勿将 ` + "`claude-opus-5-5`" + ` 或 ` + "`gemini-4-*`" + ` 填入下方配置！它们来自 AGY 强风控渠道，外接会直接报错并危及整池账号安全。你也可在门户「模型与额度」页底部一键复制自动填入真实密钥的命令。
+
+### 1. Claude Code 与 DSH（Anthropic Messages 协议）
+
+如果你的电脑原本登录过 Claude 官方账号，推荐使用**独立终端环境变量启动**，不会覆盖本机原有的官方登录态：
+
+- **macOS / Linux 终端启动 Claude Code**：
+
+` + "```bash\nexport ANTHROPIC_BASE_URL=\"https://api.zjuam.art\"\nexport ANTHROPIC_AUTH_TOKEN=\"替换为你的ah-个人密钥\"\nexport ANTHROPIC_MODEL=\"swe-2.1\"\nclaude\n```" + `
+
+- **Windows PowerShell 启动 Claude Code**：
+
+` + "```powershell\n$env:ANTHROPIC_BASE_URL = \"https://api.zjuam.art\"\n$env:ANTHROPIC_AUTH_TOKEN = \"替换为你的ah-个人密钥\"\n$env:ANTHROPIC_MODEL = \"swe-2.1\"\nclaude\n```" + `
+
+- **持久化写入 ` + "`~/.claude/settings.json`" + `（适合专机使用）**：
+
+` + "```json\n{\n  \"env\": {\n    \"ANTHROPIC_BASE_URL\": \"https://api.zjuam.art\",\n    \"ANTHROPIC_AUTH_TOKEN\": \"替换为你的ah-个人密钥\",\n    \"ANTHROPIC_MODEL\": \"swe-2.1\"\n  }\n}\n```" + `
+
+- **DSH / Cline（Anthropic Compatible 模式）**：协议选 ` + "`Anthropic Compatible`" + `，Base URL 填 ` + "`https://api.zjuam.art`" + `（无需加 ` + "`/v1`" + `），API Key 填门户个人密钥，Model 填 ` + "`swe-2.1`" + ` 或 ` + "`deepseek-v4.1-flash`" + `。
+
+### 2. OpenCode / Cline / Roo Code（OpenAI 兼容接口）
+
+若客户端使用 OpenAI 兼容协议，按以下三项填写即可：
+
+- **Base URL**：` + "`https://api.zjuam.art/v1`" + `
+- **API Key**：` + "`ah-开头的门户个人密钥`" + `
+- **Model ID**：` + "`swe-2.1`" + ` 或 ` + "`deepseek-v4.1-flash`" + `
+
+---
+
+## 二、Zotero / 沉浸式翻译与 Python 轻量脚本（仅限 ` + "`deepseek-v4.1-flash`" + `）
+
+所有模型中，**` + "`deepseek-v4.1-flash`" + ` 是唯一运行在纯商业无状态 API 通道上的开放模型**。配置网页翻译、文献插件或测试脚本时，请固定使用以下参数：
 
 | 参数项 | 填写内容 | 备注说明 |
 | --- | --- | --- |
 | 接口基础地址（Base URL） | ` + "`https://api.zjuam.art/v1`" + ` | 若插件要求填完整对话端点，请填 ` + "`https://api.zjuam.art/v1/chat/completions`" + ` |
 | API Key | ` + "`ah-开头的门户个人密钥`" + ` | 在门户左侧「我的 API Key」页点击复制按钮获取 |
-| 模型名称（Model） | ` + "`deepseek-v4.1-flash`" + ` | 唯一开放外部插件与脚本调用的高速模型 |
+| 模型名称（Model） | ` + "`deepseek-v4.1-flash`" + ` | 唯一开放外部翻译插件与脚本调用的高速模型 |
 
----
+### 1. 沉浸式翻译与 Zotero PDF Translate
 
-## 1. 沉浸式翻译（浏览器网页 / 在线 PDF 双语对照）
+- **沉浸式翻译**：进入扩展 **设置 → 翻译服务 → OpenAI（或自定义兼容服务）**，接口地址填 ` + "`https://api.zjuam.art/v1/chat/completions`" + `，填入个人 ` + "`API Key`" + `，自定义模型填 ` + "`deepseek-v4.1-flash`" + `。
+- **Zotero PDF Translate**：打开 Zotero **编辑 → 设置 → 翻译 → 服务**，选 ` + "`OpenAI`" + `，接口地址填 ` + "`https://api.zjuam.art/v1/chat/completions`" + `，模型改为 ` + "`deepseek-v4.1-flash`" + `（温度建议 ` + "`0.2`" + `）。
 
-1. 点击浏览器右上角「沉浸式翻译」扩展图标，进入 **设置 → 翻译服务**，选择 **OpenAI**（或添加自定义 OpenAI 兼容服务）。
-2. 将 **自定义 API 接口地址** 设为 ` + "`https://api.zjuam.art/v1/chat/completions`" + `，填入你的门户个人 ` + "`API Key`" + `。
-3. 在 **模型（Model）** 栏开启自定义输入，准确填写 ` + "`deepseek-v4.1-flash`" + `，点击「测试服务」确认连通即可。
+### 2. Python 轻量脚本调用示例
 
----
+安装官方 SDK（` + "`pip install openai`" + `）后可按如下最小示例调用：
 
-## 2. Zotero PDF Translate（文献阅读划词与摘要翻译）
-
-1. 打开 Zotero 桌面端顶部菜单 **编辑 → 设置（首选项）→ 翻译 → 服务**。
-2. 翻译源选择 ` + "`OpenAI`" + `，接口地址填写 ` + "`https://api.zjuam.art/v1/chat/completions`" + `，密钥填入你的门户个人 Key。
-3. 模型名称改为 ` + "`deepseek-v4.1-flash`" + `（温度建议设为 ` + "`0.2`" + ` 以保持学术术语稳定）。
-
----
-
-## 3. Python 轻量脚本调用示例
-
-安装官方 SDK（` + "`pip install openai`" + `）后，可按如下最小示例调用 ` + "`deepseek-v4.1-flash`" + `（同样可在门户「模型与额度」页底部一键复制带真实个人密钥的代码）：
-
-` + "```python\nfrom openai import OpenAI\n\nclient = OpenAI(\n    api_key=\"替换为你的ah-个人密钥\",\n    base_url=\"https://api.zjuam.art/v1\",\n)\n\nresponse = client.chat.completions.create(\n    model=\"deepseek-v4.1-flash\",\n    messages=[\n        {\"role\": \"user\", \"content\": \"请将以下英文摘要翻译为流畅的中文学术表述：...\"}\n    ],\n)\nprint(response.choices[0].message.content)\n```" + `
+` + "```python\nfrom openai import OpenAI\n\nclient = OpenAI(\n    api_key=\"替换为你的ah-个人密钥\",\n    base_url=\"https://api.zjuam.art/v1\",\n)\n\nresponse = client.chat.completions.create(\n    model=\"deepseek-v4.1-flash\",\n    messages=[\n        {\"role\": \"user\", \"content\": \"请将以下英文摘要译为流畅的中文学术表述：...\"}\n    ],\n)\nprint(response.choices[0].message.content)\n```" + `
 `),
 		},
 		{

@@ -7,6 +7,7 @@ import {
   Layers,
   LogOut,
   Menu,
+  MessageSquareWarning,
   Package,
   User as UserIcon,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ import { useSystemStatus } from '@/features/auth/data/initialization';
 import { GROUPS_QUERY, usePortalQuery, type PortalGroup } from './data';
 import { PortalBrandMark } from './brand-mark';
 import { managementLandingPath } from './entry';
+import { PortalFeedbackProvider, usePortalFeedback } from './feedback-dialog';
 import { cohortLabelKey } from './portal-helpers';
 
 const GroupContext = createContext<PortalGroup | undefined>(undefined);
@@ -62,7 +64,16 @@ const PORTAL_NAV_ITEMS = [
 ];
 
 export function PortalLayout({ children }: { children?: React.ReactNode }) {
+  return (
+    <PortalFeedbackProvider>
+      <PortalLayoutShell>{children}</PortalLayoutShell>
+    </PortalFeedbackProvider>
+  );
+}
+
+function PortalLayoutShell({ children }: { children?: React.ReactNode }) {
   const { t } = useTranslation();
+  const { openFeedback } = usePortalFeedback();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const user = useAuthStore((s) => s.auth.user);
   const signOut = useSignOut();
@@ -113,38 +124,53 @@ export function PortalLayout({ children }: { children?: React.ReactNode }) {
   const cohortDisplay = user?.cohort ? (cohortLabelKey(user.cohort) ? t(cohortLabelKey(user.cohort)!) : user.cohort) : '';
 
   const renderAccountFooter = (onNavigate?: () => void) => (
-    <div className='border-border/60 space-y-2 border-t pt-4'>
-      <div className='px-2'>
-        <div className='flex items-center gap-2'>
-          <span className='text-foreground truncate text-sm font-medium'>{displayName}</span>
-          {cohortDisplay && (
-            <span className='bg-secondary text-secondary-foreground shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium'>
-              {cohortDisplay}
-            </span>
-          )}
+    <div className='space-y-3'>
+      <button
+        type='button'
+        data-testid='sidebar-feedback-trigger'
+        onClick={() => {
+          onNavigate?.();
+          openFeedback();
+        }}
+        className='border-border/75 bg-secondary/45 text-foreground hover:bg-secondary/80 flex min-h-9 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors'
+      >
+        <MessageSquareWarning className='text-primary size-4 shrink-0' aria-hidden='true' />
+        <span className='truncate'>{t('portal.feedback.navTrigger')}</span>
+      </button>
+
+      <div className='border-border/60 space-y-2 border-t pt-4'>
+        <div className='px-2'>
+          <div className='flex items-center gap-2'>
+            <span className='text-foreground truncate text-sm font-medium'>{displayName}</span>
+            {cohortDisplay && (
+              <span className='bg-secondary text-secondary-foreground shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium'>
+                {cohortDisplay}
+              </span>
+            )}
+          </div>
+          {user?.email && <p className='text-muted-foreground truncate text-xs'>{user.email}</p>}
         </div>
-        {user?.email && <p className='text-muted-foreground truncate text-xs'>{user.email}</p>}
-      </div>
-      <div className='space-y-0.5'>
-        <Link
-          to='/portal/profile'
-          onClick={onNavigate}
-          className='text-muted-foreground hover:bg-secondary/60 hover:text-foreground flex min-h-9 items-center gap-2 rounded-lg px-2.5 text-sm transition-colors'
-        >
-          <UserIcon className='size-4 shrink-0' aria-hidden='true' />
-          <span>{t('portal.profile')}</span>
-        </Link>
-        <button
-          type='button'
-          onClick={() => {
-            onNavigate?.();
-            signOut();
-          }}
-          className='text-muted-foreground hover:bg-secondary/60 hover:text-foreground flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors'
-        >
-          <LogOut className='size-4 shrink-0' aria-hidden='true' />
-          <span>{t('sidebar.userMenu.logOut')}</span>
-        </button>
+        <div className='space-y-0.5'>
+          <Link
+            to='/portal/profile'
+            onClick={onNavigate}
+            className='text-muted-foreground hover:bg-secondary/60 hover:text-foreground flex min-h-9 items-center gap-2 rounded-lg px-2.5 text-sm transition-colors'
+          >
+            <UserIcon className='size-4 shrink-0' aria-hidden='true' />
+            <span>{t('portal.profile')}</span>
+          </Link>
+          <button
+            type='button'
+            onClick={() => {
+              onNavigate?.();
+              signOut();
+            }}
+            className='text-muted-foreground hover:bg-secondary/60 hover:text-foreground flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors'
+          >
+            <LogOut className='size-4 shrink-0' aria-hidden='true' />
+            <span>{t('sidebar.userMenu.logOut')}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -21,22 +21,14 @@ import { usePortalGroup } from './layout';
 import {
   deriveModelAccessPolicy,
   formatApiFormatLabels,
+  modelSupportsSurface,
   resolveGatewayDataOrigin,
-  type ModelAccessTier,
+  type PortalHarnessSurface,
 } from './portal-helpers';
+import { ModelSurfaceChips } from './pool-quota-ledger';
 import { accessTemplates } from './templates';
 
-type QuickStartScopeFilter = 'all' | 'codex_harness' | 'api_allowed';
-
-const ACCESS_TIER_BADGE_STYLE: Record<ModelAccessTier, string> = {
-  api_allowed:
-    'border-emerald-700/25 bg-emerald-500/10 text-emerald-900 dark:border-emerald-400/30 dark:text-emerald-300',
-  codex_harness: 'border-primary/30 bg-primary/10 text-foreground',
-  kiki_only:
-    'border-amber-700/25 bg-amber-500/10 text-amber-900 dark:border-amber-400/30 dark:text-amber-300',
-  internal_auto: 'border-border/80 bg-secondary/80 text-muted-foreground',
-  cloud_media: 'border-primary/30 bg-primary/10 text-foreground',
-};
+type QuickStartScopeFilter = 'all' | Exclude<PortalHarnessSurface, 'kiki'>;
 
 export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[]; initialModel?: PortalModel; channelID?: string }) {
   const { t } = useTranslation();
@@ -65,8 +57,7 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
     if (scopeFilter === 'all') return list;
     return list.filter((m) => {
       const policy = deriveModelAccessPolicy(m.id, m.apiFormats, m.type);
-      if (scopeFilter === 'api_allowed') return policy.accessTier === 'api_allowed';
-      return policy.accessTier === 'codex_harness';
+      return modelSupportsSurface(policy, scopeFilter);
     });
   }, [rawAvailableModels, scopeFilter]);
 
@@ -88,9 +79,20 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
   const policy = model ? deriveModelAccessPolicy(model.id, model.apiFormats, model.type) : null;
   const liveFormatLabels = model ? formatApiFormatLabels(model.apiFormats, model.type) : [];
   const templates = model ? accessTemplates(model) : [];
-  const template = templates.find((tpl) => tpl.id === templateID) || templates[0];
+  const preferredDefaultTemplateID =
+    scopeFilter === 'api' ? 'translate-config' : scopeFilter === 'other_harness' ? 'claude-code-dsh' : '';
+  const template =
+    templates.find((tpl) => tpl.id === templateID) ||
+    (preferredDefaultTemplateID ? templates.find((tpl) => tpl.id === preferredDefaultTemplateID) : undefined) ||
+    templates[0];
   const selectedKey = enabledKeys.find((k) => k.id === keyID);
   const base = resolveGatewayDataOrigin(window.location.origin);
+  const fallbackOtherHarnessModel = useMemo(
+    () =>
+      (rawAvailableModels ?? []).find((m) => m.id === 'swe-2.1') ||
+      (rawAvailableModels ?? []).find((m) => m.id === 'deepseek-v4.1-flash'),
+    [rawAvailableModels]
+  );
 
   async function copyCode() {
     if (!selectedKey) {
@@ -125,8 +127,9 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
           {(
             [
               { id: 'all', labelKey: 'portal.filterScopeAll' },
-              { id: 'codex_harness', labelKey: 'portal.filterScopeCodex' },
-              { id: 'api_allowed', labelKey: 'portal.filterScopeApi' },
+              { id: 'codex', labelKey: 'portal.filterScopeCodex' },
+              { id: 'other_harness', labelKey: 'portal.filterScopeOtherHarness' },
+              { id: 'api', labelKey: 'portal.filterScopeApi' },
             ] as const
           ).map((tab) => {
             const active = scopeFilter === tab.id;
@@ -136,6 +139,7 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
                 type='button'
                 role='tab'
                 aria-selected={active}
+                data-testid={`quickstart-scope-${tab.id}`}
                 onClick={() => {
                   setScopeFilter(tab.id);
                   setModelID('');
@@ -219,14 +223,7 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
                       {fmt}
                     </span>
                   ))}
-                  <span
-                    className={cn(
-                      'rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
-                      ACCESS_TIER_BADGE_STYLE[policy.accessTier]
-                    )}
-                  >
-                    {t(policy.badgeKey)}
-                  </span>
+                  <ModelSurfaceChips policy={policy} />
                 </div>
               )}
             </div>
@@ -252,10 +249,24 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
                     </p>
                   </div>
                 </div>
-                <div className='flex flex-wrap items-center gap-3 pt-1'>
+                <div className='flex flex-wrap items-center gap-2.5 pt-1'>
                   <Button asChild size='sm'>
                     <Link to='/portal'>{t('portal.goToKikiSetup')}</Link>
                   </Button>
+                  {fallbackOtherHarnessModel && (
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='outline'
+                      data-testid='quickstart-switch-other-harness'
+                      onClick={() => {
+                        setModelID(fallbackOtherHarnessModel.id);
+                        setTemplateID('claude-code-dsh');
+                      }}
+                    >
+                      {t('portal.switchToOtherHarnessModel', { model: fallbackOtherHarnessModel.id })}
+                    </Button>
+                  )}
                   <Link
                     to='/portal/guides'
                     search={{ doc: 'why-kiki-and-rules' }}
@@ -294,7 +305,7 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
                   >
                     {t('portal.copyCode')}
                   </Button>
-                  {template?.id === 'codex' && (
+                  {template?.id === 'codex' ? (
                     <Link
                       to='/portal/guides'
                       search={{ doc: 'codex-quickstart' }}
@@ -303,6 +314,19 @@ export function QuickStart({ keys, initialModel, channelID }: { keys: PortalKey[
                       <span>{t('portal.codex.readFullGuide')}</span>
                       <ArrowUpRight className='size-3.5' aria-hidden='true' />
                     </Link>
+                  ) : (
+                    (template?.id === 'claude-code-dsh' ||
+                      template?.id === 'opencode-compatible' ||
+                      template?.id === 'translate-config') && (
+                      <Link
+                        to='/portal/guides'
+                        search={{ doc: 'translation-and-api' }}
+                        className='text-primary ml-auto inline-flex items-center gap-1 text-xs font-medium underline-offset-4 hover:underline'
+                      >
+                        <span>{t('portal.readOtherHarnessGuide')}</span>
+                        <ArrowUpRight className='size-3.5' aria-hidden='true' />
+                      </Link>
+                    )
                   )}
                 </div>
                 <CodeBlock

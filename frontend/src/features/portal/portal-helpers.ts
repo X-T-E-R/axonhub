@@ -17,10 +17,12 @@ export interface ResolvedPortalDownload extends PortalDownloadLink {
 export type PortalOSTarget = 'windows' | 'macos' | 'linux' | 'android';
 export type PortalLabGroup = 'ren-group' | 'cao-group';
 export type ModelGroupMode = 'family' | 'flat';
-export type ModelAccessFilter = 'all' | 'api_allowed' | 'codex_harness' | 'special';
+export type PortalHarnessSurface = 'kiki' | 'codex' | 'other_harness' | 'api';
+export type ModelAccessFilter = 'all' | PortalHarnessSurface | 'special';
 export type ModelAccessTier =
   | 'api_allowed'
   | 'codex_harness'
+  | 'other_harness'
   | 'kiki_only'
   | 'internal_auto'
   | 'cloud_media';
@@ -49,6 +51,7 @@ export type ModelSeriesGroupKey =
 
 export interface ModelAccessPolicy {
   accessTier: ModelAccessTier;
+  supportedSurfaces: PortalHarnessSurface[];
   badgeKey: string;
   shortLabelKey: string;
 }
@@ -602,9 +605,12 @@ export function isSpecialOrGenerativeSeries(item: PortalSeriesQuota, modelMap?: 
 }
 
 /**
- * Operational external-access policy derived from live AxonHub `apiFormats` / `type`
- * and pool risk rules (wire formats themselves are NEVER guessed here — they come
- * strictly from live `apiFormats`).
+ * Operational client & harness access policy derived from live AxonHub `apiFormats` / `type`
+ * and upstream channel risk-control boundaries:
+ * - `['kiki']` (`kiki_only`): `gemini-4-*`, `claude-opus-5-5` (AGY high-risk-control pool; zero external harness/API)
+ * - `['kiki', 'codex']` (`codex_harness`): `gpt-6.2-sol`, `gpt-6-luna` (Responses pool; Kiki + OpenAI Codex)
+ * - `['kiki', 'other_harness']` (`other_harness`): `swe-2.1`, `k3.1-pro` (independent SWE/Kimi channels; Kiki + Claude Code/DSH/OpenCode, no batch API)
+ * - `['kiki', 'other_harness', 'api']` (`api_allowed`): `deepseek-v4.1-flash` (commercial channel; Kiki + Other Harnesses + Open API)
  */
 export function deriveModelAccessPolicy(
   modelIdOrPatterns: string | string[],
@@ -623,6 +629,7 @@ export function deriveModelAccessPolicy(
   ) {
     return {
       accessTier: 'internal_auto',
+      supportedSurfaces: [],
       badgeKey: 'portal.accessPolicy.internalAuto',
       shortLabelKey: 'portal.accessPolicy.internalAutoShort',
     };
@@ -635,6 +642,7 @@ export function deriveModelAccessPolicy(
   ) {
     return {
       accessTier: 'cloud_media',
+      supportedSurfaces: [],
       badgeKey: 'portal.accessPolicy.cloudMedia',
       shortLabelKey: 'portal.accessPolicy.cloudMediaShort',
     };
@@ -642,6 +650,7 @@ export function deriveModelAccessPolicy(
   if (/deepseek/.test(joined)) {
     return {
       accessTier: 'api_allowed',
+      supportedSurfaces: ['kiki', 'other_harness', 'api'],
       badgeKey: 'portal.accessPolicy.apiAllowed',
       shortLabelKey: 'portal.accessPolicy.apiAllowedShort',
     };
@@ -649,15 +658,29 @@ export function deriveModelAccessPolicy(
   if (/(?:^|[\s,/])(?:gpt[-_]|codex[-_])|openai/.test(joined)) {
     return {
       accessTier: 'codex_harness',
+      supportedSurfaces: ['kiki', 'codex'],
       badgeKey: 'portal.accessPolicy.codexHarness',
       shortLabelKey: 'portal.accessPolicy.codexHarnessShort',
     };
   }
+  if (/(?:^|[\s,/])(?:swe[-_.]|devin\/swe[-_.]|k3(?:\.|[-_\s]|$)|kimi)/.test(joined)) {
+    return {
+      accessTier: 'other_harness',
+      supportedSurfaces: ['kiki', 'other_harness'],
+      badgeKey: 'portal.accessPolicy.otherHarness',
+      shortLabelKey: 'portal.accessPolicy.otherHarnessShort',
+    };
+  }
   return {
     accessTier: 'kiki_only',
+    supportedSurfaces: ['kiki'],
     badgeKey: 'portal.accessPolicy.kikiOnly',
     shortLabelKey: 'portal.accessPolicy.kikiOnlyShort',
   };
+}
+
+export function modelSupportsSurface(policy: ModelAccessPolicy, surface: PortalHarnessSurface): boolean {
+  return policy.supportedSurfaces.includes(surface);
 }
 
 /**

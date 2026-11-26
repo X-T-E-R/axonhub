@@ -1426,3 +1426,167 @@ func TestLabPortal_SWE21SeriesCatalog(t *testing.T) {
 	require.Contains(t, resp.Data.PoolQuotas[0].ExpectedQuota, "限时提供至 2026-12-19")
 	require.NotContains(t, resp.Data.PoolQuotas[0].ExpectedQuota, "一个月")
 }
+
+func TestLabPortal_BugFeedbackRedactionIsolationAndAdminReply(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := enttest.NewEntClient(t, "sqlite3", "file:lab-feedback-"+uuid.NewString()+"?mode=memory&_fk=1")
+	defer db.Close()
+
+	ctx := authz.WithTestBypass(ent.NewContext(t.Context(), db))
+	cache := xcache.Config{Mode: xcache.ModeMemory}
+	system := biz.NewSystemService(biz.SystemServiceParams{Ent: db, CacheConfig: cache})
+	db.System.Create().SetKey(biz.SystemKeySecretKey).SetValue("lab-feedback-jwt-secret").SaveX(ctx)
+	users := biz.NewUserService(biz.UserServiceParams{Ent: db, CacheConfig: cache})
+	projects := biz.NewProjectService(biz.ProjectServiceParams{Ent: db, CacheConfig: cache})
+	keys := biz.NewAPIKeyService(biz.APIKeyServiceParams{Ent: db, CacheConfig: cache, ProjectService: projects, KeyPrefix: "ah"})
+	defer keys.Stop()
+	auth := biz.NewAuthService(biz.AuthServiceParams{Ent: db, SystemService: system, UserService: users, APIKeyService: keys})
+
+	owner := db.User.Create().
+		SetEmail("admin@zjuam.art").
+		SetPassword("unused").
+		SetFirstName("Admin").
+		SetLastName("Lab").
+		SetIsOwner(true).
+		SaveX(ctx)
+	memberA := db.User.Create().
+		SetEmail("alice@zju.edu.cn").
+		SetPassword("unused").
+		SetFirstName("敏").
+		SetLastName("张").
+		SetCohort("ren-group").
+		SetAccessMode(user.AccessModePortal).
+		SaveX(ctx)
+	memberB := db.User.Create().
+		SetEmail("bob@zju.edu.cn").
+		SetPassword("unused").
+		SetFirstName("强").
+		SetLastName("李").
+		SetCohort("cao-group").
+		SetAccessMode(user.AccessModePortal).
+		SaveX(ctx)
+
+	portal := biz.NewPortalService(biz.PortalServiceParams{
+		Ent: db, Keys: keys, System: system, Auth: auth, Users: users,
+	})
+	fbHandlers := NewPortalFeedbackHandlers(PortalFeedbackHandlersParams{PortalService: portal})
+
+	router := gin.New()
+	router.Use(middleware.WithEntClient(db))
+	router.POST("/portal/feedback", middleware.WithJWTAuth(auth), fbHandlers.Submit)
+	router.GET("/portal/feedback", middleware.WithJWTAuth(auth), fbHandlers.ListMine)
+	adminGroup := router.Group("/admin", middleware.WithJWTAuth(auth), middleware.WithLegacyUser(), middleware.WithProjectID())
+	adminGroup.GET("/portal/feedback", fbHandlers.AdminList)
+	adminGroup.PATCH("/portal/feedback/:id", fbHandlers.AdminUpdate)
+
+	tokOwner, err := auth.GenerateJWTToken(ctx, owner)
+	require.NoError(t, err)
+	tokA, err := auth.GenerateJWTToken(ctx, memberA)
+	require.NoError(t, err)
+	tokB, err := auth.GenerateJWTToken(ctx, memberB)
+	require.NoError(t, err)
+
+	// 1. Unauthenticated requests are rejected with 401
+	unauthRec := httptest.NewRecorder()
+	router.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodGet, "/portal/feedback", nil))
+	require.Equal(t, http.StatusUnauthorized, unauthRec.Code)
+
+	// 2. Member A submits feedback containing live ah-, sk-, and subscription token secrets -> auto-redacted!
+	bodyA, _ := json.Marshal(map[string]any{
+		"category": "codex_harness",
+		"content":  "Windows 11 打开 Codex 报错 401，我的配置 token 填了 ah-secretpersonalkey123456 和 sk-upstream9876543210 以及 https://kiki.zjuam.art/api/sub/0123456789abcdef0123456789abcdef.tgz",
+		"contact":  "wx_alice_ah-leakedkey99999999",
+	})
+	reqA := httptest.NewRequest(http.MethodPost, "/portal/feedback", bytes.NewReader(bodyA))
+	reqA.Header.Set("Content-Type", "application/json")
+	reqA.Header.Set("Authorization", "Bearer "+tokA)
+	recA := httptest.NewRecorder()
+	router.ServeHTTP(recA, reqA)
+	require.Equal(t, http.StatusCreated, recA.Code, recA.Body.String())
+
+	var createdA struct {
+		Item biz.PortalFeedbackItem `json:"item"`
+	}
+	require.NoError(t, json.Unmarshal(recA.Body.Bytes(), &createdA))
+	require.NotEmpty(t, createdA.Item.ID)
+	require.Equal(t, "open", createdA.Item.Status)
+	require.Equal(t, "张敏", createdA.Item.UserName)
+	require.Equal(t, "ren-group", createdA.Item.Cohort)
+	require.Contains(t, createdA.Item.Content, "ah-[REDACTED]")
+	require.Contains(t, createdA.Item.Content, "sk-[REDACTED]")
+	require.Contains(t, createdA.Item.Content, "/api/sub/[REDACTED].tgz")
+	require.NotContains(t, createdA.Item.Content, "ah-secretpersonalkey123456")
+	require.NotContains(t, createdA.Item.Content, "sk-upstream9876543210")
+	require.Contains(t, createdA.Item.Contact, "ah-[REDACTED]")
+	require.NotContains(t, createdA.Item.Contact, "ah-leakedkey99999999")
+
+	// 3. Member B submits feedback; verify strict cross-user isolation on GET /portal/feedback
+	time.Sleep(5 * time.Millisecond)
+	bodyB, _ := json.Marshal(map[string]any{
+		"category": "suggestion",
+		"content":  "希望技能架增加更多 LaTeX 期刊模板支持！",
+		"contact":  "李强",
+	})
+	reqB := httptest.NewRequest(http.MethodPost, "/portal/feedback", bytes.NewReader(bodyB))
+	reqB.Header.Set("Content-Type", "application/json")
+	reqB.Header.Set("Authorization", "Bearer "+tokB)
+	recB := httptest.NewRecorder()
+	router.ServeHTTP(recB, reqB)
+	require.Equal(t, http.StatusCreated, recB.Code, recB.Body.String())
+
+	listBReq := httptest.NewRequest(http.MethodGet, "/portal/feedback", nil)
+	listBReq.Header.Set("Authorization", "Bearer "+tokB)
+	listBRec := httptest.NewRecorder()
+	router.ServeHTTP(listBRec, listBReq)
+	require.Equal(t, http.StatusOK, listBRec.Code)
+	require.NotContains(t, listBRec.Body.String(), "alice@zju.edu.cn")
+	require.NotContains(t, listBRec.Body.String(), createdA.Item.ID)
+	require.Contains(t, listBRec.Body.String(), "LaTeX")
+
+	// 4. Portal member cannot access /admin/portal/feedback
+	forbidReq := httptest.NewRequest(http.MethodGet, "/admin/portal/feedback", nil)
+	forbidReq.Header.Set("Authorization", "Bearer "+tokA)
+	forbidRec := httptest.NewRecorder()
+	router.ServeHTTP(forbidRec, forbidReq)
+	require.Equal(t, http.StatusForbidden, forbidRec.Code)
+
+	// 5. Owner lists all feedback (newest first) and resolves Member A's item with an adminReply
+	adminListReq := httptest.NewRequest(http.MethodGet, "/admin/portal/feedback", nil)
+	adminListReq.Header.Set("Authorization", "Bearer "+tokOwner)
+	adminListRec := httptest.NewRecorder()
+	router.ServeHTTP(adminListRec, adminListReq)
+	require.Equal(t, http.StatusOK, adminListRec.Code, adminListRec.Body.String())
+
+	var adminListed struct {
+		Items []biz.PortalFeedbackItem `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(adminListRec.Body.Bytes(), &adminListed))
+	require.Len(t, adminListed.Items, 2)
+	require.Equal(t, memberB.ID, adminListed.Items[0].UserID, "newest feedback should appear first")
+	require.Equal(t, memberA.ID, adminListed.Items[1].UserID)
+
+	patchBody, _ := json.Marshal(map[string]any{
+		"status":     "resolved",
+		"adminReply": "已帮你确认：请检查是否把 config.toml 放进了全局 ~/.codex/ 目录。",
+	})
+	patchReq := httptest.NewRequest(http.MethodPatch, "/admin/portal/feedback/"+createdA.Item.ID, bytes.NewReader(patchBody))
+	patchReq.Header.Set("Content-Type", "application/json")
+	patchReq.Header.Set("Authorization", "Bearer "+tokOwner)
+	patchRec := httptest.NewRecorder()
+	router.ServeHTTP(patchRec, patchReq)
+	require.Equal(t, http.StatusOK, patchRec.Code, patchRec.Body.String())
+
+	// Member A immediately sees resolved status and adminReply
+	listAReq := httptest.NewRequest(http.MethodGet, "/portal/feedback", nil)
+	listAReq.Header.Set("Authorization", "Bearer "+tokA)
+	listARec := httptest.NewRecorder()
+	router.ServeHTTP(listARec, listAReq)
+	require.Equal(t, http.StatusOK, listARec.Code)
+	var mineA struct {
+		Items []biz.PortalFeedbackItem `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(listARec.Body.Bytes(), &mineA))
+	require.Len(t, mineA.Items, 1)
+	require.Equal(t, "resolved", mineA.Items[0].Status)
+	require.Contains(t, mineA.Items[0].AdminReply, "全局 ~/.codex/ 目录")
+}

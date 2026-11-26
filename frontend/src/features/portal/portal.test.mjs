@@ -379,6 +379,7 @@ const {
   formatApiFormatLabels,
   resolveSeriesWireFormatLabels,
   deriveModelAccessPolicy,
+  modelSupportsSurface,
   extractSeriesContextBadge,
   classifySeriesFamily,
   groupModelSeries,
@@ -460,28 +461,68 @@ test('live apiFormats badges, access policy, template safety enforcement, and fa
     ['cloud-media', { id: 'cloud-media', type: 'image_generation', developer: 'lab', apiFormats: ['http/raw'], contextLength: null }],
   ]);
 
-  assert.equal(deriveModelAccessPolicy('deepseek-v4.1-flash', ['openai/chat_completions', 'anthropic/messages'], 'chat').accessTier, 'api_allowed');
-  assert.equal(deriveModelAccessPolicy('gpt-6.2-sol', ['openai/responses'], 'chat').accessTier, 'codex_harness');
-  assert.equal(deriveModelAccessPolicy('gpt-6-luna', ['openai/responses'], 'chat').accessTier, 'codex_harness');
-  assert.equal(deriveModelAccessPolicy('codex-auto-review', ['openai/responses'], 'chat').accessTier, 'codex_harness');
-  assert.equal(deriveModelAccessPolicy('gemini-4-neon', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
-  assert.equal(deriveModelAccessPolicy('gemini-4-carbon', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
-  assert.equal(deriveModelAccessPolicy('gemini-4-hydrogen', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
-  assert.equal(deriveModelAccessPolicy('claude-opus-5-5', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
-  assert.equal(deriveModelAccessPolicy('k3.1-pro', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
-  assert.equal(deriveModelAccessPolicy('swe-2', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
-  assert.equal(deriveModelAccessPolicy('swe-2.1', ['anthropic/messages'], 'chat').accessTier, 'kiki_only');
-  assert.equal(deriveModelAccessPolicy('typesafe/jev', ['typesafe/systemone'], 'chat').accessTier, 'internal_auto');
-  assert.equal(deriveModelAccessPolicy('cloud-media', ['http/raw'], 'image_generation').accessTier, 'cloud_media');
+  const deepseekPolicy = deriveModelAccessPolicy('deepseek-v4.1-flash', ['openai/chat_completions', 'anthropic/messages'], 'chat');
+  assert.equal(deepseekPolicy.accessTier, 'api_allowed');
+  assert.deepEqual(deepseekPolicy.supportedSurfaces, ['kiki', 'other_harness', 'api']);
+  assert.equal(modelSupportsSurface(deepseekPolicy, 'kiki'), true);
+  assert.equal(modelSupportsSurface(deepseekPolicy, 'other_harness'), true);
+  assert.equal(modelSupportsSurface(deepseekPolicy, 'api'), true);
+  assert.equal(modelSupportsSurface(deepseekPolicy, 'codex'), false);
 
-  // Strict 3-tier template policy: Gemini/Claude Opus/Kimi/SWE are Kiki-only ([]), GPT is zju_lab Codex-only, DeepSeek allows translate/Python/curl
+  const solPolicy = deriveModelAccessPolicy('gpt-6.2-sol', ['openai/responses'], 'chat');
+  assert.equal(solPolicy.accessTier, 'codex_harness');
+  assert.deepEqual(solPolicy.supportedSurfaces, ['kiki', 'codex']);
+  assert.deepEqual(deriveModelAccessPolicy('gpt-6-luna', ['openai/responses'], 'chat').supportedSurfaces, ['kiki', 'codex']);
+  assert.deepEqual(deriveModelAccessPolicy('codex-auto-review', ['openai/responses'], 'chat').supportedSurfaces, ['kiki', 'codex']);
+
+  for (const agyModel of ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'claude-opus-5-5']) {
+    const p = deriveModelAccessPolicy(agyModel, ['anthropic/messages'], 'chat');
+    assert.equal(p.accessTier, 'kiki_only', agyModel);
+    assert.deepEqual(p.supportedSurfaces, ['kiki'], agyModel);
+  }
+
+  for (const harnessModel of ['swe-2.1', 'swe-2', 'k3.1-pro']) {
+    const p = deriveModelAccessPolicy(harnessModel, ['anthropic/messages'], 'chat');
+    assert.equal(p.accessTier, 'other_harness', harnessModel);
+    assert.deepEqual(p.supportedSurfaces, ['kiki', 'other_harness'], harnessModel);
+    assert.equal(modelSupportsSurface(p, 'api'), false, harnessModel);
+  }
+
+  const jevPolicy = deriveModelAccessPolicy('typesafe/jev', ['typesafe/systemone'], 'chat');
+  assert.equal(jevPolicy.accessTier, 'internal_auto');
+  assert.deepEqual(jevPolicy.supportedSurfaces, []);
+
+  const mediaPolicy = deriveModelAccessPolicy('cloud-media', ['http/raw'], 'image_generation');
+  assert.equal(mediaPolicy.accessTier, 'cloud_media');
+  assert.deepEqual(mediaPolicy.supportedSurfaces, []);
+
+  // Overlapping surface template policy:
+  // - AGY models (Gemini 4 / Claude Opus 5.5): []
+  // - GPT models: ['codex']
+  // - SWE-2.1 & Kimi K3.1 Pro: ['claude-code-dsh', 'opencode-compatible'] (zero raw chat/curl scripts!)
+  // - DeepSeek V4.1 Flash: ['claude-code-dsh', 'opencode-compatible', 'translate-config', 'chat', 'chat-curl']
   assert.deepEqual(ids({ id: 'gemini-4-neon', type: 'chat', apiFormats: ['anthropic/messages', 'gemini/contents'] }), []);
   assert.deepEqual(ids({ id: 'claude-opus-5-5', type: 'chat', apiFormats: ['anthropic/messages'] }), []);
-  assert.deepEqual(ids({ id: 'swe-2.1', type: 'chat', apiFormats: ['anthropic/messages'] }), []);
-  assert.deepEqual(ids({ id: 'swe-2', type: 'chat', apiFormats: ['anthropic/messages'] }), []);
-  assert.deepEqual(ids({ id: 'k3.1-pro', type: 'chat', apiFormats: ['anthropic/messages'] }), []);
+  assert.deepEqual(ids({ id: 'swe-2.1', type: 'chat', apiFormats: ['anthropic/messages'] }), ['claude-code-dsh', 'opencode-compatible']);
+  assert.deepEqual(ids({ id: 'swe-2', type: 'chat', apiFormats: ['anthropic/messages'] }), ['claude-code-dsh', 'opencode-compatible']);
+  assert.deepEqual(ids({ id: 'k3.1-pro', type: 'chat', apiFormats: ['anthropic/messages'] }), ['claude-code-dsh', 'opencode-compatible']);
   assert.deepEqual(ids({ id: 'gpt-6.2-sol', type: 'chat', apiFormats: ['openai/responses', 'openai/chat_completions'] }), ['codex']);
-  assert.deepEqual(ids({ id: 'deepseek-v4.1-flash', type: 'chat', apiFormats: ['openai/chat_completions'] }), ['translate-config', 'chat', 'chat-curl']);
+  assert.deepEqual(ids({ id: 'deepseek-v4.1-flash', type: 'chat', apiFormats: ['openai/chat_completions'] }), [
+    'claude-code-dsh',
+    'opencode-compatible',
+    'translate-config',
+    'chat',
+    'chat-curl',
+  ]);
+
+  const sweTemplates = accessTemplates({ id: 'swe-2.1', type: 'chat', apiFormats: ['anthropic/messages'] });
+  const sweClaudeCode = sweTemplates[0].code('https://api.zjuam.art', 'swe-2.1', 'ah-real-swe-key');
+  assert.match(sweClaudeCode, /ANTHROPIC_BASE_URL="https:\/\/api\.zjuam\.art"/);
+  assert.match(sweClaudeCode, /ANTHROPIC_AUTH_TOKEN="ah-real-swe-key"/);
+  assert.match(sweClaudeCode, /ANTHROPIC_MODEL="swe-2\.1"/);
+  const sweOpenCode = sweTemplates[1].code('https://api.zjuam.art', 'swe-2.1', 'ah-real-swe-key');
+  assert.match(sweOpenCode, /base_url = "https:\/\/api\.zjuam\.art\/v1"/);
+  assert.match(sweOpenCode, /model = "swe-2\.1"/);
 
   // Verify unified desktop-first zju_lab Codex config.toml & env helpers
   const codexTpl = accessTemplates({ id: 'gpt-6.2-sol', type: 'chat', apiFormats: ['openai/responses'] })[0];
@@ -750,11 +791,11 @@ test('root branding, auth portal-path isolation, command menu, signup reminder, 
   assert.doesNotMatch(ledgerSource, /gemini-4-neon|gpt-6\.2-sol|deepseek-v4\.1-flash/, 'PoolQuotaLedger must be 100% data-driven with zero hardcoded models');
   assert.match(ledgerSource, /barWindows\.length > 0/, 'QuotaWindowBars must only render when real rolling windows exist');
 
-  // Ensure zero stale legacy guide slugs or Claude Code ANTHROPIC_BASE_URL templates remain in portal features
-  for (const file of ['overview.tsx', 'onboarding-spine.tsx', 'portal-tips-panel.tsx', 'models.tsx', 'quick-start.tsx', 'keys.tsx', 'templates.ts']) {
+  // Ensure zero stale legacy guide slugs, private repo names, or UI emojis remain in portal features
+  for (const file of ['overview.tsx', 'onboarding-spine.tsx', 'portal-tips-panel.tsx', 'models.tsx', 'quick-start.tsx', 'keys.tsx', 'templates.ts', 'feedback-dialog.tsx']) {
     const content = readFileSync(join(sourceRoot, 'features/portal', file), 'utf8');
     assert.doesNotMatch(content, /external-harness-and-safety|wechat-kiki-assistant/, `${file} must use new decoupled guide slugs`);
-    assert.doesNotMatch(content, /ANTHROPIC_BASE_URL|my-little-codex/i, `${file} must not leak deprecated templates or private repo names`);
+    assert.doesNotMatch(content, /my-little-codex/i, `${file} must not leak private repo names`);
     assert.doesNotMatch(content, /\p{Extended_Pictographic}/u, `${file} must contain zero UI emojis`);
   }
 
@@ -828,7 +869,7 @@ test('live AxonHub type="unknown" and generic OpenAI 10-format channels classify
   assert.equal(deriveModelAccessPolicy('deepseek-v4.1-flash', genericOpenAI10, 'unknown').accessTier, 'api_allowed');
   assert.deepEqual(
     accessTemplates({ id: 'deepseek-v4.1-flash', type: 'unknown', apiFormats: genericOpenAI10 }).map((t) => t.id),
-    ['translate-config', 'chat', 'chat-curl']
+    ['claude-code-dsh', 'opencode-compatible', 'translate-config', 'chat', 'chat-curl']
   );
 
   assert.equal(deriveModelAccessPolicy('typesafe/jev', genericOpenAI10, 'unknown').accessTier, 'internal_auto');

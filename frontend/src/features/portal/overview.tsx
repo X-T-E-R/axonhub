@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { ArrowRight, ArrowUpRight, Bell, Layers } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bell, Layers, MessageSquareWarning } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
@@ -17,6 +17,7 @@ import {
   usePortalQuery,
 } from './data';
 import { PortalEmpty, PortalError, usePortalGroup } from './layout';
+import { usePortalFeedback } from './feedback-dialog';
 import { OnboardingSpine } from './onboarding-spine';
 import { PortalTipsPanel } from './portal-tips-panel';
 import { SkillsSpotlight } from './skills-spotlight';
@@ -56,6 +57,7 @@ export function KeyQuota({ item }: { item: PortalKey }) {
 
 export default function PortalOverview() {
   const { t } = useTranslation();
+  const { openFeedback } = usePortalFeedback();
   const group = usePortalGroup();
 
   const content = usePortalQuery<{ content: PortalContent }>('content', CONTENT_QUERY);
@@ -176,6 +178,26 @@ export default function PortalOverview() {
           </Link>
         </Button>
       </section>
+
+      {/* Section 4 (Quiet Bug & Feedback Entry Strip): Opens Global Feedback Sheet */}
+      <div
+        data-testid='overview-feedback-bar'
+        className='border-border/65 flex flex-wrap items-center justify-between gap-2 border-t pt-4 text-xs sm:text-sm'
+      >
+        <span className='text-muted-foreground flex items-center gap-2'>
+          <MessageSquareWarning className='text-primary size-4 shrink-0' aria-hidden='true' />
+          <span>{t('portal.feedback.overviewPrompt')}</span>
+        </span>
+        <button
+          type='button'
+          data-testid='overview-feedback-trigger'
+          onClick={() => openFeedback()}
+          className='text-primary inline-flex min-h-8 items-center gap-1 font-medium underline-offset-4 hover:underline'
+        >
+          <span>{t('portal.feedback.overviewCta')}</span>
+          <ArrowRight className='size-3.5' aria-hidden='true' />
+        </button>
+      </div>
     </div>
   );
 }

@@ -550,6 +550,16 @@ func TestPortalContent_NoUpstreamCodenameAndMacOSGUIInstruction(t *testing.T) {
 	whyGuide := guideBySlug["why-kiki-and-rules"].Markdown
 	require.Contains(t, whyGuide, "`swe-2.1`")
 	require.Contains(t, whyGuide, "`deepseek-v4.1-flash`")
+	require.Contains(t, whyGuide, "AGY")
+	require.Contains(t, whyGuide, "Claude Code")
+	require.Contains(t, whyGuide, "DSH")
+
+	harnessGuide := guideBySlug["translation-and-api"]
+	require.Contains(t, harnessGuide.Title, "其他 Harness")
+	require.Contains(t, harnessGuide.Markdown, "ANTHROPIC_BASE_URL")
+	require.Contains(t, harnessGuide.Markdown, "ANTHROPIC_AUTH_TOKEN")
+	require.Contains(t, harnessGuide.Markdown, "`swe-2.1`")
+	require.Contains(t, harnessGuide.Markdown, "OpenCode")
 
 	// ValidatePortalSettings must pass on defaults cleanly.
 	require.NoError(t, ValidatePortalSettings(objects.PortalSettings{

@@ -28,6 +28,7 @@ import {
   annotatePortalSeries,
   classifySeriesFamily,
   deriveModelAccessPolicy,
+  modelSupportsSurface,
   resolveSeriesRawApiFormats,
   type ModelAccessFilter,
   type ModelGroupMode,
@@ -49,8 +50,10 @@ const GROUP_MODES: { id: ModelGroupMode; labelKey: string }[] = [
 ];
 const ACCESS_FILTERS: { id: ModelAccessFilter; labelKey: string }[] = [
   { id: 'all', labelKey: 'portal.accessFilterAll' },
-  { id: 'codex_harness', labelKey: 'portal.capabilityCodexHarness' },
-  { id: 'api_allowed', labelKey: 'portal.capabilityApiAllowed' },
+  { id: 'kiki', labelKey: 'portal.accessFilterKiki' },
+  { id: 'codex', labelKey: 'portal.accessFilterCodex' },
+  { id: 'other_harness', labelKey: 'portal.accessFilterOtherHarness' },
+  { id: 'api', labelKey: 'portal.accessFilterApi' },
   { id: 'special', labelKey: 'portal.accessFilterSpecial' },
 ];
 
@@ -149,12 +152,14 @@ export default function PortalModels() {
     return allSeries.filter((item) => {
       if (statusFilter !== 'all' && item.availability !== statusFilter) return false;
       if (accessFilter !== 'all') {
-        const rawFormats = resolveSeriesRawApiFormats(item, modelMap);
-        const firstType = item.models.map((mid) => modelMap.get(mid)?.type).find(Boolean);
-        const policy = deriveModelAccessPolicy([item.slug, ...item.models], rawFormats, firstType);
-        if (accessFilter === 'api_allowed' && policy.accessTier !== 'api_allowed') return false;
-        if (accessFilter === 'codex_harness' && policy.accessTier !== 'codex_harness') return false;
-        if (accessFilter === 'special' && classifySeriesFamily(item, modelMap) !== 'special') return false;
+        if (accessFilter === 'special') {
+          if (classifySeriesFamily(item, modelMap) !== 'special') return false;
+        } else {
+          const rawFormats = resolveSeriesRawApiFormats(item, modelMap);
+          const firstType = item.models.map((mid) => modelMap.get(mid)?.type).find(Boolean);
+          const policy = deriveModelAccessPolicy([item.slug, ...item.models], rawFormats, firstType);
+          if (!modelSupportsSurface(policy, accessFilter)) return false;
+        }
       }
       if (!q) return true;
       const haystack = `${item.title} ${item.subtitle} ${item.badge} ${item.whenToUse} ${item.expectedQuota} ${item.models.join(' ')}`.toLowerCase();
@@ -279,6 +284,7 @@ export default function PortalModels() {
                   type='button'
                   role='tab'
                   aria-selected={active}
+                  data-testid={`access-filter-${flt.id}`}
                   onClick={() => setAccessFilter(flt.id)}
                   className={cn(
                     'min-h-8 rounded-full border px-3 text-xs font-medium transition-colors',

@@ -47,10 +47,11 @@ type Handlers struct {
 	Diagnostics    *api.DiagnosticsHandlers
 	RawHTTP        *api.RawHTTPHandlers
 	Cluster        *api.ClusterHandlers       `optional:"true"`
-	PortalSub      *api.PortalSubHandlers     `optional:"true"`
-	PortalSkills   *api.PortalSkillsHandlers  `optional:"true"`
-	KikiTelemetry  *api.KikiTelemetryHandlers `optional:"true"`
-	KikiQuota      *api.KikiQuotaHandlers     `optional:"true"`
+	PortalSub      *api.PortalSubHandlers      `optional:"true"`
+	PortalSkills   *api.PortalSkillsHandlers   `optional:"true"`
+	PortalFeedback *api.PortalFeedbackHandlers `optional:"true"`
+	KikiTelemetry  *api.KikiTelemetryHandlers  `optional:"true"`
+	KikiQuota      *api.KikiQuotaHandlers      `optional:"true"`
 }
 
 type Services struct {
@@ -174,6 +175,24 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 		c.Header("Cache-Control", "no-store")
 		handlers.PortalGraphql.Graphql.ServeHTTP(c.Writer, c.Request)
 	})
+	if handlers.PortalFeedback != nil {
+		feedbackWriteLimiter := middleware.NewIPRateLimiter(0.2, 8) // 8 burst, 12/min refill
+		feedbackReadLimiter := middleware.NewIPRateLimiter(2, 30)   // 30 burst, 120/min refill
+		server.POST(
+			"/portal/feedback",
+			middleware.WithJWTAuth(services.AuthService),
+			middleware.WithIPRateLimit(feedbackWriteLimiter),
+			middleware.WithTimeout(server.Config.RequestTimeout),
+			handlers.PortalFeedback.Submit,
+		)
+		server.GET(
+			"/portal/feedback",
+			middleware.WithJWTAuth(services.AuthService),
+			middleware.WithIPRateLimit(feedbackReadLimiter),
+			middleware.WithTimeout(server.Config.RequestTimeout),
+			handlers.PortalFeedback.ListMine,
+		)
+	}
 
 	adminGroup := server.Group("/admin", middleware.WithJWTAuth(services.AuthService), middleware.WithLegacyUser(), middleware.WithProjectID())
 	// 管理员路由 - 使用 JWT 认证
@@ -250,6 +269,22 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 			middleware.WithTimeout(server.Config.RequestTimeout),
 			handlers.RequestPreview.PreviewRequest,
 		)
+
+		if handlers.PortalFeedback != nil {
+			feedbackAdminLimiter := middleware.NewIPRateLimiter(2, 40)
+			adminGroup.GET(
+				"/portal/feedback",
+				middleware.WithIPRateLimit(feedbackAdminLimiter),
+				middleware.WithTimeout(server.Config.RequestTimeout),
+				handlers.PortalFeedback.AdminList,
+			)
+			adminGroup.PATCH(
+				"/portal/feedback/:id",
+				middleware.WithIPRateLimit(feedbackAdminLimiter),
+				middleware.WithTimeout(server.Config.RequestTimeout),
+				handlers.PortalFeedback.AdminUpdate,
+			)
+		}
 
 		handlers.Management.RegisterAdminRoutes(adminGroup)
 	}

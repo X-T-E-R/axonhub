@@ -12,8 +12,10 @@ import {
   resolveSeriesRawApiFormats,
   resolveSeriesWireFormatLabels,
   toQuotaBarWindows,
+  type ModelAccessPolicy,
   type ModelAccessTier,
   type ModelGroupMode,
+  type PortalHarnessSurface,
 } from './portal-helpers';
 
 interface PoolQuotaLedgerProps {
@@ -61,11 +63,62 @@ const ACCESS_TIER_CHIP_CLASS: Record<ModelAccessTier, string> = {
   api_allowed:
     'border-emerald-700/25 bg-emerald-500/10 text-emerald-900 dark:border-emerald-400/30 dark:text-emerald-300',
   codex_harness: 'border-primary/30 bg-primary/10 text-foreground',
+  other_harness: 'border-stone-500/35 bg-stone-500/10 text-foreground',
   kiki_only:
     'border-amber-700/25 bg-amber-500/10 text-amber-900 dark:border-amber-400/30 dark:text-amber-300',
   internal_auto: 'border-border/80 bg-secondary/75 text-muted-foreground',
   cloud_media: 'border-primary/30 bg-primary/10 text-foreground',
 };
+
+const SURFACE_BADGE_META: Record<PortalHarnessSurface, { labelKey: string; chipClass: string }> = {
+  kiki: {
+    labelKey: 'portal.surfaceBadge.kiki',
+    chipClass: 'border-border/85 bg-secondary/75 text-foreground',
+  },
+  codex: {
+    labelKey: 'portal.surfaceBadge.codex',
+    chipClass: 'border-primary/35 bg-primary/10 text-foreground',
+  },
+  other_harness: {
+    labelKey: 'portal.surfaceBadge.otherHarness',
+    chipClass: 'border-stone-500/35 bg-stone-500/12 text-foreground',
+  },
+  api: {
+    labelKey: 'portal.surfaceBadge.api',
+    chipClass:
+      'border-emerald-700/25 bg-emerald-500/10 text-emerald-900 dark:border-emerald-400/30 dark:text-emerald-300',
+  },
+};
+
+export function ModelSurfaceChips({ policy }: { policy: ModelAccessPolicy }) {
+  const { t } = useTranslation();
+  if (policy.accessTier === 'kiki_only' || policy.supportedSurfaces.length === 0) {
+    return (
+      <span
+        data-testid={`series-policy-${policy.accessTier}`}
+        className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', ACCESS_TIER_CHIP_CLASS[policy.accessTier])}
+      >
+        {t(policy.badgeKey)}
+      </span>
+    );
+  }
+  return (
+    <>
+      {policy.supportedSurfaces.map((surface) => {
+        const meta = SURFACE_BADGE_META[surface];
+        return (
+          <span
+            key={surface}
+            data-testid={`series-surface-${surface}`}
+            className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', meta.chipClass)}
+          >
+            {t(meta.labelKey)}
+          </span>
+        );
+      })}
+    </>
+  );
+}
 
 function SeriesRow({
   item,
@@ -150,12 +203,7 @@ function SeriesRow({
               {fmtLabel}
             </span>
           ))}
-          <span
-            data-testid={`series-policy-${policy.accessTier}`}
-            className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', ACCESS_TIER_CHIP_CLASS[policy.accessTier])}
-          >
-            {t(policy.badgeKey)}
-          </span>
+          <ModelSurfaceChips policy={policy} />
         </div>
 
         {item.whenToUse && (

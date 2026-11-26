@@ -23,6 +23,10 @@ const proxyConfig = {
     target: process.env.VITE_API_URL || 'http://localhost:8090',
     changeOrigin: true,
   },
+  '/portal/feedback': {
+    target: process.env.VITE_API_URL || 'http://localhost:8090',
+    changeOrigin: true,
+  },
   '/admin': {
     target: process.env.VITE_API_URL || 'http://localhost:8090',
     changeOrigin: true,
