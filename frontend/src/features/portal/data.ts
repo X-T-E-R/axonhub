@@ -231,6 +231,9 @@ export interface KikiLatestRelease {
   publishedAt: string;
   releaseUrl: string;
   assets: Record<string, string>;
+  specialEdition?: boolean;
+  editionLabel?: string;
+  specialTargets?: Record<string, string>;
 }
 
 export async function fetchPublicSkillsIndex(): Promise<PortalSkillItem[]> {
@@ -244,7 +247,7 @@ export async function fetchPublicSkillsIndex(): Promise<PortalSkillItem[]> {
 
 export async function fetchLatestKikiRelease(): Promise<KikiLatestRelease | null> {
   try {
-    const response = await fetch('/api/kiki/latest', { cache: 'no-store' });
+    const response = await fetch('/api/kiki/latest-release', { cache: 'no-store' });
     if (!response.ok) return null;
     const data = (await response.json()) as Partial<KikiLatestRelease>;
     if (!data || (!data.version && !data.tag && !data.assets)) return null;
@@ -255,6 +258,9 @@ export async function fetchLatestKikiRelease(): Promise<KikiLatestRelease | null
       publishedAt: data.publishedAt || '',
       releaseUrl: data.releaseUrl || 'https://github.com/X-T-E-R/kiki/releases',
       assets: data.assets && typeof data.assets === 'object' ? data.assets : {},
+      specialEdition: data.specialEdition === true,
+      editionLabel: data.editionLabel,
+      specialTargets: data.specialTargets,
     };
   } catch {
     return null;

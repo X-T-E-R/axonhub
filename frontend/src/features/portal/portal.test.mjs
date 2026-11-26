@@ -588,6 +588,30 @@ test('live apiFormats badges, access policy, template safety enforcement, and fa
   assert.equal(cohortLabelKey('lab-core'), 'portal.cohorts.labCore');
 });
 
+test('special edition decorates only ready installers and suppresses only their bundled Git prerequisite', () => {
+  const configured = [
+    { platform: 'windows', label: 'Kiki', url: '/api/kiki/download/windows-x64', note: 'Original' },
+    { platform: 'windows', label: 'Git for Windows', url: 'https://gitforwindows.org/', note: '' },
+    { platform: 'macos', label: 'Kiki Intel', url: '/api/kiki/download/macos-x64', note: '' },
+  ];
+  const latest = { version: 'v0.6.2', specialEdition: true, specialTargets: { 'windows-x64': 'Bundled Git Bash', 'macos-arm64': 'Apple Silicon special' } };
+  for (const entries of [configured, []]) {
+    const windows = resolveOSDownloads(entries, 'windows', latest);
+    assert.equal(windows.length, 1);
+    assert.equal(windows[0].url, '/api/kiki/mirror/windows-x64');
+    assert.equal(windows[0].note, 'Bundled Git Bash');
+    assert.equal(windows[0].fallbackUrl, '/api/kiki/download/windows-x64');
+    assert.equal(windows[0].fallbackKind, 'github-public');
+  }
+  const mac = resolveOSDownloads(configured, 'macos', latest);
+  assert.deepEqual(mac.map((d) => [d.url, d.fallbackKind]), [
+    ['/api/kiki/mirror/macos-arm64', 'github-public'],
+    ['/api/kiki/mirror/macos-x64', 'github'],
+  ]);
+  assert.equal(mac[0].note, 'Apple Silicon special');
+  assert.equal(resolveOSDownloads([], 'windows', { ...latest, specialTargets: { 'macos-arm64': 'Apple Silicon special' } })[1].fallbackKind, 'official');
+});
+
 test('resolveOSDownloads guarantees campus mirror Kiki downloads with GitHub fallback and domestic Git for Windows mirror', () => {
   const latest = {
     tag: 'kiki-v0.6.0-beta.3',

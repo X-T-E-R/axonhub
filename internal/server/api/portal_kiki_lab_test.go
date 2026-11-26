@@ -1185,7 +1185,7 @@ func TestLabPortal_CustomInviteCodeAndPluginArchive(t *testing.T) {
 		router.ServeHTTP(mRec, mReq)
 		require.Equal(t, http.StatusOK, mRec.Code, mirrorPath)
 		require.Equal(t, "application/octet-stream", mRec.Header().Get("Content-Type"))
-		require.Equal(t, "public, max-age=1800", mRec.Header().Get("Cache-Control"))
+		require.Equal(t, "no-store", mRec.Header().Get("Cache-Control")) // The hot directory can change without a restart.
 		require.Equal(t, `attachment; filename="Kiki_0.6.0-beta.4_x64-setup.exe"`, mRec.Header().Get("Content-Disposition"))
 		require.Equal(t, fmt.Sprintf("%d", len(installerPayload)), mRec.Header().Get("Content-Length"))
 		require.Equal(t, installerPayload, mRec.Body.Bytes())

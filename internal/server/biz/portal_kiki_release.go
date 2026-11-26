@@ -32,7 +32,7 @@ var (
 	ErrKikiMirrorAssetUnavailable = errors.New("release binary asset unavailable")
 )
 
-// KikiMirrorStream carries an upstream GitHub Release asset stream and verified headers.
+// KikiMirrorStream carries a local or upstream release asset stream and its verified headers.
 type KikiMirrorStream struct {
 	Body          io.ReadCloser
 	ContentLength int64
@@ -40,15 +40,18 @@ type KikiMirrorStream struct {
 	Filename      string
 }
 
-// KikiReleaseSnapshot represents the latest non-draft GitHub Release of Kiki
-// (preferring the newest published tag, including active 0.6.x beta builds).
+// KikiReleaseSnapshot describes the latest Kiki release and any ready local special-edition targets.
+// Assets and ReleaseURL describe the public GitHub release, independent of local overrides.
 type KikiReleaseSnapshot struct {
-	Tag         string            `json:"tag"`
-	Version     string            `json:"version"`
-	Prerelease  bool              `json:"prerelease"`
-	PublishedAt string            `json:"publishedAt"`
-	ReleaseURL  string            `json:"releaseUrl"`
-	Assets      map[string]string `json:"assets"`
+	Tag            string            `json:"tag"`
+	Version        string            `json:"version"`
+	Prerelease     bool              `json:"prerelease"`
+	PublishedAt    string            `json:"publishedAt"`
+	ReleaseURL     string            `json:"releaseUrl"`
+	Assets         map[string]string `json:"assets"`
+	SpecialEdition bool              `json:"specialEdition,omitempty"`
+	EditionLabel   string            `json:"editionLabel,omitempty"`
+	SpecialTargets map[string]string `json:"specialTargets,omitempty"`
 }
 
 type githubReleaseEntry struct {
@@ -161,11 +164,17 @@ func sanitizeMirrorFilename(rawName, fallbackTarget string) string {
 	return cleaned
 }
 
-// OpenKikiMirrorStream resolves the latest GitHub Release asset for target, validates
-// every redirect hop against the strict GitHub HTTPS allowlist (max 5 redirects),
-// rejects HTML fallback responses, and returns an unbuffered io.ReadCloser for streaming.
+// OpenKikiMirrorStream streams the local override when ready, otherwise the latest
+// GitHub Release asset with strict redirect validation and no HTML fallback.
 func (s *PortalService) OpenKikiMirrorStream(ctx context.Context, target string) (*KikiMirrorStream, int, error) {
-	targetURL, ok := s.ResolveKikiDownloadRedirect(ctx, target)
+	key := strings.ToLower(strings.TrimSpace(target))
+	if !allowedKikiReleaseTargets[key] {
+		return nil, http.StatusNotFound, ErrKikiTargetNotFound
+	}
+	if stream := openKikiSpecialStream(key); stream != nil {
+		return stream, http.StatusOK, nil
+	}
+	targetURL, ok := s.ResolveKikiDownloadRedirect(ctx, key)
 	if !ok {
 		return nil, http.StatusNotFound, ErrKikiTargetNotFound
 	}
@@ -231,46 +240,48 @@ func (s *PortalService) PublicOrigin() string {
 	return s.portalLab.EffectivePublicOrigin()
 }
 
-// LatestKikiRelease returns the cached or freshly synced latest Kiki release from GitHub.
+// LatestKikiRelease layers the live local edition over the public GitHub snapshot.
 func (s *PortalService) LatestKikiRelease(ctx context.Context) (*KikiReleaseSnapshot, error) {
-	return globalKikiReleaseCache.get(ctx)
+	special := currentKikiSpecialRelease()
+	snap, err := globalKikiReleaseCache.get(ctx)
+	if len(special.targets) == 0 {
+		return snap, err
+	}
+	return special.merge(snap), nil
 }
 
-// ResolveKikiDownloadRedirect returns the direct GitHub asset download URL for a
-// canonical target (`windows-x64`, `macos-arm64`, `macos-x64`, `linux-deb`,
-// `linux-appimage`, `linux-cli-x64`, `linux-cli-arm64`, `darwin-cli-arm64`,
-// `darwin-cli-x64`, `android-apk`, plus `.sha256` sidecars). For `*-cli-*` and
-// `*.sha256` targets it never falls back to the HTML Releases page, returning
-// ("", false) when the exact binary or checksum asset is unavailable.
+var allowedKikiReleaseTargets = map[string]bool{
+	"windows-x64":             true,
+	"windows-x64.sha256":      true,
+	"macos-arm64":             true,
+	"macos-arm64.sha256":      true,
+	"macos-x64":               true,
+	"macos-x64.sha256":        true,
+	"linux-deb":               true,
+	"linux-deb.sha256":        true,
+	"linux-appimage":          true,
+	"linux-appimage.sha256":   true,
+	"linux-cli-x64":           true,
+	"linux-cli-x64.sha256":    true,
+	"linux-cli-arm64":         true,
+	"linux-cli-arm64.sha256":  true,
+	"darwin-cli-arm64":        true,
+	"darwin-cli-arm64.sha256": true,
+	"darwin-cli-x64":          true,
+	"darwin-cli-x64.sha256":   true,
+	"android-apk":             true,
+	"android-apk.sha256":      true,
+}
+
+// ResolveKikiDownloadRedirect returns the public GitHub download URL. CLI binaries
+// and checksums require an exact asset and never fall back to the Releases page.
 func (s *PortalService) ResolveKikiDownloadRedirect(ctx context.Context, target string) (string, bool) {
 	key := strings.ToLower(strings.TrimSpace(target))
-	allowedTargets := map[string]bool{
-		"windows-x64":             true,
-		"windows-x64.sha256":      true,
-		"macos-arm64":             true,
-		"macos-arm64.sha256":      true,
-		"macos-x64":               true,
-		"macos-x64.sha256":        true,
-		"linux-deb":               true,
-		"linux-deb.sha256":        true,
-		"linux-appimage":          true,
-		"linux-appimage.sha256":   true,
-		"linux-cli-x64":           true,
-		"linux-cli-x64.sha256":    true,
-		"linux-cli-arm64":         true,
-		"linux-cli-arm64.sha256":  true,
-		"darwin-cli-arm64":        true,
-		"darwin-cli-arm64.sha256": true,
-		"darwin-cli-x64":          true,
-		"darwin-cli-x64.sha256":   true,
-		"android-apk":             true,
-		"android-apk.sha256":      true,
-	}
-	if !allowedTargets[key] {
+	if !allowedKikiReleaseTargets[key] {
 		return "", false
 	}
 	strictBinaryOrChecksum := strings.Contains(key, "-cli-") || strings.HasSuffix(key, ".sha256")
-	snap, err := s.LatestKikiRelease(ctx)
+	snap, err := globalKikiReleaseCache.get(ctx)
 	if err == nil && snap != nil {
 		if direct, ok := snap.Assets[key]; ok && direct != "" {
 			return direct, true

@@ -46,7 +46,7 @@ type Handlers struct {
 	Management     *api.ManagementHandlers
 	Diagnostics    *api.DiagnosticsHandlers
 	RawHTTP        *api.RawHTTPHandlers
-	Cluster        *api.ClusterHandlers       `optional:"true"`
+	Cluster        *api.ClusterHandlers        `optional:"true"`
 	PortalSub      *api.PortalSubHandlers      `optional:"true"`
 	PortalSkills   *api.PortalSkillsHandlers   `optional:"true"`
 	PortalFeedback *api.PortalFeedbackHandlers `optional:"true"`
@@ -139,6 +139,7 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 			publicGroup.GET("/api/plugins/:filename", handlers.PortalSkills.DownloadPlugin)
 			publicGroup.GET("/api/codex/gpt-with-taste.tgz", handlers.PortalSkills.DownloadCodexTasteArchive)
 			publicGroup.GET("/api/kiki/latest", handlers.PortalSkills.LatestKikiRelease)
+			publicGroup.GET("/api/kiki/latest-release", handlers.PortalSkills.LatestKikiRelease)
 			publicGroup.GET("/install.sh", handlers.PortalSkills.RedirectInstallScript)
 		}
 	}

@@ -114,9 +114,9 @@ func (h *PortalSkillsHandlers) DownloadPlugin(c *gin.Context) {
 	c.Data(http.StatusOK, "application/zip", res.Bytes)
 }
 
-// LatestKikiRelease handles GET /api/kiki/latest (cached 5m from GitHub Releases).
+// LatestKikiRelease serves live local release metadata alongside cached GitHub metadata.
 func (h *PortalSkillsHandlers) LatestKikiRelease(c *gin.Context) {
-	c.Header("Cache-Control", "public, max-age=120")
+	c.Header("Cache-Control", "no-store")
 	c.Header("X-Content-Type-Options", "nosniff")
 	snap, err := h.portal.LatestKikiRelease(c.Request.Context())
 	if err != nil || snap == nil {
@@ -148,8 +148,7 @@ func (h *PortalSkillsHandlers) DownloadKikiInstaller(c *gin.Context) {
 }
 
 // MirrorKikiInstaller handles GET /api/kiki/mirror/:target by streaming the verified
-// GitHub Release binary/checksum directly through this server using a fixed 32 KiB buffer
-// (zero full-file RAM buffering, strict GitHub HTTPS host allowlist, max 5 redirects).
+// local or GitHub release asset directly through this server using a fixed 32 KiB buffer.
 func (h *PortalSkillsHandlers) MirrorKikiInstaller(c *gin.Context) {
 	c.Header("X-Content-Type-Options", "nosniff")
 	stream, status, err := h.portal.OpenKikiMirrorStream(c.Request.Context(), c.Param("target"))
@@ -164,7 +163,7 @@ func (h *PortalSkillsHandlers) MirrorKikiInstaller(c *gin.Context) {
 	defer stream.Body.Close()
 
 	_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(30 * time.Minute))
-	c.Header("Cache-Control", "public, max-age=1800")
+	c.Header("Cache-Control", "no-store")
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", stream.Filename))
 	if stream.ContentLength >= 0 {
 		c.Header("Content-Length", strconv.FormatInt(stream.ContentLength, 10))

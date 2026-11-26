@@ -11,7 +11,7 @@ import type { ChannelQuotaWindow } from '@/features/channels/data/schema';
 export interface ResolvedPortalDownload extends PortalDownloadLink {
   isPrimary: boolean;
   fallbackUrl?: string;
-  fallbackKind?: 'github' | 'official';
+  fallbackKind?: 'github' | 'github-public' | 'official';
 }
 
 export type PortalOSTarget = 'windows' | 'macos' | 'linux' | 'android';
@@ -303,7 +303,9 @@ export function resolveOSDownloads(
 ): ResolvedPortalDownload[] {
   if (os === 'android') return [];
   const matched = filterDownloadsByOS(configuredDownloads, os);
-  const versionTag = latestRelease?.version || latestRelease?.tag || '';
+  const specialTargets = latestRelease?.specialTargets;
+  const specialWindows = os === 'windows' && specialTargets?.['windows-x64'] !== undefined;
+  const versionTag = latestRelease?.specialEdition ? '' : latestRelease?.version || latestRelease?.tag || '';
 
   const fallbackByOS: Record<Exclude<PortalOSTarget, 'android'>, ResolvedPortalDownload[]> = {
     windows: [
@@ -359,17 +361,13 @@ export function resolveOSDownloads(
     ],
   };
 
-  if (matched.length === 0) {
-    return fallbackByOS[os];
-  }
-
   const isKikiAsset = (d: PortalDownloadLink) => /\/api\/kiki\/(?:mirror|download)\/|\bkiki\b/i.test(`${d.url} ${d.label}`);
   const hasKikiInstaller = matched.some(isKikiAsset);
 
   const normalizeEntry = (d: PortalDownloadLink): ResolvedPortalDownload => {
     const kikiMatch = d.url.match(/\/api\/kiki\/(?:mirror|download)\/([a-z0-9.-]+)/i);
     if (kikiMatch) {
-      const target = kikiMatch[1];
+      const target = kikiMatch[1].toLowerCase();
       const rawNote = (d.note || '').trim();
       const upgradedNote =
         !rawNote || /^GitHub 最新版/i.test(rawNote)
@@ -408,14 +406,28 @@ export function resolveOSDownloads(
     };
   };
 
-  const annotated: ResolvedPortalDownload[] = matched.map(normalizeEntry);
+  const defaults = fallbackByOS[os];
+  const annotated = matched.map(normalizeEntry);
+  const links = matched.length === 0
+    ? defaults
+    : !hasKikiInstaller
+      ? [...defaults.filter((d) => d.fallbackKind === 'github'), ...annotated]
+      : annotated.sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
 
-  if (!hasKikiInstaller) {
-    const kikiOnlyFallbacks = fallbackByOS[os].filter((f) => f.fallbackKind === 'github');
-    return [...kikiOnlyFallbacks, ...annotated];
-  }
-
-  return annotated.sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
+  // A ready local download must also be available when an older portal config
+  // lists only an external installer or omits one platform variant.
+  const readyMissing = defaults.filter((d) => {
+    const target = d.url.split('/').at(-1) ?? '';
+    return d.fallbackKind === 'github' && specialTargets?.[target] !== undefined && !links.some((link) => link.url === d.url);
+  });
+  return [...readyMissing, ...links]
+    .filter((d) => !specialWindows || d.fallbackKind !== 'official')
+    .map((d) => {
+      if (d.fallbackKind !== 'github') return d;
+      const target = d.url.split('/').at(-1) ?? '';
+      const note = specialTargets?.[target];
+      return note === undefined ? d : { ...d, note, fallbackKind: 'github-public' };
+    });
 }
 
 /**

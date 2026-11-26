@@ -93,7 +93,7 @@ test('create/edit/duplicate use shared endpoint payload and query endpoint echoe
   assert.match(dialog, /setNativeEndpoints\(initialRow.endpoints\)/);
   assert.match(dialog, /getNativeDecisionPreset\(initialRow\)/);
   assert.match(dialog, /getNativeDecisionPreset\(initialRow\)\s*\? \{ endpoints: \[\] \}/);
-  assert.match(dialog, /if \(isNativeDecisionPreset\(selectedProvider\)\) return false/);
+  assert.match(dialog, /if \(isNativeDecisionPreset\(selectedProvider\) \|\| hasCredentialSource\) return false/);
   // Behavioral provider/submit coverage lives in TestNativeDecisionAdminUI:
   // production RHF state, callbacks, mutations and persisted GraphQL reread.
   assert.match(dialog, /credentialsResetRef\.current = true/);

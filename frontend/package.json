@@ -13,6 +13,7 @@
     "format": "prettier --write .",
     "prepare": "husky",
     "knip": "knip",
+    "test": "pnpm test:unit",
     "test:unit": "node --test src/**/*.test.mjs",
     "test:e2e": "../scripts/e2e/e2e-test.sh",
     "test:e2e:headed": "../scripts/e2e/e2e-test.sh --headed",

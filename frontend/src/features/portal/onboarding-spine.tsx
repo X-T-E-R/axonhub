@@ -166,6 +166,8 @@ export function OnboardingSpine({
   const wechatSteps = onboarding?.wechatSteps ?? [];
   const downloads = resolveOSDownloads(onboarding?.downloads ?? [], osTab, latestRelease);
   const latestVersion = latestRelease?.version || latestRelease?.tag || '';
+  const specialEdition = latestRelease?.specialEdition === true;
+  const editionLabel = latestRelease?.editionLabel || t('portal.kikiSpecialEditionLabel');
   const releasesURL = latestRelease?.releaseUrl || DEFAULT_KIKI_RELEASES_URL;
   const subURL = subscription?.subscriptionURL || '';
   const hasLiveSubscription = Boolean(callable && subURL);
@@ -195,7 +197,7 @@ export function OnboardingSpine({
   const wechatGuide = guides.find((g) => g.slug.includes('wechat'));
 
   const osTipKey: Record<PortalOSTarget, string> = {
-    windows: 'portal.osTipWindows',
+    windows: latestRelease?.specialTargets?.['windows-x64'] !== undefined ? 'portal.osTipWindowsSpecial' : 'portal.osTipWindows',
     macos: 'portal.osTipMacOS',
     linux: 'portal.osTipLinux',
     android: 'portal.osTipAndroid',
@@ -557,9 +559,13 @@ export function OnboardingSpine({
                                 >
                                   <span className='bg-primary size-1.5 rounded-full' aria-hidden='true' />
                                   <span>
-                                    {latestVersion
-                                      ? t('portal.kikiLatestSyncedBadge', { version: latestVersion })
-                                      : t('portal.kikiLatestAutoSyncFallback')}
+                                    {specialEdition
+                                      ? latestVersion
+                                        ? t('portal.kikiLatestSpecialBadge', { version: latestVersion, editionLabel })
+                                        : editionLabel
+                                      : latestVersion
+                                        ? t('portal.kikiLatestSyncedBadge', { version: latestVersion })
+                                        : t('portal.kikiLatestAutoSyncFallback')}
                                   </span>
                                 </span>
                                 <a
@@ -618,14 +624,16 @@ export function OnboardingSpine({
                                           target={/^https?:\/\//i.test(dl.fallbackUrl) ? '_blank' : undefined}
                                           rel={/^https?:\/\//i.test(dl.fallbackUrl) ? 'noopener noreferrer' : undefined}
                                           data-testid={
-                                            dl.fallbackKind === 'github' ? 'kiki-github-origin-download' : 'git-official-download'
+                                            dl.fallbackKind === 'official' ? 'git-official-download' : 'kiki-github-origin-download'
                                           }
                                           className='text-muted-foreground hover:text-primary inline-flex min-h-8 items-center gap-0.5 text-xs underline-offset-4 transition-colors hover:underline'
                                         >
                                           <span>
-                                            {dl.fallbackKind === 'github'
-                                              ? t('portal.githubOriginDownload')
-                                              : t('portal.gitOfficialDownload')}
+                                            {dl.fallbackKind === 'github-public'
+                                              ? t('portal.githubPublicEditionDownload')
+                                              : dl.fallbackKind === 'official'
+                                                ? t('portal.gitOfficialDownload')
+                                                : t('portal.githubOriginDownload')}
                                           </span>
                                           <ArrowUpRight className='size-3.5' aria-hidden='true' />
                                         </a>
