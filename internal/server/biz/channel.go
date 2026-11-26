@@ -239,6 +239,7 @@ type ChannelService struct {
 	rawHTTPKeyProviders     sync.Map // channel ID -> *rawHTTPKeyProvider
 
 	enabledChannelsCache *live.Cache[[]*Channel]
+	quotaChannels        atomic.Pointer[[]*Channel]
 	channelNotifier      watcher.Notifier[live.CacheEvent[struct{}]]
 
 	// limiterForgetter is invoked after channel mutations so the orchestrator's
@@ -361,6 +362,7 @@ func (svc *ChannelService) reloadEnabledChannels(ctx context.Context, current []
 	}
 
 	var channels []*Channel
+	var quotaChannels []*Channel
 	var unchanged map[int]*Channel
 	// A placement-only update should not restart unrelated providers.
 	if placementChanged && !lastUpdate.IsZero() && latestUpdatedChannel != nil && !latestUpdatedChannel.UpdatedAt.After(lastUpdate) {
@@ -396,11 +398,16 @@ func (svc *ChannelService) reloadEnabledChannels(ctx context.Context, current []
 			}
 			if previous.RemoteOwner == remoteOwner {
 				channels = append(channels, previous)
+				quotaChannels = append(quotaChannels, previous)
 				continue
 			}
 		}
-		channel, err := svc.buildChannelWithOutbounds(withEffectiveCredentials(c, source))
+		eff := withEffectiveCredentials(c, source)
+		channel, err := svc.buildChannelWithOutbounds(eff)
 		if err != nil {
+			if qch := svc.buildExhaustedQuotaChannel(eff, sourceUpdatedAt); qch != nil {
+				quotaChannels = append(quotaChannels, qch)
+			}
 			log.Warn(ctx, "failed to build channel",
 				log.String("channel", c.Name),
 				log.String("type", c.Type.String()),
@@ -426,12 +433,14 @@ func (svc *ChannelService) reloadEnabledChannels(ctx context.Context, current []
 		svc.preloadModelPrices(ctx, channel)
 
 		channels = append(channels, channel)
+		quotaChannels = append(quotaChannels, channel)
 		if route, ok := rawRoutes[c.ID]; ok {
 			route.provider = channel
 			rawRoutes[c.ID] = route
 		}
 	}
 	svc.rawHTTPRoutes.Store(&rawHTTPRouteSnapshot{routes: rawRoutes})
+	svc.quotaChannels.Store(&quotaChannels)
 
 	log.Info(ctx, "loaded channels", log.Int("count", len(channels)))
 
@@ -532,6 +541,34 @@ func (svc *ChannelService) GetEnabledChannels() []*Channel {
 	return svc.enabledChannelsCache.GetData()
 }
 
+// GetQuotaChannels returns enabled channels eligible for downstream quota
+// exposure, including enabled local-owner channels whose configured API keys
+// are all currently disabled/exhausted (matching non-owner node parity) while
+// keeping GetEnabledChannels strictly routable-only.
+func (svc *ChannelService) GetQuotaChannels() []*Channel {
+	if p := svc.quotaChannels.Load(); p != nil {
+		return *p
+	}
+	return svc.GetEnabledChannels()
+}
+
+func (svc *ChannelService) buildExhaustedQuotaChannel(c *ent.Channel, sourceUpdatedAt time.Time) *Channel {
+	if c == nil || c.Status != channel.StatusEnabled {
+		return nil
+	}
+	if len(c.Credentials.GetAllAPIKeys()) == 0 && !c.Credentials.IsOAuth() {
+		return nil
+	}
+	if IsRawHTTPChannel(c) {
+		if err := ValidateRawHTTPChannel(c.BaseURL, c.SupportedModels, c.Settings); err != nil {
+			return nil
+		}
+	}
+	ch := buildChannel(c, nil)
+	ch.credentialSourceUpdatedAt = sourceUpdatedAt
+	return ch
+}
+
 // GetEnabledChannel returns the enabled channel by id, or nil if not found.
 func (svc *ChannelService) GetEnabledChannel(id int) *Channel {
 	for _, ch := range svc.GetEnabledChannels() {
@@ -544,6 +581,7 @@ func (svc *ChannelService) GetEnabledChannel(id int) *Channel {
 }
 
 func (svc *ChannelService) SetEnabledChannelsForTest(channels []*Channel) {
+	svc.quotaChannels.Store(nil)
 	svc.enabledChannelsCache.Stop()
 
 	svc.enabledChannelsCache = live.NewCache(live.Options[[]*Channel]{

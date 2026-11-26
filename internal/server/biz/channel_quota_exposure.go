@@ -27,7 +27,7 @@ func (svc *ChannelService) AuthorizedQuotaChannels(key *ent.APIKey, filter Chann
 	}
 
 	modelID := strings.TrimSpace(filter.Model)
-	channels := svc.GetEnabledChannels()
+	channels := svc.GetQuotaChannels()
 	out := make([]*Channel, 0, len(channels))
 	for _, ch := range channels {
 		if ch == nil || ch.Channel == nil || ch.Status != channel.StatusEnabled {
@@ -70,7 +70,7 @@ func (svc *ModelService) ModelQuotaChannels(ctx context.Context, key *ent.APIKey
 		}
 	}
 	out := make([]*Channel, 0, len(connected))
-	for _, ch := range svc.channelService.GetEnabledChannels() {
+	for _, ch := range svc.channelService.GetQuotaChannels() {
 		if ch == nil || ch.Channel == nil || ch.Status != channel.StatusEnabled || !KeyAllowsChannel(key, ch.ID, ch.Tags) {
 			continue
 		}

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -414,3 +415,117 @@ func TestQuotaExposure_LegacyOpenRouterCh45FreeTierReadNormalization(t *testing.
 }
 
 func intPtr(value int) *int { return &value }
+
+func TestQuotaRoutes_IncludesAllKeysDisabledRawHTTPChannelWithoutEnablingRouting(t *testing.T) {
+	client := enttest.NewEntClient(t, "sqlite3", "file:quota-exhausted-raw?mode=memory&_fk=1")
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := authz.WithTestBypass(ent.NewContext(context.Background(), client))
+
+	k1 := "tvly-exhausted-key-alpha-0001"
+	k2 := "tvly-exhausted-key-bravo-0002"
+	now := time.Now().UTC()
+	created, err := client.Channel.Create().
+		SetType(channel.TypeOpenai).
+		SetName("Tavily · Raw").
+		SetBaseURL("https://api.tavily.com").
+		SetCredentials(objects.ChannelCredentials{APIKeys: []string{k1, k2}}).
+		SetDisabledAPIKeys([]objects.DisabledAPIKey{
+			{Key: k1, DisabledAt: now, ErrorCode: 432, Reason: "monthly quota exhausted"},
+			{Key: k2, DisabledAt: now, ErrorCode: 432, Reason: "monthly quota exhausted"},
+		}).
+		SetSupportedModels([]string{"tavily-search"}).
+		SetDefaultTestModel("tavily-search").
+		SetSettings(&objects.ChannelSettings{
+			RawHTTP: &objects.ChannelRawHTTP{
+				Enabled:  true,
+				AuthType: "bearer",
+				Resource: "tavily-search",
+			},
+			KeyHealthCheck: &objects.ChannelKeyHealthCheck{
+				KeyMetadata: []objects.ChannelKeyMetadata{
+					{
+						ID:       objects.ChannelAPIKeyFingerprint(k1),
+						Currency: "CREDITS",
+						BalanceSnapshot: &objects.ChannelKeyBalanceSnapshot{
+							CheckedAt: now,
+							Success:   true,
+							Available: boolPtr(false),
+							Used:      floatPtr(1000),
+							Limit:     floatPtr(1000),
+							Remaining: floatPtr(0),
+						},
+					},
+					{
+						ID:       objects.ChannelAPIKeyFingerprint(k2),
+						Currency: "CREDITS",
+						BalanceSnapshot: &objects.ChannelKeyBalanceSnapshot{
+							CheckedAt: now,
+							Success:   true,
+							Available: boolPtr(false),
+							Used:      floatPtr(1000),
+							Limit:     floatPtr(1000),
+							Remaining: floatPtr(0),
+						},
+					},
+				},
+			},
+		}).
+		SetStatus(channel.StatusEnabled).
+		Save(ctx)
+	require.NoError(t, err)
+
+	systemService := biz.NewSystemService(biz.SystemServiceParams{Ent: client, CacheConfig: xcache.Config{Mode: xcache.ModeMemory}})
+	channelService := biz.NewChannelService(biz.ChannelServiceParams{
+		Ent:           client,
+		SystemService: systemService,
+		CacheConfig:   xcache.Config{Mode: xcache.ModeMemory},
+	})
+	t.Cleanup(channelService.Stop)
+	require.Empty(t, channelService.GetEnabledChannels(), "all-disabled channel must remain excluded from live routing")
+	require.Len(t, channelService.GetQuotaChannels(), 1, "all-disabled enabled channel must remain visible to quota exposure")
+
+	apiKey := &ent.APIKey{
+		ID:                     25,
+		ProjectID:              1,
+		Type:                   apikey.TypeUser,
+		Status:                 apikey.StatusEnabled,
+		Scopes:                 []string{"write_requests"},
+		ExposeUpstreamKeyQuota: true,
+		Profiles: &objects.APIKeyProfiles{ActiveProfile: "search", Profiles: []objects.APIKeyProfile{{
+			Name:       "search",
+			ChannelIDs: []int{created.ID},
+			ModelIDs:   []string{"tavily-search"},
+		}}},
+	}
+
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		reqCtx := authz.WithTestBypass(ent.NewContext(context.Background(), client))
+		c.Request = c.Request.WithContext(contexts.WithAPIKey(reqCtx, apiKey))
+		c.Next()
+	})
+	handlers := &OpenAIHandlers{ChannelService: channelService}
+	router.GET("/v1/quotas", handlers.ListQuotas)
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/v1/quotas?channel_id=%d", created.ID), nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var response QuotaExposureResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+	require.True(t, response.Exposed)
+	require.Equal(t, 1, response.Summary.AuthorizedChannels)
+	require.Equal(t, 2, response.Summary.TotalKeys)
+	require.Equal(t, 0, response.Summary.ActiveKeys)
+	require.Len(t, response.Data, 1)
+	require.Equal(t, created.ID, response.Data[0].ChannelID)
+	require.Equal(t, "CREDITS", response.Data[0].QuotaSummary.Currency)
+	require.NotNil(t, response.Data[0].QuotaSummary.TotalRemaining)
+	require.InDelta(t, 0.0, *response.Data[0].QuotaSummary.TotalRemaining, 1e-9)
+	require.NotNil(t, response.Data[0].QuotaSummary.TotalUsed)
+	require.InDelta(t, 2000.0, *response.Data[0].QuotaSummary.TotalUsed, 1e-9)
+	require.NotNil(t, response.Data[0].QuotaSummary.TotalLimit)
+	require.InDelta(t, 2000.0, *response.Data[0].QuotaSummary.TotalLimit, 1e-9)
+	require.NotContains(t, rec.Body.String(), k1)
+	require.NotContains(t, rec.Body.String(), k2)
+}
