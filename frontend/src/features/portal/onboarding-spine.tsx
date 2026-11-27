@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Info,
   KeyRound,
   Link2,
   MessageSquare,
@@ -82,6 +83,24 @@ const OS_TABS: { id: PortalOSTarget; labelKey: string }[] = [
 
 const CODEX_INSTALL_CLI_CMD = 'npm install -g @openai/codex';
 
+const KIKI_STARTER_PROMPTS = [
+  {
+    id: 'paper-compare',
+    titleKey: 'portal.starterPrompts.paperCompareTitle',
+    promptKey: 'portal.starterPrompts.paperComparePrompt',
+  },
+  {
+    id: 'data-table',
+    titleKey: 'portal.starterPrompts.dataTableTitle',
+    promptKey: 'portal.starterPrompts.dataTablePrompt',
+  },
+  {
+    id: 'code-debug',
+    titleKey: 'portal.starterPrompts.codeDebugTitle',
+    promptKey: 'portal.starterPrompts.codeDebugPrompt',
+  },
+] as const;
+
 export function OnboardingSpine({
   projectID,
   callable = true,
@@ -143,11 +162,11 @@ export function OnboardingSpine({
     },
   });
 
-  async function copyValue(field: string, value: string) {
+  async function copyValue(field: string, value: string, successMessage?: string) {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedField(field);
-      toast.success(t('portal.copied'));
+      toast.success(successMessage || t('portal.copied'));
       setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 2000);
     } catch {
       toast.error(t('portal.copyFailed'));
@@ -276,6 +295,10 @@ export function OnboardingSpine({
 
     return (
       <div className='border-border/75 bg-card space-y-3.5 rounded-xl border p-4 sm:p-5'>
+        <p data-testid='kiki-import-sequence-hint' className='text-muted-foreground text-xs leading-relaxed'>
+          {t('portal.importSequenceHint')}
+        </p>
+
         <div className='flex flex-wrap items-center justify-between gap-2.5'>
           <div className='flex flex-wrap items-center gap-2'>
             <Button asChild className='h-10 px-4 text-sm font-medium'>
@@ -644,6 +667,16 @@ export function OnboardingSpine({
                               )
                             )}
 
+                            {(osTab === 'windows' || osTab === 'macos') && (
+                              <p
+                                data-testid='os-gatekeeper-tip'
+                                className='border-border/65 bg-secondary/55 text-foreground/85 inline-flex max-w-full items-start gap-2 rounded-lg border px-3 py-1.5 text-xs leading-snug'
+                              >
+                                <Info className='text-primary mt-0.5 size-3.5 shrink-0' aria-hidden='true' />
+                                <span>{t(osTab === 'windows' ? 'portal.osGatekeeperWindows' : 'portal.osGatekeeperMacOS')}</span>
+                              </p>
+                            )}
+
                             <p className='text-muted-foreground max-w-[46ic] text-xs leading-relaxed'>{t(osTipKey[osTab])}</p>
 
                             {isLinuxHeadless && displayLinuxInstallCmd && (
@@ -698,17 +731,59 @@ export function OnboardingSpine({
                         {/* Step 2: Live One-Click Subscription Card tucked directly into Step 2 */}
                         {idx === 1 && renderKikiSubscriptionCard()}
 
-                        {/* Step 3: Link to full Kiki guide */}
+                        {/* Step 3: Compact copyable starter prompts + link to full Kiki guide */}
                         {idx === 2 && (
-                          <div className='pt-0.5'>
-                            <Link
-                              to='/portal/guides'
-                              search={{ doc: 'kiki-quickstart' }}
-                              className='text-primary inline-flex items-center gap-1 text-xs font-medium underline-offset-4 hover:underline'
+                          <div className='space-y-3 pt-0.5'>
+                            <div
+                              data-testid='kiki-starter-prompts'
+                              className='border-border/75 bg-card overflow-hidden rounded-xl border'
                             >
-                              <span>{t('portal.readKikiFullGuide')}</span>
-                              <ArrowUpRight className='size-3.5' aria-hidden='true' />
-                            </Link>
+                              <div className='border-border/60 bg-secondary/40 text-foreground border-b px-3.5 py-2 text-xs font-medium'>
+                                {t('portal.starterPromptsTitle')}
+                              </div>
+                              <ul className='divide-border/55 divide-y'>
+                                {KIKI_STARTER_PROMPTS.map((item) => {
+                                  const promptText = t(item.promptKey);
+                                  const fieldKey = `starter-${item.id}`;
+                                  const isCopied = copiedField === fieldKey;
+                                  return (
+                                    <li key={item.id} className='flex items-start justify-between gap-3 px-3.5 py-2.5'>
+                                      <div className='min-w-0 space-y-0.5'>
+                                        <p className='text-foreground text-xs font-semibold'>{t(item.titleKey)}</p>
+                                        <p className='text-muted-foreground text-xs leading-relaxed'>{promptText}</p>
+                                      </div>
+                                      <Button
+                                        type='button'
+                                        variant='outline'
+                                        size='sm'
+                                        data-testid={`copy-starter-${item.id}`}
+                                        className='h-8 shrink-0 px-2.5 text-xs'
+                                        onClick={() => void copyValue(fieldKey, promptText, t('portal.starterPromptCopied'))}
+                                      >
+                                        {isCopied ? (
+                                          <Check className='text-primary mr-1 size-3.5' aria-hidden='true' />
+                                        ) : (
+                                          <Copy className='mr-1 size-3.5' aria-hidden='true' />
+                                        )}
+                                        <span>{isCopied ? t('portal.copied') : t('portal.starterPromptCopy')}</span>
+                                      </Button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </div>
+
+                            <div className='flex flex-wrap items-center gap-x-4 gap-y-1 text-xs'>
+                              <Link
+                                to='/portal/guides'
+                                search={{ doc: 'kiki-quickstart' }}
+                                className='text-primary inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline'
+                              >
+                                <span>{t('portal.readKikiFullGuide')}</span>
+                                <ArrowUpRight className='size-3.5' aria-hidden='true' />
+                              </Link>
+                              <span className='text-muted-foreground'>{t('portal.kikiPrereqTroubleshootingHint')}</span>
+                            </div>
                           </div>
                         )}
 

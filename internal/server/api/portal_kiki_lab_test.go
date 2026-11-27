@@ -935,6 +935,169 @@ func TestLabPortal_SkillsShelfAndTelemetry(t *testing.T) {
 	require.LessOrEqual(t, len([]rune(scrubbed)), biz.KikiTelemetryMaxMessageRunes)
 }
 
+func TestLabPortal_TelemetryAgentCoreV2WireCompatibility(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := enttest.NewEntClient(t, "sqlite3", "file:lab-tel-wire-"+uuid.NewString()+"?mode=memory&_fk=1")
+	defer db.Close()
+	ctx := ent.NewContext(authz.WithTestBypass(t.Context()), db)
+	cache := xcache.Config{Mode: xcache.ModeMemory}
+
+	system := biz.NewSystemService(biz.SystemServiceParams{Ent: db, CacheConfig: cache})
+	db.System.Create().SetKey(biz.SystemKeySecretKey).SetValue("lab-tel-wire-jwt").SaveX(ctx)
+	users := biz.NewUserService(biz.UserServiceParams{Ent: db, CacheConfig: cache})
+	projects := biz.NewProjectService(biz.ProjectServiceParams{Ent: db, CacheConfig: cache})
+	keys := biz.NewAPIKeyService(biz.APIKeyServiceParams{Ent: db, CacheConfig: cache, ProjectService: projects, KeyPrefix: "ah"})
+	defer keys.Stop()
+	auth := biz.NewAuthService(biz.AuthServiceParams{Ent: db, SystemService: system, UserService: users, APIKeyService: keys})
+	telemetrySvc := biz.NewKikiTelemetryService(biz.KikiTelemetryServiceParams{Ent: db})
+	telemetryHandlers := NewKikiTelemetryHandlers(KikiTelemetryHandlersParams{AuthService: auth, KikiTelemetryService: telemetrySvc})
+
+	router := gin.New()
+	router.Use(middleware.WithEntClient(db))
+	router.POST("/v1/kiki/telemetry", telemetryHandlers.Ingest)
+
+	member := db.User.Create().SetEmail("wire@zjuam.art").SetPassword("x").SetAccessMode(user.AccessModePortal).SetCohort("ren-group").SaveX(ctx)
+	allowed := []string{"gemini-4-neon"}
+	group := db.Project.Create().SetName("Lab").SetProfiles(&objects.ProjectProfiles{ActiveProfile: "p", Profiles: []objects.ProjectProfile{{Name: "p", ModelIDs: &allowed, ChannelIDs: []int{1}}}}).SaveX(ctx)
+	db.UserProject.Create().SetUserID(member.ID).SetProjectID(group.ID).SaveX(ctx)
+	key := db.APIKey.Create().SetName("Kiki Subscription").SetKey("ah-telemetry-wire-v2-key").SetType(apikey.TypePersonal).SetPortalManaged(true).SetExposeUpstreamKeyQuota(false).SetUserID(member.ID).SetProjectID(group.ID).SaveX(ctx)
+
+	postTel := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/kiki/telemetry", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+key.Key)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Literal ErrorTelemetryBatchPayload wire shape emitted by agent-core-v2's ErrorTelemetryAppender:
+	// batch-root schema_version/client_id/kiki_version/os/arch + per-event message_redacted/provider_id/error_type.
+	wirePayload := `{
+		"schema_version": 1,
+		"client_id": "anon-client-1",
+		"kiki_version": "0.6.2-lab.1",
+		"os": "win32",
+		"arch": "x64",
+		"events": [
+			{
+				"ts": "2026-11-28T08:00:00.000Z",
+				"category": "api",
+				"event": "api_error",
+				"error_code": "upstream_502",
+				"status_code": 502,
+				"model_id": "gemini-4-neon",
+				"provider_id": "anthropic",
+				"duration_ms": 340,
+				"message_redacted": "upstream 502 reading C:\\Users\\alice\\paper.tex with sk-secret12345678"
+			},
+			{
+				"ts": "2026-11-28T08:00:01.000Z",
+				"category": "tool",
+				"event": "tool_call",
+				"error_type": "engine_missing",
+				"tool_name": "plugin__kiki_office__office_view",
+				"duration_ms": 88,
+				"message_redacted": "OfficeCLI 1.0.152 was not found"
+			},
+			{
+				"ts": "2026-11-28T08:00:02.000Z",
+				"category": "unexpected",
+				"event": "unexpected_error",
+				"error_code": "Error",
+				"kiki_version": "0.6.3-override",
+				"os": "darwin",
+				"arch": "arm64",
+				"message": "legacy fallback at /Users/bob/notes.md"
+			},
+			{
+				"ts": "2026-11-28T08:00:03.000Z",
+				"category": "compaction",
+				"event": "compaction_failed",
+				"error_code": "ctx_limit",
+				"message_redacted": "compaction failed"
+			},
+			{
+				"ts": "2026-11-28T08:00:04.000Z",
+				"category": "turn",
+				"event": "turn_ended",
+				"error_code": "failed",
+				"duration_ms": 50
+			},
+			{
+				"ts": "2026-11-28T08:00:05.000Z",
+				"category": "telemetry",
+				"event": "custom_error",
+				"error_code": "generic_err"
+			}
+		]
+	}`
+
+	rec := postTel(wirePayload)
+	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	var resp struct {
+		Accepted int `json:"accepted"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.Equal(t, 6, resp.Accepted)
+
+	rows := db.KikiTelemetryEvent.Query().Order(ent.Asc("id")).AllX(ctx)
+	require.Len(t, rows, 6)
+
+	// Event 0: backfilled from batch root + defense-in-depth scrubbing on message_redacted.
+	require.Equal(t, "ren-group", rows[0].Cohort)
+	require.Equal(t, "0.6.2-lab.1", rows[0].KikiVersion)
+	require.Equal(t, "windows", rows[0].Os)
+	require.Equal(t, "amd64", rows[0].Arch)
+	require.Equal(t, "api", rows[0].Category)
+	require.Equal(t, "api_error", rows[0].Event)
+	require.Equal(t, "upstream_502", rows[0].ErrorCode)
+	require.Equal(t, 502, rows[0].StatusCode)
+	require.Equal(t, "gemini-4-neon", rows[0].ModelID)
+	require.Equal(t, int64(340), rows[0].DurationMs)
+	require.NotEmpty(t, rows[0].MessageRedacted)
+	require.Contains(t, rows[0].MessageRedacted, "upstream 502")
+	require.NotContains(t, rows[0].MessageRedacted, `C:\Users\alice`)
+	require.NotContains(t, rows[0].MessageRedacted, "sk-secret12345678")
+
+	// Event 1: error_type fallback + batch-root metadata + clean message_redacted preserved.
+	require.Equal(t, "0.6.2-lab.1", rows[1].KikiVersion)
+	require.Equal(t, "windows", rows[1].Os)
+	require.Equal(t, "amd64", rows[1].Arch)
+	require.Equal(t, "tool", rows[1].Category)
+	require.Equal(t, "engine_missing", rows[1].ErrorCode)
+	require.Equal(t, "plugin__kiki_office__office_view", rows[1].ToolName)
+	require.Equal(t, "OfficeCLI 1.0.152 was not found", rows[1].MessageRedacted)
+
+	// Event 2: per-event metadata takes precedence over batch root + legacy message fallback scrubbed.
+	require.Equal(t, "0.6.3-override", rows[2].KikiVersion)
+	require.Equal(t, "darwin", rows[2].Os)
+	require.Equal(t, "arm64", rows[2].Arch)
+	require.Equal(t, "unexpected", rows[2].Category)
+	require.Contains(t, rows[2].MessageRedacted, "legacy fallback")
+	require.NotContains(t, rows[2].MessageRedacted, "/Users/bob")
+
+	// Events 3-5: compaction / turn / telemetry categories accepted and backfilled.
+	require.Equal(t, "compaction", rows[3].Category)
+	require.Equal(t, "compaction failed", rows[3].MessageRedacted)
+	require.Equal(t, "turn", rows[4].Category)
+	require.Equal(t, "telemetry", rows[5].Category)
+	for _, r := range rows[3:] {
+		require.Equal(t, "0.6.2-lab.1", r.KikiVersion)
+		require.Equal(t, "windows", r.Os)
+		require.Equal(t, "amd64", r.Arch)
+	}
+
+	// Malicious batch-root metadata must still be dropped by server allowlists.
+	badRoot := `{"schema_version":1,"kiki_version":"sk-leakedkey12345","os":"sk-evil-os","arch":"sk-evil-arch","events":[{"category":"api","event":"api_error","error_code":"e"}]}`
+	recBadRoot := postTel(badRoot)
+	require.Equal(t, http.StatusAccepted, recBadRoot.Code)
+	latest := db.KikiTelemetryEvent.Query().Order(ent.Desc("id")).FirstX(ctx)
+	require.Empty(t, latest.KikiVersion)
+	require.Empty(t, latest.Os)
+	require.Empty(t, latest.Arch)
+}
+
 func TestLabPortal_CustomInviteCodeAndPluginArchive(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := enttest.NewEntClient(t, "sqlite3", "file:lab-custom-inv-"+uuid.NewString()+"?mode=memory&_fk=1")

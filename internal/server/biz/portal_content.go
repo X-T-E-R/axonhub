@@ -166,11 +166,11 @@ func DefaultPortalOnboarding() *objects.PortalOnboardingSettings {
 		QuickstartSteps: []*objects.PortalOnboardingStep{
 			{
 				Title:       "下载并打开 Kiki 客户端",
-				Description: "按系统下载桌面版安装包，默认走本站直连，无需访问 GitHub。",
+				Description: "按系统下载桌面版安装包并先打开一次（Windows 遇 SmartScreen 拦截点「更多信息 → 仍要运行」；macOS 按住 Control 点击选「打开」），默认走本站直连，无需访问 GitHub。",
 			},
 			{
 				Title:       "一键导入你的专属课题组订阅",
-				Description: "点击「一键导入到 Kiki」直接唤起桌面端完成绑定（可选自动同步或仅一次性导入），无需手动填写接口地址或密钥。",
+				Description: "先安装并打开一次 Kiki 桌面端，再点「一键导入到 Kiki」自动绑定；若未唤起，可点右侧「复制订阅链接」到 Kiki「设置 → 订阅与配置」粘贴。",
 			},
 			{
 				Title:       "开始使用并保持自动热更新",
@@ -248,7 +248,7 @@ func DefaultPortalGuides() []*objects.PortalDocument {
 
 前往门户首页「Kiki 桌面端」标签页下载对应系统安装包（主按钮默认走**本站镜像直连 · 免连 GitHub**，自动同步最新版，右侧亦保留 GitHub 原源备选）：
 
-- **Windows（x64）**：点击 ` + "`Kiki 桌面版 (Windows x64)`" + ` 本站镜像按钮直接下载安装（免管理员权限）。建议同时点击旁边的 **Git for Windows（国内镜像直连）** 完成安装，以便 Kiki 内置的本地脚本与自动化工具正常运行。
+- **Windows（x64）**：点击 ` + "`Kiki 桌面版 (Windows x64)`" + ` 本站镜像按钮直接下载安装（免管理员权限）。首次安装若弹出 Windows SmartScreen 拦截提示，点击 **「更多信息 → 仍要运行」** 即可。课题组特制版已内置 Git Bash；若使用 GitHub 公开版，请同时安装首页提供的 **Git for Windows（国内镜像直连）** 以避免 ` + "`Bash`" + ` 工具报错。
 - **macOS（Apple Silicon / Intel）**：M1–M4 芯片请下载 ` + "`Apple Silicon`" + ` 本站镜像版，旧款 Intel Mac 下载 ` + "`Intel`" + ` 版。macOS 首次启动若遇未公证提示，在「应用程序」中按住 Control 键点击 Kiki 选择「打开」确认即可。
 - **Linux GPU 服务器（无界面）**：在门户首页操作系统栏切到「Linux GPU 服务器」，直接复制预填了你专属订阅地址的一行终端安装命令（脚本默认优先走本站镜像免连 GitHub）执行即可。
 
@@ -256,7 +256,7 @@ func DefaultPortalGuides() []*objects.PortalDocument {
 
 ## 第 2 步：一键导入课题组专属订阅
 
-1. 启动桌面端 Kiki，回到门户首页点击 **「一键导入到 Kiki」** 按钮，浏览器会直接唤起桌面端订阅弹窗。
+1. **先安装并打开一次桌面端 Kiki**，再回到门户首页点击 **「一键导入到 Kiki」** 按钮，浏览器会直接唤起桌面端订阅弹窗。
 2. 保持默认的 **自动同步更新** 模式点击确认，单条订阅即可自动配齐当前分组全部授权模型、学术检索通道（Exa + Tavily）、云控多模态媒体生成与官方 ` + "`kiki-office`" + ` 插件。
 3. 若浏览器未弹出唤起提示，可点击门户上的「复制订阅链接」，打开 Kiki **设置 → 订阅与配置 → 添加订阅** 粘贴链接完成绑定。
 
@@ -268,6 +268,13 @@ func DefaultPortalGuides() []*objects.PortalDocument {
 - **按任务切换模型**：对话输入框下方可随时切换模型——日常全模态与论文精读默认用 ` + "`Gemini 4 Neon`" + `，开题立意与高审美表达用 ` + "`Gemini 4 Carbon`" + `，硬核算法与审稿挑刺用 ` + "`GPT-6.2 Sol`" + `，多文件代码修改用 ` + "`SWE-2.1`" + `，英文一区终稿润色可按需点杀 ` + "`Claude Opus 5.5`" + `。
 - **无感热更新与自动续跑**：默认内置官方 ` + "`kiki-office`" + ` 与断连自动续跑插件（` + "`argon-error-recovery`" + `）；后台新增模型或更新路由后，Kiki 会在后台自动拉取同步，同时完整保留你在本地修改的主题、默认模型与个人技能。
 - **查看余量与吊销泄露链接**：各模型实时状态与滚动窗口余量见门户「模型与额度」页；若不慎在截图中暴露了订阅地址，点击门户首页「重置订阅链接」即可秒级作废旧链接。
+
+---
+
+## 常见首次运行依赖排查（Bash 与 Office 文档插件）
+
+1. **Windows 下 ` + "`Bash`" + ` 工具报错或提示找不到 bash**：优先使用首页默认的 **Windows 课题组特制版**（已内置 Git Bash）；若已安装 GitHub 公开版，请安装首页的 **Git for Windows（国内镜像直连）** 后重启 Kiki。
+2. **读取或生成 Word / Excel / PPT 时 ` + "`kiki-office`" + ` / ` + "`office_view`" + ` 提示缺少 ` + "`officecli`" + `**：` + "`kiki-office`" + ` 需在本机安装固定版本前置组件 ` + "`officecli` (`v1.0.152`)" + `。打开 Kiki **设置 → 插件 → Kiki Office Suite** 点击安装前置依赖并确认下载；若校园网直连 GitHub 较慢导致下载超时，可临时开启代理完成一次下载，或直接告诉 Kiki 改用 Python（` + "`python-docx`" + ` / ` + "`openpyxl`" + ` / ` + "`python-pptx`" + `）读写文档。
 `),
 		},
 		{

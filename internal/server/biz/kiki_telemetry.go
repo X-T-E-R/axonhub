@@ -32,12 +32,17 @@ var (
 	ErrInvalidTelemetryPayload = errors.New("invalid telemetry payload")
 
 	allowedTelemetryCategories = map[string]struct{}{
-		"llm":      {},
-		"tool":     {},
-		"http":     {},
-		"plugin":   {},
-		"ui":       {},
-		"uncaught": {},
+		"llm":        {},
+		"api":        {},
+		"tool":       {},
+		"http":       {},
+		"plugin":     {},
+		"ui":         {},
+		"uncaught":   {},
+		"unexpected": {},
+		"compaction": {},
+		"turn":       {},
+		"telemetry":  {},
 	}
 
 	telemetryKeyRe             = regexp.MustCompile(`\b(?:sk|ah|tvly|exa)[-_][A-Za-z0-9._-]{6,}\b|\baxinv_[A-Za-z0-9_-]{8,}\b|\b[A-Za-z][A-Za-z0-9]{1,11}[-_][A-Za-z0-9]{24,}\b`)
@@ -82,23 +87,28 @@ var (
 		"aarch64": "arm64",
 		"386":     "386",
 		"x86":     "386",
+		"ia32":    "386",
 		"arm":     "arm",
 		"unknown": "unknown",
 	}
 )
 
 type KikiTelemetryEventInput struct {
-	KikiVersion string `json:"kiki_version"`
-	OS          string `json:"os"`
-	Arch        string `json:"arch"`
-	Category    string `json:"category"`
-	Event       string `json:"event"`
-	ErrorCode   string `json:"error_code"`
-	StatusCode  int    `json:"status_code"`
-	ModelID     string `json:"model_id"`
-	ToolName    string `json:"tool_name"`
-	DurationMs  int64  `json:"duration_ms"`
-	Message     string `json:"message"`
+	TS              string `json:"ts"`
+	KikiVersion     string `json:"kiki_version"`
+	OS              string `json:"os"`
+	Arch            string `json:"arch"`
+	Category        string `json:"category"`
+	Event           string `json:"event"`
+	ErrorCode       string `json:"error_code"`
+	ErrorType       string `json:"error_type"`
+	StatusCode      int    `json:"status_code"`
+	ModelID         string `json:"model_id"`
+	ProviderID      string `json:"provider_id"`
+	ToolName        string `json:"tool_name"`
+	DurationMs      int64  `json:"duration_ms"`
+	MessageRedacted string `json:"message_redacted"`
+	Message         string `json:"message"`
 }
 
 type KikiTelemetryServiceParams struct {
@@ -241,6 +251,14 @@ func (s *KikiTelemetryService) IngestEvents(ctx context.Context, key *ent.APIKey
 			if durationMs < 0 {
 				durationMs = 0
 			}
+			rawErrorCode := strings.TrimSpace(ev.ErrorCode)
+			if rawErrorCode == "" {
+				rawErrorCode = strings.TrimSpace(ev.ErrorType)
+			}
+			rawMessage := ev.MessageRedacted
+			if strings.TrimSpace(rawMessage) == "" {
+				rawMessage = ev.Message
+			}
 			builders = append(builders, client.KikiTelemetryEvent.Create().
 				SetProjectID(key.ProjectID).
 				SetAPIKeyID(key.ID).
@@ -250,12 +268,12 @@ func (s *KikiTelemetryService) IngestEvents(ctx context.Context, key *ent.APIKey
 				SetArch(sanitizeTelemetryArch(ev.Arch)).
 				SetCategory(cat).
 				SetEvent(sanitizeTelemetryIdentifier(ev.Event, 128)).
-				SetErrorCode(sanitizeTelemetryIdentifier(ev.ErrorCode, 128)).
+				SetErrorCode(sanitizeTelemetryIdentifier(rawErrorCode, 128)).
 				SetStatusCode(statusCode).
 				SetModelID(sanitizeTelemetryIdentifier(ev.ModelID, 128)).
 				SetToolName(sanitizeTelemetryIdentifier(ev.ToolName, 128)).
 				SetDurationMs(durationMs).
-				SetMessageRedacted(ScrubTelemetryMessage(ev.Message)))
+				SetMessageRedacted(ScrubTelemetryMessage(rawMessage)))
 		}
 
 		if err := client.KikiTelemetryEvent.CreateBulk(builders...).Exec(txCtx); err != nil {

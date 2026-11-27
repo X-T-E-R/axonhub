@@ -818,6 +818,24 @@ test('root branding, auth portal-path isolation, command menu, signup reminder, 
   assert.match(zhPortal['portal.step3Desc'], /小助理/);
   assert.match(enPortal['portal.step3Desc'], /regular work session/);
   assert.match(enPortal['portal.step3Desc'], /Assistant \(小助理\)/);
+  assert.match(zhPortal['portal.osGatekeeperWindows'], /SmartScreen.*更多信息.*仍要运行/);
+  assert.match(zhPortal['portal.osGatekeeperMacOS'], /Control.*打开/);
+  assert.match(zhPortal['portal.importSequenceHint'], /先安装并打开一次.*一键导入到 Kiki.*复制订阅链接/);
+  assert.match(enPortal['portal.osGatekeeperWindows'], /SmartScreen.*More info.*Run anyway/);
+  assert.match(enPortal['portal.osGatekeeperMacOS'], /Control-click.*Open/);
+  assert.match(enPortal['portal.importSequenceHint'], /Install and open Kiki Desktop once first.*Import into Kiki/i);
+  for (const key of [
+    'portal.starterPrompts.paperComparePrompt',
+    'portal.starterPrompts.dataTablePrompt',
+    'portal.starterPrompts.codeDebugPrompt',
+  ]) {
+    assert.ok(zhPortal[key] && zhPortal[key].length > 10, `missing zh starter prompt ${key}`);
+    assert.ok(enPortal[key] && enPortal[key].length > 10, `missing en starter prompt ${key}`);
+  }
+  const onboardingSpineSource = readFileSync(join(sourceRoot, 'features/portal/onboarding-spine.tsx'), 'utf8');
+  assert.match(onboardingSpineSource, /data-testid='os-gatekeeper-tip'/);
+  assert.match(onboardingSpineSource, /data-testid='kiki-import-sequence-hint'/);
+  assert.match(onboardingSpineSource, /data-testid='kiki-starter-prompts'/);
   assert.doesNotMatch(zhPortalRaw, /\p{Extended_Pictographic}/u, 'portal zh-CN copy must contain zero UI emojis');
   assert.doesNotMatch(enPortalRaw, /\p{Extended_Pictographic}/u, 'portal en copy must contain zero UI emojis');
 

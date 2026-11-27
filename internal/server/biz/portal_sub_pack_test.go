@@ -533,10 +533,14 @@ func TestPortalContent_NoUpstreamCodenameAndMacOSGUIInstruction(t *testing.T) {
 
 	quickstart := guideBySlug["kiki-quickstart"].Markdown
 	require.NotContains(t, strings.ToLower(quickstart), "xattr")
+	require.Contains(t, quickstart, "SmartScreen")
+	require.Contains(t, quickstart, "先安装并打开一次桌面端 Kiki")
 	require.Contains(t, quickstart, "macOS 首次启动若遇未公证提示，在「应用程序」中按住 Control 键点击 Kiki 选择「打开」确认即可")
 	require.Contains(t, quickstart, "开启普通工作会话")
 	require.Contains(t, quickstart, "内置『小助理』角色仅用于绑定手机微信随身联动")
 	require.Contains(t, quickstart, "argon-error-recovery")
+	require.Contains(t, quickstart, "officecli")
+	require.Contains(t, quickstart, "1.0.152")
 
 	wechatGuide := guideBySlug["skills-and-wechat"].Markdown
 	require.Contains(t, wechatGuide, "角色：`小助理`")

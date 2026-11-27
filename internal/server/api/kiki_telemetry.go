@@ -45,7 +45,12 @@ func (h *KikiTelemetryHandlers) SetKeyLimiterForTest(l *middleware.IPRateLimiter
 }
 
 type kikiTelemetryBatchRequest struct {
-	Events []biz.KikiTelemetryEventInput `json:"events"`
+	SchemaVersion int                           `json:"schema_version"`
+	ClientID      string                        `json:"client_id"`
+	KikiVersion   string                        `json:"kiki_version"`
+	OS            string                        `json:"os"`
+	Arch          string                        `json:"arch"`
+	Events        []biz.KikiTelemetryEventInput `json:"events"`
 }
 
 // Ingest handles POST /v1/kiki/telemetry.
@@ -95,6 +100,18 @@ func (h *KikiTelemetryHandlers) Ingest(c *gin.Context) {
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "invalid_payload", "message": "Unexpected trailing payload"}})
 		return
+	}
+
+	for i := range req.Events {
+		if strings.TrimSpace(req.Events[i].KikiVersion) == "" {
+			req.Events[i].KikiVersion = req.KikiVersion
+		}
+		if strings.TrimSpace(req.Events[i].OS) == "" {
+			req.Events[i].OS = req.OS
+		}
+		if strings.TrimSpace(req.Events[i].Arch) == "" {
+			req.Events[i].Arch = req.Arch
+		}
 	}
 
 	accepted, err := h.telemetry.IngestEvents(c.Request.Context(), apiKey, req.Events)
