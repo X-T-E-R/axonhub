@@ -439,6 +439,26 @@ func synthesizeDefaultBasePack(origin string) []basePackEntry {
 	cfg := fmt.Sprintf(`default_provider = "axon"
 default_model = "gemini-4-neon"
 
+[loop_control]
+auto_compact = "70%%"
+context_strategy = "summarize"
+subagent_context_strategy = "summarize"
+
+[retry]
+retry_partial_responses = true
+
+[[retry.policies]]
+match = "(?i)rate.?limit|\\b429\\b"
+max_attempts = 20
+backoff = 15000
+retry = true
+
+[[retry.policies]]
+match = "(?i)gateway_stream_terminal_error|stream_read_error|antigravity_malformed_function_call|upstream request failed|premature.?close|\\b50[234]\\b"
+max_attempts = 8
+backoff = 3000
+retry = true
+
 [error_telemetry]
 enabled = true
 endpoint = "%s/v1/kiki/telemetry"
@@ -462,72 +482,108 @@ connection = "axon"
 protocol = "system_one"
 
 [memory.advisor]
-mode = "rank"
-
-[memory.advisor.source]
-kind = "connection"
-connection = "axon"
-protocol = "system_one"
+mode = "off"
 
 [models.gemini-4-neon]
 provider = "axon"
 protocol = "anthropic"
 model = "gemini-4-neon"
 display_name = "Gemini 4 Neon"
+max_context_size = 700000
+auto_compact = 500000
+max_output_size = 65536
+context_strategy = "summarize"
 
 [models.gemini-4-carbon]
 provider = "axon"
 protocol = "anthropic"
 model = "gemini-4-carbon"
 display_name = "Gemini 4 Carbon"
+max_context_size = 600000
+auto_compact = 500000
+max_output_size = 65536
+context_strategy = "summarize"
 
 [models.gemini-4-hydrogen]
 provider = "axon"
 protocol = "anthropic"
 model = "gemini-4-hydrogen"
 display_name = "Gemini 4 Hydrogen"
+max_context_size = 700000
+auto_compact = 500000
+max_output_size = 65536
+context_strategy = "summarize"
 
 [models."gpt-6.2-sol"]
 provider = "axon"
 protocol = "openai_responses"
 model = "gpt-6.2-sol"
 display_name = "GPT-6.2 Sol"
+max_context_size = 600000
+auto_compact = 400000
+max_output_size = 128000
+context_strategy = "auto"
 
 [models.gpt-6-luna]
 provider = "axon"
 protocol = "openai_responses"
 model = "gpt-6-luna"
 display_name = "GPT-6 Luna"
+max_context_size = 500000
+auto_compact = 400000
+max_output_size = 128000
+context_strategy = "auto"
 
 [models."swe-2"]
 provider = "axon"
 protocol = "anthropic"
 model = "swe-2"
 display_name = "SWE-2"
+max_context_size = 262144
+auto_compact = 200000
+max_output_size = 65536
+context_strategy = "summarize"
 
 [models."swe-2.1"]
 provider = "axon"
 protocol = "anthropic"
 model = "swe-2.1"
 display_name = "SWE-2.1"
+max_context_size = 262144
+auto_compact = 200000
+max_output_size = 65536
+context_strategy = "summarize"
 
 [models.deepseek-v4-flash]
 provider = "axon"
 protocol = "openai"
 model = "deepseek-v4.1-flash"
 display_name = "DeepSeek V4.1 Flash"
+max_context_size = 500000
+auto_compact = 350000
+max_output_size = 65536
+capabilities = ["thinking", "always_thinking", "image_in", "tool_use"]
+context_strategy = "summarize"
 
 [models."k3.1-pro"]
 provider = "axon"
 protocol = "anthropic"
 model = "k3.1-pro"
 display_name = "K3.1 Pro"
+max_context_size = 1000000
+auto_compact = 400000
+max_output_size = 131072
+context_strategy = "summarize"
 
 [models.claude-opus-5-5]
 provider = "axon"
 protocol = "anthropic"
 model = "claude-opus-5-5"
 display_name = "Claude Opus 5.5"
+max_context_size = 500000
+auto_compact = 350000
+max_output_size = 128000
+context_strategy = "summarize"
 
 [nb_search.defaults]
 search_lane = "exa.search"
@@ -564,6 +620,22 @@ operation_id = "search"
 latency = "fast"
 cost = "cheap"
 `, origin, origin, origin, origin)
+	extensionsToml := `[[plugins]]
+id = "kiki-office"
+enabled = true
+
+[[plugins]]
+id = "argon-error-recovery"
+enabled = true
+
+[[plugins]]
+id = "kiki-portal-updater"
+enabled = true
+
+[[plugins]]
+id = "kiki-relay"
+enabled = true
+`
 	personaKiki := `---
 name: 小助理
 title: 微信与随身日常小助理
@@ -580,6 +652,7 @@ tags:
 	personaKikiState := "{\n  \"version\": 1,\n  \"archived\": false,\n  \"hidden\": true\n}\n"
 	return []basePackEntry{
 		{path: "config.toml", data: []byte(cfg)},
+		{path: "extensions.toml", data: []byte(extensionsToml)},
 		{path: "personas/kiki/persona.md", data: []byte(personaKiki)},
 		{path: "personas/kiki/state.json", data: []byte(personaKikiState)},
 	}
