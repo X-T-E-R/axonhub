@@ -813,17 +813,12 @@ func (handlers *OpenAIHandlers) RetrieveModel(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
-// ListModels returns all available models.
-// This endpoint is compatible with OpenAI's /v1/models API.
-// It uses QueryAllChannelModels setting from system config to determine model source.
+// ListModels returns the caller's OpenAI model list or, for a non-empty
+// client_version, the Codex Responses catalog.
 func (handlers *OpenAIHandlers) ListModels(c *gin.Context) {
 	ctx := c.Request.Context()
 
 	requestID, _ := contexts.GetRequestID(ctx)
-
-	include, needFullData := parseOpenAIModelInclude(c.Query("include"), handlers.SystemService.ModelSettingsOrDefault(ctx).DefaultModelAPIIncludeAll)
-
-	var openaiModels []OpenAIModel
 
 	visibleModels, err := handlers.ModelService.ListEnabledModels(ctx)
 	if err != nil {
@@ -832,6 +827,11 @@ func (handlers *OpenAIHandlers) ListModels(c *gin.Context) {
 		} else {
 			handlers.writeOpenAIInternalError(c, requestID, err)
 		}
+		return
+	}
+
+	if strings.TrimSpace(c.Query("client_version")) != "" {
+		c.JSON(http.StatusOK, codexModelsResponse{Models: codexModelCatalog(visibleModels)})
 		return
 	}
 
@@ -844,6 +844,8 @@ func (handlers *OpenAIHandlers) ListModels(c *gin.Context) {
 		return
 	}
 
+	include, needFullData := parseOpenAIModelInclude(c.Query("include"), handlers.SystemService.ModelSettingsOrDefault(ctx).DefaultModelAPIIncludeAll)
+	var openaiModels []OpenAIModel
 	if !needFullData {
 		openaiModels = lo.Map(visibleModels, func(m biz.ModelFacade, _ int) OpenAIModel {
 			return convertModelFacadeToOpenAIModel(m)

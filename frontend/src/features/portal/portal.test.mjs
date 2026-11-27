@@ -536,14 +536,16 @@ test('live apiFormats badges, access policy, template safety enforcement, and fa
   assert.match(codexRendered, /max_concurrent_threads_per_session = 15/);
   assert.match(codexRendered, /\[model_providers\.zju_lab\]/);
   assert.match(codexRendered, /name = "ZJU Lab Gateway"/);
+  assert.match(codexRendered, /model_catalog_url = "https:\/\/api\.zjuam\.art\/v1\/models"/);
   assert.match(codexRendered, /experimental_bearer_token = "ah-real-key-123"/);
   assert.match(codexRendered, /supports_websockets = false/);
   assert.match(codexRendered, /stream_idle_timeout_ms = 300000/);
   assert.doesNotMatch(codexRendered, /model_provider = "axonhub"/);
   assert.doesNotMatch(codexRendered, /ANTHROPIC_BASE_URL/);
 
-  const codexEnvToml = buildCodexConfigToml('https://api.zjuam.art', 'gpt-6-luna', 'ah-unused', 'env');
+  const codexEnvToml = buildCodexConfigToml('https://example.test/v1/', 'gpt-6-luna', 'ah-unused', 'env');
   assert.match(codexEnvToml, /model = "gpt-6-luna"/);
+  assert.match(codexEnvToml, /model_catalog_url = "https:\/\/example\.test\/v1\/models"/);
   assert.match(codexEnvToml, /env_key = "ZJU_LAB_API_KEY"/);
   assert.doesNotMatch(codexEnvToml, /experimental_bearer_token/);
 

@@ -303,7 +303,7 @@ func DefaultPortalGuides() []*objects.PortalDocument {
 
 桌面端图形应用在 Windows / macOS 上经常读不到终端 Shell 环境变量。推荐直接在**门户首页 →「OpenAI Codex」标签页第 2 步**点击 **「一键复制完整配置（含个人密钥）」**，将以下课题组实战验证的完整配置写入全局 ` + "`config.toml`" + ` 并保存（保存后新开一个会话即可生效）：
 
-` + "```toml\nmodel = \"gpt-6.2-sol\" # 日常高频极速可改为 \"gpt-6-luna\"\nmodel_reasoning_effort = \"high\"\nmodel_context_window = 600000\nmodel_auto_compact_token_limit = 400000\napprovals_reviewer = \"auto_review\"\nmodel_provider = \"zju_lab\"\n\n[agents]\nmax_concurrent_threads_per_session = 15\ndefault_subagent_reasoning_effort = \"medium\"\n\n[model_providers.zju_lab]\nname = \"ZJU Lab Gateway\"\nbase_url = \"https://api.zjuam.art/v1\"\nwire_api = \"responses\"\nexperimental_bearer_token = \"替换为你的ah-个人密钥\"\nsupports_websockets = false\nstream_idle_timeout_ms = 300000\n```" + `
+` + "```toml\nmodel = \"gpt-6.2-sol\" # 日常高频极速可改为 \"gpt-6-luna\"\nmodel_reasoning_effort = \"high\"\nmodel_context_window = 600000\nmodel_auto_compact_token_limit = 400000\napprovals_reviewer = \"auto_review\"\nmodel_provider = \"zju_lab\"\n\n[agents]\nmax_concurrent_threads_per_session = 15\ndefault_subagent_reasoning_effort = \"medium\"\n\n[model_providers.zju_lab]\nname = \"ZJU Lab Gateway\"\nbase_url = \"https://api.zjuam.art/v1\"\nmodel_catalog_url = \"https://api.zjuam.art/v1/models\"\nwire_api = \"responses\"\nexperimental_bearer_token = \"替换为你的ah-个人密钥\"\nsupports_websockets = false\nstream_idle_timeout_ms = 300000\n```" + `
 
 - **配置亮点说明**：
   - ` + "`experimental_bearer_token`" + ` 直接填入你的个人 ` + "`ah-`" + ` 密钥，彻底省去桌面应用读不到环境变量的烦恼（注意保护本机配置文件权限，切勿提交到公开 Git 仓库）。

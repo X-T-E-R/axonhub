@@ -117,6 +117,7 @@ export function buildCodexConfigToml(
     `[model_providers.${CODEX_PROVIDER_ID}]`,
     'name = "ZJU Lab Gateway"',
     `base_url = ${JSON.stringify(v1URL)}`,
+    `model_catalog_url = ${JSON.stringify(`${v1URL}/models`)}`,
     'wire_api = "responses"',
     authLine,
     'supports_websockets = false',

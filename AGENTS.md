@@ -14,6 +14,7 @@ This file provides guidance to AI coding assistants when working with code in th
 
 - Backend API: port 8090, Frontend dev server: port 5173 (proxies to backend).
 - Configuration: `conf/conf.go` (YAML + env var), SQLite by default.
+- Codex custom providers using an API key require a same-origin `model_catalog_url` for remote model discovery. Keep the portal's TOML generator and guide aligned with the Codex `client_version` branch of `/v1/models`.
 
 ## Project Overview
 

@@ -548,6 +548,7 @@ func TestPortalContent_NoUpstreamCodenameAndMacOSGUIInstruction(t *testing.T) {
 	require.Contains(t, codexGuide, `model_provider = "zju_lab"`)
 	require.Contains(t, codexGuide, `[model_providers.zju_lab]`)
 	require.Contains(t, codexGuide, `name = "ZJU Lab Gateway"`)
+	require.Contains(t, codexGuide, `model_catalog_url = "https://api.zjuam.art/v1/models"`)
 	require.Contains(t, codexGuide, `approvals_reviewer = "auto_review"`)
 	require.Contains(t, codexGuide, `model_context_window = 600000`)
 	require.Contains(t, codexGuide, `model_auto_compact_token_limit = 400000`)
