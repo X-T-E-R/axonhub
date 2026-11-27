@@ -496,6 +496,13 @@ func TestPortalContent_NoUpstreamCodenameAndMacOSGUIInstruction(t *testing.T) {
 	require.Contains(t, ob.SkillsHint, "GPT Image 2.6")
 	require.Contains(t, ob.SkillsHint, "三维模型")
 
+	require.Len(t, ob.QuickstartSteps, 3)
+	require.Contains(t, ob.QuickstartSteps[2].Description, "普通工作会话")
+	require.Contains(t, ob.QuickstartSteps[2].Description, "小助理")
+	require.Len(t, ob.WechatSteps, 3)
+	require.Contains(t, ob.WechatSteps[2].Description, "角色：小助理")
+	require.NotContains(t, ob.WechatSteps[2].Description, "角色：Kiki")
+
 	guides := DefaultPortalGuides()
 	require.Len(t, guides, 5)
 
@@ -527,6 +534,14 @@ func TestPortalContent_NoUpstreamCodenameAndMacOSGUIInstruction(t *testing.T) {
 	quickstart := guideBySlug["kiki-quickstart"].Markdown
 	require.NotContains(t, strings.ToLower(quickstart), "xattr")
 	require.Contains(t, quickstart, "macOS 首次启动若遇未公证提示，在「应用程序」中按住 Control 键点击 Kiki 选择「打开」确认即可")
+	require.Contains(t, quickstart, "开启普通工作会话")
+	require.Contains(t, quickstart, "内置『小助理』角色仅用于绑定手机微信随身联动")
+	require.Contains(t, quickstart, "argon-error-recovery")
+
+	wechatGuide := guideBySlug["skills-and-wechat"].Markdown
+	require.Contains(t, wechatGuide, "角色：`小助理`")
+	require.NotContains(t, wechatGuide, "角色：`Kiki`")
+	require.NotContains(t, wechatGuide, "角色：Kiki")
 
 	codexGuide := guideBySlug["codex-quickstart"].Markdown
 	require.Contains(t, codexGuide, "Open config.toml")
@@ -634,13 +649,32 @@ func TestPortalContent_NoUpstreamCodenameAndMacOSGUIInstruction(t *testing.T) {
 	require.Equal(t, "/api/kiki/mirror/windows-x64", downloads[0].URL)
 	require.Equal(t, GitForWindowsMirrorURL, downloads[1].URL)
 
-	// Synthesized default subscription pack still emits both swe-2 (for internal explore) and swe-2.1.
+	// Synthesized default subscription pack still emits both swe-2 (for internal explore) and swe-2.1,
+	// and aligns fallback personas/kiki with build-lab-pack.mjs (name: 小助理 + hidden state.json).
 	synth := synthesizeDefaultBasePack("https://api.zjuam.art")
-	synthCfg := string(synth[0].data)
+	synthByPath := map[string]string{}
+	for _, entry := range synth {
+		synthByPath[entry.path] = string(entry.data)
+	}
+	synthCfg := synthByPath["config.toml"]
 	require.Contains(t, synthCfg, `[models."swe-2"]`)
 	require.Contains(t, synthCfg, `[models."swe-2.1"]`)
 	require.NotContains(t, strings.ToLower(synthCfg), "swe-2-flash")
 	require.NotContains(t, strings.ToLower(synthCfg), "lightning")
+
+	personaMD := synthByPath["personas/kiki/persona.md"]
+	require.Contains(t, personaMD, "\nname: 小助理\n")
+	require.NotContains(t, personaMD, "\nname: Kiki\n")
+
+	var personaState struct {
+		Version  int  `json:"version"`
+		Archived bool `json:"archived"`
+		Hidden   bool `json:"hidden"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(synthByPath["personas/kiki/state.json"]), &personaState))
+	require.Equal(t, 1, personaState.Version)
+	require.False(t, personaState.Archived)
+	require.True(t, personaState.Hidden)
 }
 
 func TestValidateGitHubMirrorURL_StrictAllowlistAndBinaryCheck(t *testing.T) {

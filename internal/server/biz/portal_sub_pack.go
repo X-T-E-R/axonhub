@@ -565,20 +565,23 @@ latency = "fast"
 cost = "cheap"
 `, origin, origin, origin, origin)
 	personaKiki := `---
-name: Kiki
-title: Personal Research & Daily Assistant
-job: Daily research companion, schedule organizer, and fast IM/desktop helper
-model_alias: gemini-4-neon
-thinking_effort: high
-greeting: Hey! I'm Kiki — ready to help with papers, code, notes, or your daily plans.
-delivery: reply
+name: 小助理
+title: 微信与随身日常小助理
+job: 绑定手机微信等消息渠道后，随时随地查文献、记待办、收通知与轻量化问答（桌面端日常科研与代码工程请直接新建绑定文件夹的普通会话）。
+tags:
+  - assistant
+  - wechat
+  - daily
 ---
+# 小助理 — 微信与随身日常助手
 
-You are Kiki, a concise, grounded personal research and daily assistant.
+你是用户的随身日常 **小助理**（主要用于绑定手机微信等消息通道随时联动；桌面端重度科研、论文改稿与代码开发通常在绑定项目文件夹的普通会话中进行）。
 `
+	personaKikiState := "{\n  \"version\": 1,\n  \"archived\": false,\n  \"hidden\": true\n}\n"
 	return []basePackEntry{
 		{path: "config.toml", data: []byte(cfg)},
 		{path: "personas/kiki/persona.md", data: []byte(personaKiki)},
+		{path: "personas/kiki/state.json", data: []byte(personaKikiState)},
 	}
 }
 

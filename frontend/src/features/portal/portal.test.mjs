@@ -808,6 +808,14 @@ test('root branding, auth portal-path isolation, command menu, signup reminder, 
     'zh-CN/portal.json and en/portal.json must maintain 100% exact key parity'
   );
   assert.doesNotMatch(zhPortalRaw, /百万字|1M 超长|十几篇长综述|受管 Agent Harness|工具顺序风控/i);
+  assert.doesNotMatch(zhPortalRaw, /角色：Kiki/);
+  assert.doesNotMatch(enPortalRaw, /Persona:\s*Kiki/);
+  assert.match(zhPortal['portal.tips.wechatDesc'], /角色：小助理/);
+  assert.match(enPortal['portal.tips.wechatDesc'], /Persona: Assistant \(小助理\)/);
+  assert.match(zhPortal['portal.step3Desc'], /开启普通工作会话/);
+  assert.match(zhPortal['portal.step3Desc'], /小助理/);
+  assert.match(enPortal['portal.step3Desc'], /regular work session/);
+  assert.match(enPortal['portal.step3Desc'], /Assistant \(小助理\)/);
   assert.doesNotMatch(zhPortalRaw, /\p{Extended_Pictographic}/u, 'portal zh-CN copy must contain zero UI emojis');
   assert.doesNotMatch(enPortalRaw, /\p{Extended_Pictographic}/u, 'portal en copy must contain zero UI emojis');
 
@@ -827,6 +835,8 @@ test('root branding, auth portal-path isolation, command menu, signup reminder, 
   const portalContentGo = readFileSync(resolve(frontendRoot, '..', 'internal/server/biz/portal_content.go'), 'utf8');
   assert.match(portalContentGo, /Slug:\s*"swe-2"[\s\S]*?Published:\s*false/, 'swe-2 must have Published: false in DefaultPortalModelSeries()');
   assert.doesNotMatch(portalContentGo, /百万字|1M 超长|十几篇长综述/, 'portal_content.go must contain zero Kimi K3.1 Pro long-context hype');
+  assert.doesNotMatch(portalContentGo, /角色：`?Kiki`?/, 'portal_content.go must bind 角色：小助理 rather than 角色：Kiki');
+  assert.match(portalContentGo, /角色：小助理/, 'portal_content.go must mention 角色：小助理');
   assert.doesNotMatch(portalContentGo, /\p{Extended_Pictographic}/u, 'portal_content.go guides must contain zero emojis');
   for (const slug of ['why-kiki-and-rules', 'kiki-quickstart', 'codex-quickstart', 'translation-and-api', 'skills-and-wechat']) {
     assert.match(portalContentGo, new RegExp(`Slug:\\s*"${slug}"`), `portal_content.go must define decoupled guide ${slug}`);
