@@ -142,11 +142,22 @@ function PortalLayoutShell({ children }: { children?: React.ReactNode }) {
         <div className='px-2'>
           <div className='flex items-center gap-2'>
             <span className='text-foreground truncate text-sm font-medium'>{displayName}</span>
-            {cohortDisplay && (
-              <span className='bg-secondary text-secondary-foreground shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium'>
-                {cohortDisplay}
-              </span>
-            )}
+            {cohortDisplay &&
+              (user?.accessMode === 'portal' && !user?.isOwner ? (
+                <Link
+                  to='/portal/profile'
+                  onClick={onNavigate}
+                  title={t('portal.labGroupSwitchHint')}
+                  data-testid='sidebar-lab-group-link'
+                  className='bg-secondary text-secondary-foreground hover:bg-secondary/80 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors'
+                >
+                  {cohortDisplay}
+                </Link>
+              ) : (
+                <span className='bg-secondary text-secondary-foreground shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium'>
+                  {cohortDisplay}
+                </span>
+              ))}
           </div>
           {user?.email && <p className='text-muted-foreground truncate text-xs'>{user.email}</p>}
         </div>
@@ -279,7 +290,9 @@ function PortalLayoutShell({ children }: { children?: React.ReactNode }) {
                 <PortalError error={groups.error} retry={() => void groups.refetch()} />
               ) : (
                 <GroupContext.Provider value={group}>
-                  <div key={selected ?? 'none'}>{children || <Outlet />}</div>
+                  <div key={pathname.startsWith('/portal/profile') ? 'profile' : (selected ?? 'none')}>
+                    {children || <Outlet />}
+                  </div>
                 </GroupContext.Provider>
               )}
             </div>

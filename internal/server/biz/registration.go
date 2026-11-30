@@ -267,13 +267,7 @@ func resolveTargetRegistrationProject(ctx context.Context, client *ent.Client, r
 		finalCohort = chosenCohort
 	}
 
-	var requiredTag string
-	switch finalCohort {
-	case "ren-group":
-		requiredTag = "我们组"
-	case "cao-group":
-		requiredTag = "共享曹"
-	}
+	requiredTag, _ := labGroupChannelTag(finalCohort)
 	if requiredTag == "" {
 		return row.Edges.Project, finalCohort, nil
 	}

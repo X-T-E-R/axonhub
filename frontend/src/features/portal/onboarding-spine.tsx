@@ -328,9 +328,15 @@ export function OnboardingSpine({
             </Button>
           </div>
           {cohortDisplay && (
-            <span className='bg-secondary text-secondary-foreground rounded-full px-2.5 py-0.5 text-xs font-medium'>
-              {cohortDisplay}
-            </span>
+            <Link
+              to='/portal/profile'
+              title={t('portal.labGroupSwitchHint')}
+              data-testid='subscription-lab-group-link'
+              className='bg-secondary text-secondary-foreground hover:bg-secondary/80 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors'
+            >
+              <span>{cohortDisplay}</span>
+              <span className='text-primary text-[11px]'>{t('portal.labGroupChangeAction')}</span>
+            </Link>
           )}
         </div>
 

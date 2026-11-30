@@ -22,6 +22,7 @@ type Mutation {
   revealKey(id: Int!): String!
   rotateSubscription(projectID: Int!, rotateKey: Boolean! = false): PortalSubscriptionView!
   updateProfile(firstName: String, lastName: String, preferLanguage: String): PortalIdentity!
+  updateLabGroup(labGroup: String!): PortalIdentity!
   updatePassword(oldPassword: String, newPassword: String!): Boolean!
   unlinkOIDCIdentity(id: Int!): Boolean!
 }

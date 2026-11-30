@@ -54,6 +54,11 @@ func (r *mutationResolver) UpdateProfile(ctx context.Context, firstName *string,
 	return r.Service.Me(contexts.WithUser(ctx, u))
 }
 
+// UpdateLabGroup is the resolver for the updateLabGroup field.
+func (r *mutationResolver) UpdateLabGroup(ctx context.Context, labGroup string) (*objects.PortalIdentity, error) {
+	return r.Service.UpdateLabGroup(ctx, labGroup)
+}
+
 // UpdatePassword is the resolver for the updatePassword field.
 func (r *mutationResolver) UpdatePassword(ctx context.Context, oldPassword *string, newPassword string) (bool, error) {
 	u, ok := contexts.GetUser(ctx)

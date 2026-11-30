@@ -56,6 +56,7 @@ type ComplexityRoot struct {
 		SetKeyStatus       func(childComplexity int, id int, status string) int
 		UnlinkOIDCIdentity func(childComplexity int, id int) int
 		UpdateKey          func(childComplexity int, id int, input objects.PortalKeyInput) int
+		UpdateLabGroup     func(childComplexity int, labGroup string) int
 		UpdatePassword     func(childComplexity int, oldPassword *string, newPassword string) int
 		UpdateProfile      func(childComplexity int, firstName *string, lastName *string, preferLanguage *string) int
 	}
@@ -296,6 +297,7 @@ type MutationResolver interface {
 	RevealKey(ctx context.Context, id int) (string, error)
 	RotateSubscription(ctx context.Context, projectID int, rotateKey bool) (*objects.PortalSubscriptionView, error)
 	UpdateProfile(ctx context.Context, firstName *string, lastName *string, preferLanguage *string) (*objects.PortalIdentity, error)
+	UpdateLabGroup(ctx context.Context, labGroup string) (*objects.PortalIdentity, error)
 	UpdatePassword(ctx context.Context, oldPassword *string, newPassword string) (bool, error)
 	UnlinkOIDCIdentity(ctx context.Context, id int) (bool, error)
 }
@@ -409,6 +411,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Mutation.UpdateKey(childComplexity, args["id"].(int), args["input"].(objects.PortalKeyInput)), true
+	case "Mutation.updateLabGroup":
+		if e.complexity.Mutation.UpdateLabGroup == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateLabGroup_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.UpdateLabGroup(childComplexity, args["labGroup"].(string)), true
 	case "Mutation.updatePassword":
 		if e.complexity.Mutation.UpdatePassword == nil {
 			break
@@ -1672,6 +1685,17 @@ func (ec *executionContext) field_Mutation_updateKey_args(ctx context.Context, r
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_updateLabGroup_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "labGroup", ec.unmarshalNString2string)
+	if err != nil {
+		return nil, err
+	}
+	args["labGroup"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_updatePassword_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -2285,6 +2309,67 @@ func (ec *executionContext) fieldContext_Mutation_updateProfile(ctx context.Cont
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_updateProfile_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateLabGroup(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Mutation_updateLabGroup,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.resolvers.Mutation().UpdateLabGroup(ctx, fc.Args["labGroup"].(string))
+		},
+		nil,
+		ec.marshalNPortalIdentity2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalIdentity,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Mutation_updateLabGroup(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_PortalIdentity_id(ctx, field)
+			case "email":
+				return ec.fieldContext_PortalIdentity_email(ctx, field)
+			case "firstName":
+				return ec.fieldContext_PortalIdentity_firstName(ctx, field)
+			case "lastName":
+				return ec.fieldContext_PortalIdentity_lastName(ctx, field)
+			case "preferLanguage":
+				return ec.fieldContext_PortalIdentity_preferLanguage(ctx, field)
+			case "accessMode":
+				return ec.fieldContext_PortalIdentity_accessMode(ctx, field)
+			case "avatar":
+				return ec.fieldContext_PortalIdentity_avatar(ctx, field)
+			case "hasPassword":
+				return ec.fieldContext_PortalIdentity_hasPassword(ctx, field)
+			case "cohort":
+				return ec.fieldContext_PortalIdentity_cohort(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PortalIdentity", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateLabGroup_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -9182,6 +9267,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "updateProfile":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_updateProfile(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateLabGroup":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateLabGroup(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++

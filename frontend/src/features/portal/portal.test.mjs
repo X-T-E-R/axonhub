@@ -998,3 +998,35 @@ test('Cognition / SWE family classifies both SWE-2 and SWE-2.1, applying 2026-12
     ['swe-2', 'swe-2-1']
   );
 });
+
+test('Portal profile exposes self-service lab group switcher with whitelisted ren-group/cao-group options and bilingual i18n', () => {
+  const profileSource = readFileSync(join(sourceRoot, 'features/portal/profile.tsx'), 'utf8');
+  const layoutSource = readFileSync(join(sourceRoot, 'features/portal/layout.tsx'), 'utf8');
+  const spineSource = readFileSync(join(sourceRoot, 'features/portal/onboarding-spine.tsx'), 'utf8');
+  const dataSource = readFileSync(join(sourceRoot, 'features/portal/data.ts'), 'utf8');
+  const zhPortal = JSON.parse(readFileSync(join(sourceRoot, 'locales/zh-CN/portal.json'), 'utf8'));
+  const enPortal = JSON.parse(readFileSync(join(sourceRoot, 'locales/en/portal.json'), 'utf8'));
+
+  assert.match(dataSource, /UPDATE_LAB_GROUP_MUTATION/);
+  assert.match(dataSource, /updateLabGroup\(labGroup: \$labGroup\)/);
+  assert.match(profileSource, /profile-lab-group-form/);
+  assert.match(profileSource, /profile-lab-group-ren/);
+  assert.match(profileSource, /profile-lab-group-cao/);
+  assert.match(profileSource, /profile-lab-group-save/);
+  assert.match(profileSource, /user\?\.accessMode === 'portal' && !user\?\.isOwner/);
+  assert.match(layoutSource, /sidebar-lab-group-link/);
+  assert.match(spineSource, /subscription-lab-group-link/);
+
+  for (const key of [
+    'portal.labGroupTitle',
+    'portal.labGroupDesc',
+    'portal.labGroupKeepKeyHint',
+    'portal.labGroupSave',
+    'portal.labGroupSaved',
+    'portal.labGroupChangeAction',
+    'portal.labGroupSwitchHint',
+  ]) {
+    assert.ok(typeof zhPortal[key] === 'string' && zhPortal[key].trim().length > 0, `missing zh-CN key ${key}`);
+    assert.ok(typeof enPortal[key] === 'string' && enPortal[key].trim().length > 0, `missing en key ${key}`);
+  }
+});

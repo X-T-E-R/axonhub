@@ -1,17 +1,34 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import { useAuthStore } from '@/stores/authStore';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
 import { useOIDCProviders } from '@/features/auth/data/auth';
 import OidcManagement from '@/features/settings/security/oidc-management';
-import { portalRequest } from './data';
+import { portalRequest, UPDATE_LAB_GROUP_MUTATION, type PortalIdentity } from './data';
+import type { PortalLabGroup } from './portal-helpers';
+
+const LAB_GROUP_OPTIONS: { id: PortalLabGroup; labelKey: string; testId: string }[] = [
+  { id: 'ren-group', labelKey: 'portal.cohorts.renGroup', testId: 'profile-lab-group-ren' },
+  { id: 'cao-group', labelKey: 'portal.cohorts.caoGroup', testId: 'profile-lab-group-cao' },
+];
+
+function normalizeLabGroupChoice(cohort?: string | null): PortalLabGroup | '' {
+  const normalized = (cohort || '').trim().toLowerCase();
+  if (normalized === 'ren-group' || normalized === 'cao-group') {
+    return normalized;
+  }
+  return '';
+}
 
 export default function PortalProfile() {
   const { t } = useTranslation();
   const user = useAuthStore((s) => s.auth.user);
+  const setUser = useAuthStore((s) => s.auth.setUser);
   const client = useQueryClient();
   const { data: providers = [] } = useOIDCProviders();
   const [firstName, setFirstName] = useState(user?.firstName || '');
@@ -19,8 +36,39 @@ export default function PortalProfile() {
   const [preferLanguage, setLanguage] = useState(
     user?.preferLanguage?.toLowerCase().startsWith('en') ? 'en' : 'zh'
   );
+  const [labGroup, setLabGroup] = useState<PortalLabGroup | ''>(() => normalizeLabGroupChoice(user?.cohort));
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
+  useEffect(() => {
+    setLabGroup(normalizeLabGroupChoice(user?.cohort));
+  }, [user?.cohort]);
+
+  const canSwitchLabGroup = user?.accessMode === 'portal' && !user?.isOwner;
+  const currentLabGroup = normalizeLabGroupChoice(user?.cohort);
+
+  const labGroupMutation = useMutation({
+    mutationFn: (nextGroup: PortalLabGroup) =>
+      portalRequest<{ updateLabGroup: PortalIdentity }>(UPDATE_LAB_GROUP_MUTATION, { labGroup: nextGroup }),
+    onSuccess: (data) => {
+      const updated = data.updateLabGroup;
+      if (user) {
+        setUser({ ...user, cohort: updated.cohort });
+      }
+      setLabGroup(normalizeLabGroupChoice(updated.cohort));
+      void client.invalidateQueries({ queryKey: ['me'] });
+      void client.invalidateQueries({ queryKey: ['portal'] });
+      toast.success(t('portal.labGroupSaved'));
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || t('portal.loadError'));
+    },
+  });
+
   const profile = useMutation({
     mutationFn: () =>
       portalRequest(
@@ -48,6 +96,63 @@ export default function PortalProfile() {
         <h1 className='text-2xl font-semibold'>{t('portal.profile')}</h1>
         <p className='text-muted-foreground mt-2 text-sm'>{user?.email}</p>
       </div>
+      {canSwitchLabGroup && (
+        <form
+          data-testid='profile-lab-group-form'
+          className='border-border/75 bg-card space-y-4 rounded-xl border p-5'
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!labGroup || labGroup === currentLabGroup) return;
+            labGroupMutation.mutate(labGroup);
+          }}
+        >
+          <div className='space-y-1'>
+            <h2 className='text-base font-semibold'>{t('portal.labGroupTitle')}</h2>
+            <p className='text-muted-foreground text-xs leading-relaxed'>{t('portal.labGroupDesc')}</p>
+          </div>
+          <div role='radiogroup' aria-label={t('portal.labGroupTitle')} className='grid grid-cols-2 gap-2.5'>
+            {LAB_GROUP_OPTIONS.map((grp) => {
+              const selected = labGroup === grp.id;
+              return (
+                <button
+                  key={grp.id}
+                  type='button'
+                  role='radio'
+                  aria-checked={selected}
+                  data-testid={grp.testId}
+                  onClick={() => setLabGroup(grp.id)}
+                  className={cn(
+                    'min-h-10 rounded-lg border px-3 text-sm font-medium transition-colors',
+                    selected
+                      ? 'border-primary bg-primary/10 text-foreground'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  {t(grp.labelKey)}
+                </button>
+              );
+            })}
+          </div>
+          <p className='text-muted-foreground text-xs leading-relaxed'>{t('portal.labGroupKeepKeyHint')}</p>
+          {labGroupMutation.error && (
+            <p role='alert' className='text-destructive text-sm'>
+              {labGroupMutation.error.message}
+            </p>
+          )}
+          {labGroupMutation.isSuccess && (
+            <p role='status' data-testid='profile-lab-group-saved' className='text-primary text-sm'>
+              {t('portal.labGroupSaved')}
+            </p>
+          )}
+          <Button
+            type='submit'
+            data-testid='profile-lab-group-save'
+            disabled={!labGroup || labGroup === currentLabGroup || labGroupMutation.isPending}
+          >
+            {t('portal.labGroupSave')}
+          </Button>
+        </form>
+      )}
       <form
         className='space-y-4'
         onSubmit={(e) => {
