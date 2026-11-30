@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '@/stores/authStore';
 import { useRoutePermissions } from '@/hooks/useRoutePermissions';
 import { useMe } from '@/features/auth/data/auth';
+import { canAccessPortalAdminUsage } from '@/features/portal/entry';
 import { type SidebarData, type NavGroup, type NavLink } from './components/layout/types';
 
 export function useSidebarData(): SidebarData {
@@ -236,7 +237,15 @@ export function useSidebarData(): SidebarData {
     ],
     navGroups: [
       ...filteredNavGroups,
-      { title: t('portal.title'), items: [{ title: t('portal.title'), url: '/portal', icon: IconLayoutDashboard }] },
+      {
+        title: t('portal.title'),
+        items: [
+          ...(canAccessPortalAdminUsage(user)
+            ? [{ title: t('portal.adminUsage.consoleNavItem'), url: '/portal/admin-usage' as const, icon: IconChartBar }]
+            : []),
+          { title: t('portal.title'), url: '/portal' as const, icon: IconLayoutDashboard },
+        ],
+      },
     ],
   };
 }

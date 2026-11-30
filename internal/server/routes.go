@@ -49,8 +49,9 @@ type Handlers struct {
 	Cluster        *api.ClusterHandlers        `optional:"true"`
 	PortalSub      *api.PortalSubHandlers      `optional:"true"`
 	PortalSkills   *api.PortalSkillsHandlers   `optional:"true"`
-	PortalFeedback *api.PortalFeedbackHandlers `optional:"true"`
-	KikiTelemetry  *api.KikiTelemetryHandlers  `optional:"true"`
+	PortalFeedback   *api.PortalFeedbackHandlers   `optional:"true"`
+	PortalAdminUsage *api.PortalAdminUsageHandlers `optional:"true"`
+	KikiTelemetry    *api.KikiTelemetryHandlers    `optional:"true"`
 	KikiQuota      *api.KikiQuotaHandlers      `optional:"true"`
 }
 
@@ -288,6 +289,15 @@ func SetupRoutes(server *Server, handlers Handlers, client *ent.Client, services
 				middleware.WithIPRateLimit(feedbackAdminLimiter),
 				middleware.WithTimeout(server.Config.RequestTimeout),
 				handlers.PortalFeedback.AdminUpdate,
+			)
+		}
+		if handlers.PortalAdminUsage != nil {
+			usageAdminLimiter := middleware.NewIPRateLimiter(2, 40)
+			adminGroup.GET(
+				"/portal/usage-stats",
+				middleware.WithIPRateLimit(usageAdminLimiter),
+				middleware.WithTimeout(server.Config.RequestTimeout),
+				handlers.PortalAdminUsage.GetUsageStats,
 			)
 		}
 

@@ -19,3 +19,18 @@ export function managementLandingPath(user: AuthUser | null): string | null {
   return null;
 }
 export const userLandingPath = (user: AuthUser | null) => managementLandingPath(user) || '/portal';
+
+export function canAccessPortalAdminUsage(user: AuthUser | null): boolean {
+  if (!user || user.accessMode === 'portal') return false;
+  if (user.isOwner) return true;
+  const scopes = user.scopes ?? [];
+  return scopes.includes('*') || scopes.includes('read_dashboard') || scopes.includes('read_users');
+}
+
+export function canAccessPortalAdminFeedback(user: AuthUser | null): boolean {
+  if (!user || user.accessMode === 'portal') return false;
+  if (user.isOwner) return true;
+  const scopes = user.scopes ?? [];
+  return scopes.includes('*') || scopes.includes('read_settings') || scopes.includes('write_settings');
+}
+

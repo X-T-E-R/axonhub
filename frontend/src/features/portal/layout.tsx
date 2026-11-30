@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import {
+  ArrowUpRight,
+  BarChart3,
   BookOpen,
   Compass,
   KeyRound,
@@ -20,11 +22,11 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { LanguageSwitch } from '@/components/language-switch';
 import { ThemeSwitch } from '@/components/theme-switch';
 import { cn } from '@/lib/utils';
-import { useSignOut } from '@/features/auth/data/auth';
+import { useMe, useSignOut } from '@/features/auth/data/auth';
 import { useSystemStatus } from '@/features/auth/data/initialization';
 import { GROUPS_QUERY, usePortalQuery, type PortalGroup } from './data';
 import { PortalBrandMark } from './brand-mark';
-import { managementLandingPath } from './entry';
+import { canAccessPortalAdminUsage, managementLandingPath } from './entry';
 import { PortalFeedbackProvider, usePortalFeedback } from './feedback-dialog';
 import { cohortLabelKey } from './portal-helpers';
 
@@ -75,7 +77,9 @@ function PortalLayoutShell({ children }: { children?: React.ReactNode }) {
   const { t } = useTranslation();
   const { openFeedback } = usePortalFeedback();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const user = useAuthStore((s) => s.auth.user);
+  const authUser = useAuthStore((s) => s.auth.user);
+  const { data: meData } = useMe();
+  const user = meData || authUser;
   const signOut = useSignOut();
   const { data: systemStatus } = useSystemStatus();
   const groups = usePortalQuery<{ groups: PortalGroup[] }>('groups', GROUPS_QUERY);
@@ -92,32 +96,73 @@ function PortalLayoutShell({ children }: { children?: React.ReactNode }) {
   const brandName = systemStatus?.brandName?.trim() || 'AxonHub';
   const displayName = [user?.lastName, user?.firstName].filter(Boolean).join('') || user?.email || '';
   const consolePath = managementLandingPath(user);
+  const showAdminUsageNav = canAccessPortalAdminUsage(user);
+  const isAdminUsageRoute = pathname.startsWith('/portal/admin-usage');
 
   const renderNavLinks = (onNavigate?: () => void) => (
-    <nav aria-label={t('portal.title')} className='space-y-1'>
-      {PORTAL_NAV_ITEMS.map((item) => {
-        const Icon = item.icon;
-        const active = item.exact
-          ? pathname === item.to || pathname === `${item.to}/`
-          : pathname.startsWith(item.to);
-        return (
+    <nav aria-label={t('portal.title')} className='space-y-4'>
+      <div className='space-y-1'>
+        {PORTAL_NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = item.exact
+            ? pathname === item.to || pathname === `${item.to}/`
+            : pathname.startsWith(item.to);
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              onClick={onNavigate}
+              aria-current={active ? 'page' : undefined}
+              className={cn(
+                'flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors',
+                active
+                  ? 'bg-secondary text-foreground font-medium'
+                  : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
+              )}
+            >
+              <Icon className={cn('size-4 shrink-0', active ? 'text-primary' : 'text-muted-foreground')} aria-hidden='true' />
+              <span className='truncate'>{t(item.labelKey)}</span>
+            </Link>
+          );
+        })}
+      </div>
+
+      {showAdminUsageNav && (
+        <div data-testid='portal-admin-nav-group' className='border-border/60 space-y-1 border-t pt-3'>
+          <p className='text-muted-foreground px-3 pb-1 text-[11px] font-semibold tracking-wide uppercase'>
+            {t('portal.adminUsage.navGroupLabel')}
+          </p>
           <Link
-            key={item.to}
-            to={item.to}
+            to='/portal/admin-usage'
             onClick={onNavigate}
-            aria-current={active ? 'page' : undefined}
+            data-testid='portal-nav-admin-usage'
+            aria-current={isAdminUsageRoute ? 'page' : undefined}
             className={cn(
               'flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors',
-              active
+              isAdminUsageRoute
                 ? 'bg-secondary text-foreground font-medium'
                 : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
             )}
           >
-            <Icon className={cn('size-4 shrink-0', active ? 'text-primary' : 'text-muted-foreground')} aria-hidden='true' />
-            <span className='truncate'>{t(item.labelKey)}</span>
+            <BarChart3
+              className={cn('size-4 shrink-0', isAdminUsageRoute ? 'text-primary' : 'text-muted-foreground')}
+              aria-hidden='true'
+            />
+            <span className='truncate'>{t('portal.adminUsage.navTitle')}</span>
           </Link>
-        );
-      })}
+          {consolePath && (
+            <Link
+              to={consolePath}
+              onClick={onNavigate}
+              data-testid='portal-nav-console'
+              className='text-muted-foreground hover:bg-secondary/60 hover:text-foreground flex min-h-10 items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm transition-colors'
+            >
+              <span className='truncate'>{t('portal.adminUsage.consoleShortcut')}</span>
+              <ArrowUpRight className='size-3.5 shrink-0 opacity-70' aria-hidden='true' />
+            </Link>
+          )}
+        </div>
+      )}
     </nav>
   );
 
@@ -208,7 +253,7 @@ function PortalLayoutShell({ children }: { children?: React.ReactNode }) {
               <span className='truncate'>{brandName}</span>
             </Link>
 
-            {groups.data && groups.data.groups.length > 1 && (
+            {!isAdminUsageRoute && groups.data && groups.data.groups.length > 1 && (
               <>
                 <span className='bg-border hidden h-4 w-px sm:inline-block' aria-hidden='true' />
                 <label className='sr-only' htmlFor='portal-group'>
@@ -216,7 +261,7 @@ function PortalLayoutShell({ children }: { children?: React.ReactNode }) {
                 </label>
                 <select
                   id='portal-group'
-                  className='bg-background border-border max-w-44 rounded-md border px-2.5 py-1.5 text-xs font-medium md:max-w-56 md:text-sm'
+                  className='bg-background border-border min-w-0 max-w-28 truncate rounded-md border px-2 py-1.5 text-xs font-medium sm:max-w-44 md:max-w-56 md:px-2.5 md:text-sm'
                   value={selected ?? ''}
                   onChange={(e) => setSelected(Number(e.target.value))}
                 >
@@ -230,14 +275,14 @@ function PortalLayoutShell({ children }: { children?: React.ReactNode }) {
               </>
             )}
 
-            {groups.data && groups.data.groups.length === 1 && group && (
+            {!isAdminUsageRoute && groups.data && groups.data.groups.length === 1 && group && (
               <span className='bg-secondary text-secondary-foreground hidden rounded-full px-2.5 py-0.5 text-xs font-medium sm:inline-flex'>
                 {group.name}
               </span>
             )}
           </div>
 
-          <div className='flex items-center gap-1'>
+          <div className='flex shrink-0 items-center gap-1'>
             {consolePath && (
               <Button asChild variant='ghost' size='sm' className='hidden md:inline-flex'>
                 <Link to={consolePath}>{t('portal.console')}</Link>
@@ -264,7 +309,7 @@ function PortalLayoutShell({ children }: { children?: React.ReactNode }) {
                   <SheetDescription className='sr-only'>{t('portal.title')}</SheetDescription>
                 </SheetHeader>
                 {renderNavLinks(() => setMobileMenuOpen(false))}
-                {consolePath && (
+                {consolePath && !showAdminUsageNav && (
                   <Link
                     to={consolePath}
                     onClick={() => setMobileMenuOpen(false)}
@@ -278,8 +323,8 @@ function PortalLayoutShell({ children }: { children?: React.ReactNode }) {
             </SheetContent>
           </Sheet>
 
-          <main id='main-content' className='min-w-0 flex-1 px-4 py-7 sm:px-8 md:px-12 md:py-10'>
-            <div className='mx-auto max-w-4xl'>
+          <main id='main-content' className='min-w-0 flex-1 px-4 py-7 sm:px-8 md:px-10 md:py-9'>
+            <div className={cn('mx-auto', isAdminUsageRoute ? 'max-w-5xl' : 'max-w-4xl')}>
               {groups.isLoading ? (
                 <div className='space-y-5'>
                   <Skeleton className='h-9 w-64' />
@@ -290,7 +335,7 @@ function PortalLayoutShell({ children }: { children?: React.ReactNode }) {
                 <PortalError error={groups.error} retry={() => void groups.refetch()} />
               ) : (
                 <GroupContext.Provider value={group}>
-                  <div key={pathname.startsWith('/portal/profile') ? 'profile' : (selected ?? 'none')}>
+                  <div key={pathname.startsWith('/portal/profile') || isAdminUsageRoute ? 'profile' : (selected ?? 'none')}>
                     {children || <Outlet />}
                   </div>
                 </GroupContext.Provider>

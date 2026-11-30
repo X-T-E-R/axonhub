@@ -1030,3 +1030,187 @@ test('Portal profile exposes self-service lab group switcher with whitelisted re
     assert.ok(typeof enPortal[key] === 'string' && enPortal[key].trim().length > 0, `missing en key ${key}`);
   }
 });
+
+test('Portal admin usage guards, self-key exclusion math, daily re-bucketing, and bilingual i18n', () => {
+  const { canAccessPortalAdminUsage, canAccessPortalAdminFeedback } = load('features/portal/entry.ts');
+  const {
+    computeEffectiveDailySeries,
+    computeModelLeaderboard,
+    computeUsageSummary,
+    formatCompactTokens,
+    resolveEffectiveBucket,
+    toggleRawKeySelfOverride,
+  } = load('features/portal/admin-usage-api.ts');
+
+  // Strict RBAC guard: portal accounts NEVER pass even if scopes somehow look broad.
+  assert.equal(
+    canAccessPortalAdminUsage({ id: '1', email: 's@zju.edu.cn', firstName: 'A', lastName: 'B', isOwner: false, accessMode: 'portal', preferLanguage: 'zh-CN', scopes: ['*'], roles: [], projects: [] }),
+    false
+  );
+  assert.equal(
+    canAccessPortalAdminFeedback({ id: '1', email: 's@zju.edu.cn', firstName: 'A', lastName: 'B', isOwner: false, accessMode: 'portal', preferLanguage: 'zh-CN', scopes: ['*'], roles: [], projects: [] }),
+    false
+  );
+  assert.equal(
+    canAccessPortalAdminUsage({ id: '2', email: 'admin@xter.org', firstName: 'N', lastName: 'L', isOwner: true, accessMode: 'legacy', preferLanguage: 'zh-CN', scopes: [], roles: [], projects: [] }),
+    true
+  );
+  assert.equal(
+    canAccessPortalAdminUsage({ id: '3', email: 'viewer@xter.org', firstName: 'V', lastName: 'W', isOwner: false, accessMode: 'legacy', preferLanguage: 'zh-CN', scopes: ['read_dashboard'], roles: [], projects: [] }),
+    true
+  );
+  assert.equal(
+    canAccessPortalAdminUsage({ id: '4', email: 'plain@xter.org', firstName: 'P', lastName: 'L', isOwner: false, accessMode: 'legacy', preferLanguage: 'zh-CN', scopes: [], roles: [], projects: [] }),
+    false
+  );
+
+  const items = [
+    {
+      id: 'user:10',
+      kind: 'portal_user',
+      defaultBucket: 'portal_member',
+      displayName: '肖健',
+      subtitle: 'xiao@zju.edu.cn',
+      cohort: 'ren-group',
+      groupLabel: '任老师组',
+      status: 'activated',
+      userId: 10,
+      keyCount: 1,
+      requests: 120,
+      uncachedInputTokens: 100_000_000,
+      cachedInputTokens: 480_000_000,
+      outputTokens: 22_000_000,
+      totalTokens: 602_000_000,
+      cacheHitRate: 0.827,
+      models: [{ modelId: 'gemini-4-neon', requests: 120, uncachedInputTokens: 100_000_000, cachedInputTokens: 480_000_000, outputTokens: 22_000_000, totalTokens: 602_000_000, cacheHitRate: 0.827 }],
+    },
+    {
+      id: 'user:11',
+      kind: 'portal_user',
+      defaultBucket: 'portal_member',
+      displayName: '未活跃同学',
+      subtitle: 'zero@zju.edu.cn',
+      cohort: 'cao-group',
+      groupLabel: '共享组',
+      status: 'activated',
+      userId: 11,
+      keyCount: 1,
+      requests: 0,
+      uncachedInputTokens: 0,
+      cachedInputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      cacheHitRate: 0,
+      models: [],
+    },
+    {
+      id: 'key:8',
+      kind: 'raw_key',
+      defaultBucket: 'external_raw',
+      displayName: '付费key1',
+      subtitle: '#8 · Default',
+      groupLabel: 'Default',
+      status: 'enabled',
+      keyId: 8,
+      keyCount: 1,
+      requests: 200,
+      uncachedInputTokens: 200_000_000,
+      cachedInputTokens: 600_000_000,
+      outputTokens: 43_000_000,
+      totalTokens: 843_000_000,
+      cacheHitRate: 0.75,
+      models: [{ modelId: 'gpt-6.2-sol', requests: 200, uncachedInputTokens: 200_000_000, cachedInputTokens: 600_000_000, outputTokens: 43_000_000, totalTokens: 843_000_000, cacheHitRate: 0.75 }],
+    },
+    {
+      id: 'key:6',
+      kind: 'raw_key',
+      defaultBucket: 'self_raw',
+      displayName: '付费key',
+      subtitle: '#6 · Default',
+      groupLabel: 'Default',
+      status: 'enabled',
+      keyId: 6,
+      keyCount: 1,
+      requests: 900,
+      uncachedInputTokens: 1_000_000_000,
+      cachedInputTokens: 8_000_000_000,
+      outputTokens: 400_000_000,
+      totalTokens: 9_400_000_000,
+      cacheHitRate: 0.889,
+      models: [{ modelId: 'gemini-4-carbon', requests: 900, uncachedInputTokens: 1_000_000_000, cachedInputTokens: 8_000_000_000, outputTokens: 400_000_000, totalTokens: 9_400_000_000, cacheHitRate: 0.889 }],
+    },
+  ];
+
+  const emptyOverrides = { addedSelfKeyIds: [], removedSelfKeyIds: [] };
+  const summaryExcluded = computeUsageSummary(
+    [
+      ...items,
+      // Deleted historical portal member with past traffic must not inflate registeredPortalMembers.
+      {
+        id: 'user:99',
+        kind: 'portal_user',
+        defaultBucket: 'portal_member',
+        displayName: '已删成员',
+        subtitle: 'deleted@zju.edu.cn',
+        cohort: 'ren-group',
+        groupLabel: '任老师组',
+        status: 'deleted',
+        userId: 99,
+        keyCount: 1,
+        requests: 0,
+        uncachedInputTokens: 0,
+        cachedInputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        cacheHitRate: 0,
+        models: [],
+      },
+    ],
+    emptyOverrides,
+    true
+  );
+  assert.equal(summaryExcluded.total.totalTokens, 602_000_000 + 843_000_000);
+  assert.equal(summaryExcluded.excludedSelfKeyCount, 1);
+  assert.equal(summaryExcluded.excludedSelfTokens, 9_400_000_000);
+  assert.equal(summaryExcluded.registeredPortalMembers, 2);
+  assert.equal(summaryExcluded.activePortalMembers, 1);
+  assert.equal(summaryExcluded.inactivePortalMembers, 1);
+
+  const summaryAll = computeUsageSummary(items, emptyOverrides, false);
+  assert.equal(summaryAll.total.totalTokens, 602_000_000 + 843_000_000 + 9_400_000_000);
+
+  // Move external raw key #8 into self_raw and check both bucket and daily series re-bucketing.
+  const customOverrides = toggleRawKeySelfOverride(items[2], emptyOverrides);
+  assert.equal(resolveEffectiveBucket(items[2], customOverrides), 'self_raw');
+  const shiftedDaily = computeEffectiveDailySeries(
+    [{ date: '2026-11-30', portalRequests: 120, portalTokens: 602_000_000, portalOutputTokens: 22_000_000, externalRawRequests: 200, externalRawTokens: 843_000_000, externalRawOutputTokens: 43_000_000, selfRawRequests: 900, selfRawTokens: 9_400_000_000, selfRawOutputTokens: 400_000_000 }],
+    [{ date: '2026-11-30', keyId: 8, requests: 200, outputTokens: 43_000_000, totalTokens: 843_000_000 }],
+    items,
+    customOverrides
+  );
+  assert.equal(shiftedDaily[0].externalRawTokens, 0);
+  assert.equal(shiftedDaily[0].selfRawTokens, 9_400_000_000 + 843_000_000);
+
+  const models = computeModelLeaderboard(items.slice(0, 3));
+  assert.equal(models[0].modelId, 'gpt-6.2-sol');
+  assert.equal(models[1].modelId, 'gemini-4-neon');
+  assert.equal(formatCompactTokens(9_400_000_000), '9.40B');
+  assert.equal(formatCompactTokens(602_000_000), '602M');
+
+  const zhPortal = JSON.parse(readFileSync(join(sourceRoot, 'locales/zh-CN/portal.json'), 'utf8'));
+  const enPortal = JSON.parse(readFileSync(join(sourceRoot, 'locales/en/portal.json'), 'utf8'));
+  const adminKeys = Object.keys(zhPortal).filter((k) => k.startsWith('portal.adminUsage.'));
+  assert.ok(adminKeys.length >= 40, 'expected full portal.adminUsage i18n dictionary');
+  for (const k of adminKeys) {
+    assert.ok(typeof enPortal[k] === 'string' && enPortal[k].trim().length > 0, `missing en key ${k}`);
+  }
+
+  // Regression check: Relay global ID (`gid://axonhub/User/1`) and `/admin/auth/signin` GUID object
+  // (`{ type: 'User', id: 1 }`) must safely match numeric portal identity (`id: 1`) without throwing.
+  const authSource = readFileSync(join(sourceRoot, 'features/auth/data/auth.ts'), 'utf8');
+  assert.match(authSource, /normalizeCachedUserID/);
+  assert.match(authSource, /matchesCachedPortalIdentity/);
+  assert.match(authSource, /cachedID\.endsWith\(`\/\$\{numericID\}`\)/);
+  assert.match(authSource, /staleTime:\s*30_000/);
+});
+

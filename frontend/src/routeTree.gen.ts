@@ -52,6 +52,7 @@ import { Route as AuthenticatedPortalProfileRouteImport } from './routes/_authen
 import { Route as AuthenticatedPortalModelsRouteImport } from './routes/_authenticated/portal/models'
 import { Route as AuthenticatedPortalKeysRouteImport } from './routes/_authenticated/portal/keys'
 import { Route as AuthenticatedPortalGuidesRouteImport } from './routes/_authenticated/portal/guides'
+import { Route as AuthenticatedPortalAdminUsageRouteImport } from './routes/_authenticated/portal/admin-usage'
 import { Route as AuthenticatedDashboardChannelSuccessRatesRouteImport } from './routes/_authenticated/dashboard/channel-success-rates'
 import { Route as AuthenticatedProjectUsersIndexRouteImport } from './routes/_authenticated/project/users/index'
 import { Route as AuthenticatedProjectUsageStatsIndexRouteImport } from './routes/_authenticated/project/usage-stats/index'
@@ -305,6 +306,12 @@ const AuthenticatedPortalGuidesRoute =
     path: '/portal/guides',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedPortalAdminUsageRoute =
+  AuthenticatedPortalAdminUsageRouteImport.update({
+    id: '/portal/admin-usage',
+    path: '/portal/admin-usage',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedDashboardChannelSuccessRatesRoute =
   AuthenticatedDashboardChannelSuccessRatesRouteImport.update({
     id: '/dashboard/channel-success-rates',
@@ -399,6 +406,7 @@ export interface FileRoutesByFullPath {
   '/503': typeof errors503Route
   '/permission': typeof AuthenticatedPermissionRoute
   '/dashboard/channel-success-rates': typeof AuthenticatedDashboardChannelSuccessRatesRoute
+  '/portal/admin-usage': typeof AuthenticatedPortalAdminUsageRoute
   '/portal/guides': typeof AuthenticatedPortalGuidesRoute
   '/portal/keys': typeof AuthenticatedPortalKeysRoute
   '/portal/models': typeof AuthenticatedPortalModelsRoute
@@ -455,6 +463,7 @@ export interface FileRoutesByTo {
   '/permission': typeof AuthenticatedPermissionRoute
   '/': typeof AuthenticatedIndexRoute
   '/dashboard/channel-success-rates': typeof AuthenticatedDashboardChannelSuccessRatesRoute
+  '/portal/admin-usage': typeof AuthenticatedPortalAdminUsageRoute
   '/portal/guides': typeof AuthenticatedPortalGuidesRoute
   '/portal/keys': typeof AuthenticatedPortalKeysRoute
   '/portal/models': typeof AuthenticatedPortalModelsRoute
@@ -514,6 +523,7 @@ export interface FileRoutesById {
   '/_authenticated/permission': typeof AuthenticatedPermissionRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/dashboard/channel-success-rates': typeof AuthenticatedDashboardChannelSuccessRatesRoute
+  '/_authenticated/portal/admin-usage': typeof AuthenticatedPortalAdminUsageRoute
   '/_authenticated/portal/guides': typeof AuthenticatedPortalGuidesRoute
   '/_authenticated/portal/keys': typeof AuthenticatedPortalKeysRoute
   '/_authenticated/portal/models': typeof AuthenticatedPortalModelsRoute
@@ -573,6 +583,7 @@ export interface FileRouteTypes {
     | '/503'
     | '/permission'
     | '/dashboard/channel-success-rates'
+    | '/portal/admin-usage'
     | '/portal/guides'
     | '/portal/keys'
     | '/portal/models'
@@ -629,6 +640,7 @@ export interface FileRouteTypes {
     | '/permission'
     | '/'
     | '/dashboard/channel-success-rates'
+    | '/portal/admin-usage'
     | '/portal/guides'
     | '/portal/keys'
     | '/portal/models'
@@ -687,6 +699,7 @@ export interface FileRouteTypes {
     | '/_authenticated/permission'
     | '/_authenticated/'
     | '/_authenticated/dashboard/channel-success-rates'
+    | '/_authenticated/portal/admin-usage'
     | '/_authenticated/portal/guides'
     | '/_authenticated/portal/keys'
     | '/_authenticated/portal/models'
@@ -1048,6 +1061,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPortalGuidesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/portal/admin-usage': {
+      id: '/_authenticated/portal/admin-usage'
+      path: '/portal/admin-usage'
+      fullPath: '/portal/admin-usage'
+      preLoaderRoute: typeof AuthenticatedPortalAdminUsageRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/dashboard/channel-success-rates': {
       id: '/_authenticated/dashboard/channel-success-rates'
       path: '/dashboard/channel-success-rates'
@@ -1170,6 +1190,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPermissionRoute: typeof AuthenticatedPermissionRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedDashboardChannelSuccessRatesRoute: typeof AuthenticatedDashboardChannelSuccessRatesRoute
+  AuthenticatedPortalAdminUsageRoute: typeof AuthenticatedPortalAdminUsageRoute
   AuthenticatedPortalGuidesRoute: typeof AuthenticatedPortalGuidesRoute
   AuthenticatedPortalKeysRoute: typeof AuthenticatedPortalKeysRoute
   AuthenticatedPortalModelsRoute: typeof AuthenticatedPortalModelsRoute
@@ -1213,6 +1234,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedDashboardChannelSuccessRatesRoute:
     AuthenticatedDashboardChannelSuccessRatesRoute,
+  AuthenticatedPortalAdminUsageRoute: AuthenticatedPortalAdminUsageRoute,
   AuthenticatedPortalGuidesRoute: AuthenticatedPortalGuidesRoute,
   AuthenticatedPortalKeysRoute: AuthenticatedPortalKeysRoute,
   AuthenticatedPortalModelsRoute: AuthenticatedPortalModelsRoute,

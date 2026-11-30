@@ -20,6 +20,28 @@ interface MeResponse {
   me: AuthUser;
 }
 
+export function normalizeCachedUserID(raw: unknown): string {
+  if (typeof raw === 'string') return raw;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+  if (raw && typeof raw === 'object' && 'id' in raw) {
+    const inner = (raw as { id?: unknown }).id;
+    if (typeof inner === 'string' || typeof inner === 'number') return String(inner);
+  }
+  return '';
+}
+
+export function matchesCachedPortalIdentity(
+  cached: AuthUser | null,
+  me: Pick<PortalIdentity, 'id' | 'email'>
+): boolean {
+  if (!cached) return false;
+  const numericID = String(me.id);
+  const cachedID = normalizeCachedUserID(cached.id);
+  if (cachedID === numericID || cachedID.endsWith(`/${numericID}`)) return true;
+  if (cached.email && me.email && cached.email.toLowerCase() === me.email.toLowerCase()) return true;
+  return false;
+}
+
 export function useMe(enabled = true) {
   const { setUser, accessToken } = useAuthStore((state) => state.auth);
   const isPortalRoute = useRouterState({ select: (s) => s.location.pathname.startsWith('/portal') });
@@ -31,19 +53,30 @@ export function useMe(enabled = true) {
       if (me.accessMode === 'portal') {
         return { ...me, id: String(me.id), isOwner: false, scopes: [], roles: [], projects: [] };
       }
-      // On /portal/* routes (including public portal host where /admin/graphql is blocked),
-      // keep identity loading strictly on /portal/graphql without hitting /admin/graphql.
+      // On /portal/* routes, preserve cached legacy/owner privileges (matching numeric IDs,
+      // Relay global IDs like `gid://axonhub/User/1`, and `/admin/auth/signin` GUID objects)
+      // and safely hydrate from /admin/graphql if privileges are missing.
       if (isPortalRoute) {
         const cached = useAuthStore.getState().auth.user;
-        if (cached && cached.id === String(me.id)) {
-          return { ...cached, ...me, id: String(me.id) };
+        const resolvedID = normalizeCachedUserID(cached?.id) || String(me.id);
+        if (matchesCachedPortalIdentity(cached, me) && cached && (cached.isOwner || (cached.scopes?.length ?? 0) > 0)) {
+          return { ...cached, ...me, id: resolvedID };
         }
-        return { ...me, id: String(me.id), isOwner: false, scopes: [], roles: [], projects: [] };
+        try {
+          const data = await graphqlRequest<MeResponse>(ME_QUERY);
+          return { ...data.me, cohort: me.cohort };
+        } catch {
+          if (matchesCachedPortalIdentity(cached, me) && cached) {
+            return { ...cached, ...me, id: resolvedID };
+          }
+          return { ...me, id: String(me.id), isOwner: false, scopes: [], roles: [], projects: [] };
+        }
       }
       const data = await graphqlRequest<MeResponse>(ME_QUERY);
       return { ...data.me, cohort: me.cohort };
     },
     enabled: enabled && !!accessToken,
+    staleTime: 30_000,
     retry: false,
   });
 
