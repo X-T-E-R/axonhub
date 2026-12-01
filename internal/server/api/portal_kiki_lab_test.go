@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -1796,4 +1797,249 @@ func TestLabPortal_BugFeedbackRedactionIsolationAndAdminReply(t *testing.T) {
 	require.Len(t, mineA.Items, 1)
 	require.Equal(t, "resolved", mineA.Items[0].Status)
 	require.Contains(t, mineA.Items[0].AdminReply, "全局 ~/.codex/ 目录")
+}
+
+func TestLabPortal_TelemetryH4Hardening(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := enttest.NewEntClient(t, "sqlite3", "file:lab-tel-h4-"+uuid.NewString()+"?mode=memory&_fk=1")
+	defer db.Close()
+	ctx := ent.NewContext(authz.WithTestBypass(t.Context()), db)
+	cache := xcache.Config{Mode: xcache.ModeMemory}
+
+	system := biz.NewSystemService(biz.SystemServiceParams{Ent: db, CacheConfig: cache})
+	db.System.Create().SetKey(biz.SystemKeySecretKey).SetValue("lab-tel-h4-jwt").SaveX(ctx)
+	users := biz.NewUserService(biz.UserServiceParams{Ent: db, CacheConfig: cache})
+	projects := biz.NewProjectService(biz.ProjectServiceParams{Ent: db, CacheConfig: cache})
+	keys := biz.NewAPIKeyService(biz.APIKeyServiceParams{Ent: db, CacheConfig: cache, ProjectService: projects, KeyPrefix: "ah"})
+	defer keys.Stop()
+	auth := biz.NewAuthService(biz.AuthServiceParams{Ent: db, SystemService: system, UserService: users, APIKeyService: keys})
+	telemetrySvc := biz.NewKikiTelemetryService(biz.KikiTelemetryServiceParams{Ent: db})
+	telemetryHandlers := NewKikiTelemetryHandlers(KikiTelemetryHandlersParams{AuthService: auth, KikiTelemetryService: telemetrySvc})
+	agql := gql.NewGraphqlHandlers(gql.Dependencies{Ent: db, AuthService: auth, UserService: users, SystemService: system, KikiTelemetryService: telemetrySvc})
+
+	router := gin.New()
+	router.Use(middleware.WithEntClient(db))
+	router.POST("/v1/kiki/telemetry", telemetryHandlers.Ingest)
+	router.POST("/admin/graphql", middleware.WithJWTAuth(auth), middleware.WithLegacyUser(), middleware.WithProjectID(), func(c *gin.Context) { agql.Graphql.ServeHTTP(c.Writer, c.Request) })
+
+	owner := db.User.Create().SetEmail("admin-h4@zjuam.art").SetPassword("x").SetIsOwner(true).SaveX(ctx)
+	member := db.User.Create().SetEmail("h4@zjuam.art").SetPassword("x").SetAccessMode(user.AccessModePortal).SetCohort("课题组-2026").SaveX(ctx)
+	allowed := []string{"gemini-4-neon"}
+	group := db.Project.Create().SetName("Lab H4").SetProfiles(&objects.ProjectProfiles{ActiveProfile: "p", Profiles: []objects.ProjectProfile{{Name: "p", ModelIDs: &allowed, ChannelIDs: []int{1}}}}).SaveX(ctx)
+	db.UserProject.Create().SetUserID(member.ID).SetProjectID(group.ID).SaveX(ctx)
+	key := db.APIKey.Create().SetName("Kiki Subscription").SetKey("ah-telemetry-h4-key").SetType(apikey.TypePersonal).SetPortalManaged(true).SetExposeUpstreamKeyQuota(false).SetUserID(member.ID).SetProjectID(group.ID).SaveX(ctx)
+
+	postTel := func(body any) *httptest.ResponseRecorder {
+		raw, err := json.Marshal(body)
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/v1/kiki/telemetry", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+key.Key)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Defect 1: 220-char CJK message (660 UTF-8 bytes) + 4-byte emoji message (>500 bytes)
+	//    alongside normal events must NOT fail CreateBulk with 500; must persist valid UTF-8 <= 500 bytes.
+	cjk220 := strings.Repeat("错", 220) // 660 UTF-8 bytes
+	emoji150 := strings.Repeat("🔥", 150) // 600 UTF-8 bytes
+	recCJK := postTel(map[string]any{
+		"schema_version": 1,
+		"client_id":      "private-client-uuid-must-not-persist",
+		"kiki_version":   "0.7.0",
+		"os":             "win32",
+		"arch":           "x64",
+		"events": []map[string]any{
+			{"category": "api", "event": "api_error", "error_code": "upstream_502", "message_redacted": cjk220},
+			{"category": "ui", "event": "render_err", "error_code": "emoji_overflow", "message_redacted": emoji150},
+			{"category": "tool", "event": "tool_call", "error_code": "ok_sibling", "message_redacted": "normal sibling survives"},
+		},
+	})
+	require.Equal(t, http.StatusAccepted, recCJK.Code, recCJK.Body.String())
+
+	rows := db.KikiTelemetryEvent.Query().Order(ent.Asc("id")).AllX(ctx)
+	require.Len(t, rows, 3)
+	for _, r := range rows {
+		require.True(t, utf8.ValidString(r.MessageRedacted), "message_redacted must remain valid UTF-8")
+		require.LessOrEqual(t, len(r.MessageRedacted), 500, "message_redacted byte length must fit within Ent MaxLen(512)")
+		require.LessOrEqual(t, utf8.RuneCountInString(r.MessageRedacted), biz.KikiTelemetryMaxMessageRunes)
+		require.True(t, utf8.ValidString(r.Cohort))
+		require.LessOrEqual(t, len(r.Cohort), 64)
+	}
+	require.Equal(t, "normal sibling survives", rows[2].MessageRedacted)
+
+	// 2. Defect 2: Server-side scrubbing of Basic/Token auth, JWT, PEM key blocks,
+	//    password=/passwd=/secret=/api_key:/token= assignments, provider keys, and UNC paths,
+	//    plus strict structured identifier sanitization on error_code/tool_name/model_id/event.
+	jwtSample := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzEyMyJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+	pemSample := "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAsecretpayload123\n-----END RSA PRIVATE KEY-----"
+	recScrub := postTel(map[string]any{
+		"schema_version": 1,
+		"client_id":      "private-client-uuid-2",
+		"kiki_version":   "0.7.0",
+		"os":             "win32",
+		"arch":           "x64",
+		"events": []map[string]any{
+			{
+				"category":         "api",
+				"event":            "api_error",
+				"error_code":       "upstream_502",
+				"tool_name":        "plugin__kiki_office__office_view",
+				"model_id":         "axon-message/gemini-4-neon",
+				"message_redacted": "Authorization: Basic dXNlcjpwYXNz Token tok_live_987654321 jwt=" + jwtSample,
+			},
+			{
+				"category":         "tool",
+				"event":            "tool_call",
+				"error_code":       "auth_leak",
+				"message_redacted": "pem=" + pemSample + ` password=supersecret passwd=hunter2 secret=top_secret_val api_key: sk-live99887766 token=rawtok_445566 unc=\\fileserver\lab\secret.docx`,
+			},
+			{
+				// Broad/malicious structured identifier shapes must be dropped cleanly.
+				"category":         "api",
+				"event":            "api/secret:event+1",
+				"error_code":       "upstream/502:leak",
+				"tool_name":        "tool:bad/name+x",
+				"model_id":         "https://evil.example/model",
+				"message_redacted": "Basic c2VjcmV0OnB3 AKIAIOSFODNN7EXAMPLE ghp_12345678901234567890123456 AIzaSyD-1234567890abcdef1234567 xoxb-1234567890-abcdef",
+			},
+		},
+	})
+	require.Equal(t, http.StatusAccepted, recScrub.Code, recScrub.Body.String())
+
+	// Also seed a legacy pre-hardening DB row directly to verify admin Summary scrubs on read too.
+	db.KikiTelemetryEvent.Create().
+		SetProjectID(group.ID).
+		SetAPIKeyID(key.ID).
+		SetCohort(rows[0].Cohort).
+		SetKikiVersion("0.6.0").
+		SetOs("windows").
+		SetArch("amd64").
+		SetCategory("api").
+		SetEvent("api_error").
+		SetErrorCode("legacy_err").
+		SetMessageRedacted(`legacy Basic bGVnYWN5OnNlY3JldA== password=oldsecret \\fileserver\client(Alice)\legacy.docx`).
+		SaveX(ctx)
+
+	scrubRows := db.KikiTelemetryEvent.Query().Order(ent.Asc("id")).AllX(ctx)
+	require.Len(t, scrubRows, 7)
+
+	evAuth := scrubRows[3]
+	require.Equal(t, "api_error", evAuth.Event)
+	require.Equal(t, "upstream_502", evAuth.ErrorCode)
+	require.Equal(t, "plugin__kiki_office__office_view", evAuth.ToolName)
+	require.Equal(t, "axon-message/gemini-4-neon", evAuth.ModelID)
+	for _, secret := range []string{"dXNlcjpwYXNz", "tok_live_987654321", "eyJhbGciOi", "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"} {
+		require.NotContains(t, evAuth.MessageRedacted, secret, "msg=%q", evAuth.MessageRedacted)
+	}
+
+	evPem := scrubRows[4]
+	for _, secret := range []string{"MIIEowIBAAKCAQEAsecretpayload123", "BEGIN RSA PRIVATE KEY", "supersecret", "hunter2", "top_secret_val", "sk-live99887766", "rawtok_445566", `\\fileserver`, "secret.docx"} {
+		require.NotContains(t, evPem.MessageRedacted, secret, "msg=%q", evPem.MessageRedacted)
+	}
+
+	evBadIdent := scrubRows[5]
+	require.Empty(t, evBadIdent.Event, "broad event identifier with slash/colon/plus must be rejected")
+	require.Empty(t, evBadIdent.ErrorCode, "broad error_code with slash/colon must be rejected")
+	require.Empty(t, evBadIdent.ToolName, "broad tool_name with slash/colon/plus must be rejected")
+	require.Empty(t, evBadIdent.ModelID, "URL in model_id must be rejected")
+	for _, secret := range []string{"c2VjcmV0OnB3", "AKIAIOSFODNN7EXAMPLE", "ghp_12345678901234567890123456", "AIzaSyD-1234567890abcdef1234567", "xoxb-1234567890-abcdef"} {
+		require.NotContains(t, evBadIdent.MessageRedacted, secret, "msg=%q", evBadIdent.MessageRedacted)
+	}
+
+	// Verify admin GraphQL kikiTelemetrySummary returns zero errors, includes the legacy row,
+	// and never leaks legacy or new secrets (or client_id).
+	adminToken, err := auth.GenerateJWTToken(ctx, owner)
+	require.NoError(t, err)
+	rawQ, _ := json.Marshal(map[string]any{"query": `{kikiTelemetrySummary(hours:24){totalCount recentEvents{id event errorCode toolName modelID messageRedacted}}}`})
+	gReq := httptest.NewRequest(http.MethodPost, "/admin/graphql", bytes.NewReader(rawQ))
+	gReq.Header.Set("Content-Type", "application/json")
+	gReq.Header.Set("Authorization", "Bearer "+adminToken)
+	gReq.Header.Set("X-Project-ID", fmt.Sprintf("gid://axonhub/Project/%d", group.ID))
+	gRec := httptest.NewRecorder()
+	router.ServeHTTP(gRec, gReq)
+	require.Equal(t, http.StatusOK, gRec.Code, gRec.Body.String())
+	var sumResp struct {
+		Data   struct{ KikiTelemetrySummary objects.KikiTelemetrySummary }
+		Errors json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(gRec.Body.Bytes(), &sumResp))
+	require.Empty(t, sumResp.Errors, gRec.Body.String())
+	require.Equal(t, 7, sumResp.Data.KikiTelemetrySummary.TotalCount)
+	var legacyEvent *objects.KikiTelemetryEventItem
+	for _, ev := range sumResp.Data.KikiTelemetrySummary.RecentEvents {
+		if ev.ErrorCode == "legacy_err" {
+			legacyEvent = ev
+			break
+		}
+	}
+	require.NotNil(t, legacyEvent, "legacy DB row must be returned by kikiTelemetrySummary")
+	require.Contains(t, legacyEvent.MessageRedacted, "legacy")
+	require.Contains(t, legacyEvent.MessageRedacted, "<path>")
+	for _, secret := range []string{"bGVnYWN5OnNlY3JldA==", "oldsecret", "client(Alice)", "legacy.docx", "private-client-uuid", "dXNlcjpwYXNz", "supersecret"} {
+		require.NotContains(t, gRec.Body.String(), secret)
+	}
+
+	// 3. Defect 3: Event with invalid or overlength nonblank kiki_version/os/arch inside a batch
+	//    with valid batch-root defaults must inherit normalized batch defaults ("0.7.0", "windows", "amd64").
+	overlengthModel := strings.Repeat("m", 127) + "/tail"
+	overlengthVer := "0.7.0-" + strings.Repeat("x", 57) + ".1"
+	recInherit := postTel(map[string]any{
+		"schema_version": 1,
+		"kiki_version":   "0.7.0",
+		"os":             "win32",
+		"arch":           "x64",
+		"events": []map[string]any{
+			{
+				"category":     "api",
+				"event":        "api_error",
+				"error_code":   "timeout",
+				"kiki_version": "not a valid version!!",
+				"os":           "plan9??",
+				"arch":         "bogus",
+			},
+			{
+				"category":     "api",
+				"event":        "api_error",
+				"error_code":   "overlength_fallback",
+				"kiki_version": overlengthVer,
+				"model_id":     overlengthModel,
+				"os":           "plan9??",
+				"arch":         "bogus",
+			},
+			{
+				"category":     "api",
+				"event":        "api_error",
+				"error_code":   "valid_override",
+				"kiki_version": "0.7.1-rc.1",
+				"os":           "darwin",
+				"arch":         "arm64",
+			},
+		},
+	})
+	require.Equal(t, http.StatusAccepted, recInherit.Code, recInherit.Body.String())
+
+	inheritRows := db.KikiTelemetryEvent.Query().Order(ent.Desc("id")).Limit(3).AllX(ctx)
+	require.Len(t, inheritRows, 3)
+	// Order descending: valid_override (0), overlength_fallback (1), timeout (2).
+	require.Equal(t, "0.7.1-rc.1", inheritRows[0].KikiVersion)
+	require.Equal(t, "darwin", inheritRows[0].Os)
+	require.Equal(t, "arm64", inheritRows[0].Arch)
+
+	require.Equal(t, "0.7.0", inheritRows[1].KikiVersion, "overlength event kiki_version must inherit valid batch kiki_version")
+	require.Empty(t, inheritRows[1].ModelID, "overlength model_id must be rejected instead of truncated")
+	require.Equal(t, "windows", inheritRows[1].Os)
+	require.Equal(t, "amd64", inheritRows[1].Arch)
+
+	require.Equal(t, "0.7.0", inheritRows[2].KikiVersion, "invalid nonblank event kiki_version must inherit valid batch kiki_version")
+	require.Equal(t, "windows", inheritRows[2].Os, "invalid nonblank event os must inherit normalized batch os")
+	require.Equal(t, "amd64", inheritRows[2].Arch, "invalid nonblank event arch must inherit normalized batch arch")
+
+	// Unsupported schema_version returns 400.
+	recBadSchema := postTel(map[string]any{
+		"schema_version": 2,
+		"events":         []map[string]any{{"category": "api", "event": "api_error"}},
+	})
+	require.Equal(t, http.StatusBadRequest, recBadSchema.Code)
 }

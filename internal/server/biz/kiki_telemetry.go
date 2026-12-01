@@ -23,8 +23,9 @@ import (
 )
 
 const (
-	KikiTelemetryMaxEventsPerBatch = 50
+	KikiTelemetryMaxEventsPerBatch = 100
 	KikiTelemetryMaxMessageRunes   = 240
+	KikiTelemetryMaxMessageBytes   = 500
 	KikiTelemetryDefaultMaxRows    = 50000
 )
 
@@ -45,14 +46,24 @@ var (
 		"telemetry":  {},
 	}
 
-	telemetryKeyRe             = regexp.MustCompile(`\b(?:sk|ah|tvly|exa)[-_][A-Za-z0-9._-]{6,}\b|\baxinv_[A-Za-z0-9_-]{8,}\b|\b[A-Za-z][A-Za-z0-9]{1,11}[-_][A-Za-z0-9]{24,}\b`)
+	telemetryPEMKeyRe          = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*KEY(?: BLOCK)?-----|$)`)
+	telemetryKnownKeyRe        = regexp.MustCompile(`\b(?:sk|ah|tvly|exa)[-_][A-Za-z0-9._-]{6,}\b|\baxinv_[A-Za-z0-9_-]{8,}\b|\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b|\bxox[baprs]-[A-Za-z0-9-]{10,}\b|\bAIza[0-9A-Za-z_-]{20,}\b`)
+	telemetryGenericKeyRe      = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]{1,11}[-_][A-Za-z0-9]{24,}\b`)
 	telemetryHex64Re           = regexp.MustCompile(`\b[0-9a-fA-F]{64}\b`)
-	telemetryBearerRe          = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{6,}`)
+	telemetryJWTRe             = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_=-]*`)
+	telemetryAuthHeaderRe      = regexp.MustCompile(`(?i)\bAuthorization["']?\s*[:=]\s*(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|(?:Bearer|Basic|Token|Digest)\s+(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s"',;}{]+)|[^\s"',;}{]+)`)
+	telemetryAuthSchemeRe      = regexp.MustCompile(`(?i)\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{6,}`)
+	telemetrySecretAssignRe    = regexp.MustCompile(`(?i)\b(api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|secret[_-]?key|secret|password|passwd|token)(["']?)\s*([:=])\s*(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s"',;}{]+)`)
 	telemetryEmailRe           = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	telemetrySubURLRe          = regexp.MustCompile(`(?i)https?://[^\s"'<>]*/api/sub/[^\s"'<>]+`)
-	telemetryTokenURLRe        = regexp.MustCompile(`(?i)https?://[^\s"'<>]*[?&](?:token|key|api_key|apikey|secret|auth|sig|signature|password)=[^\s"'<>]+`)
-	telemetryDQuotedWinPathRe   = regexp.MustCompile(`(?i)"[A-Z]:[\\/][^"\r\n]+"`)
-	telemetrySQuotedWinPathRe   = regexp.MustCompile(`(?i)'[A-Z]:[\\/][^'\r\n]+'`)
+	telemetryTokenURLRe        = regexp.MustCompile(`(?i)https?://[^\s"'<>]*[?&](?:token|key|api_key|apikey|secret|auth|sig|signature|password|passwd)=[^\s"'<>]+`)
+	telemetryCredURLRe         = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://(?:[^\s/@"'<>]+(?::[^\s/@"'<>]*)?|:[^\s/@"'<>]+)@[^\s"'<>]+`)
+	telemetryFileURLRe         = regexp.MustCompile(`(?i)\bfile://[^\s"'<>|]+`)
+	telemetryDQuotedUNCPathRe  = regexp.MustCompile(`"\\\\[^"\r\n]+"`)
+	telemetrySQuotedUNCPathRe  = regexp.MustCompile(`'\\\\[^'\r\n]+'`)
+	telemetryUNCPathRe         = regexp.MustCompile("\\\\\\\\[^\\s\"'`<>|\\\\]+\\\\(?:(?:[^\\s.\"'`<>|\\\\]+(?: [^\\s.\"'`<>|\\\\]+){1,4}|[^\\s\"'`<>|\\\\]+)\\\\)*(?:[^\\s.\"'`<>|\\\\]+(?: [^\\s.\"'`<>|\\\\]+){1,4}\\.[A-Za-z0-9]{1,8}|[^\\s\"'`<>|\\\\]+)?")
+	telemetryDQuotedWinPathRe  = regexp.MustCompile(`(?i)"[A-Z]:[\\/][^"\r\n]+"`)
+	telemetrySQuotedWinPathRe  = regexp.MustCompile(`(?i)'[A-Z]:[\\/][^'\r\n]+'`)
 	telemetryDQuotedPosixPathRe = regexp.MustCompile(`"/(?:Users|home|mnt|opt|var|tmp|etc|root|Volumes|private|proc|srv|run|Library|Applications|System|data|workspace)(?:/[^"\r\n]*)?"`)
 	telemetrySQuotedPosixPathRe = regexp.MustCompile(`'/(?:Users|home|mnt|opt|var|tmp|etc|root|Volumes|private|proc|srv|run|Library|Applications|System|data|workspace)(?:/[^'\r\n]*)?'`)
 	// Unquoted Windows paths (both backslash and forward-slash forms), including
@@ -60,12 +71,17 @@ var (
 	// `D:/My Files/secret.pdf`) and bare home dirs (`C:\Users\Alex Smith`) without
 	// leaving trailing personal names.
 	telemetryWinBackslashPathRe = regexp.MustCompile(`(?i)\b[A-Z]:\\(?:(?:[^\s\\/:*?"<>|=;,()\[\]]+|[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,4})\\)*(?:[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,3}\.[A-Za-z0-9]{1,8}|[^\s.\\/:*?"<>|=;,()\[\]]+ (?-i:[A-Z])[A-Za-z0-9._-]+|[^\s\\/:*?"<>|=;,()\[\]]+)?`)
-	telemetryWinSlashPathRe     = regexp.MustCompile(`(?i)\b[A-Z]:/(?:(?:[^\s\\/:*?"<>|=;,()\[\]]+|[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,4})/)*(?:[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,3}\.[A-Za-z0-9]{1,8}|[^\s.\\/:*?"<>|=;,()\[\]]+ (?-i:[A-Z])[A-Za-z0-9._-]+|[^\s\\/:*?"<>|=;,()\[\]]+)?`)
+	telemetryWinSlashPathRe     = regexp.MustCompile(`(?i)\b[A-Z]:/+(?:(?:[^\s\\/:*?"<>|=;,()\[\]]+|[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,4})/+)*(?:[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,3}\.[A-Za-z0-9]{1,8}|[^\s.\\/:*?"<>|=;,()\[\]]+ (?-i:[A-Z])[A-Za-z0-9._-]+|[^\s\\/:*?"<>|=;,()\[\]]+)?`)
 	// Unquoted POSIX filesystem paths starting at token boundary (so HTTP URLs are unaffected),
 	// covering /Users, /home, /mnt, /opt, /var, /tmp, /etc, /root, etc., including
 	// space-containing user/folder segments.
 	telemetryPosixPathRe = regexp.MustCompile(`(^|[\s(\[=,:])/(?:Users|home|mnt|opt|var|tmp|etc|root|Volumes|private|proc|srv|run|Library|Applications|System|data|workspace)(?:/(?:(?:[^\s\\/:*?"<>|=;,()\[\]]+|[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,4})/)*(?:[^\s.\\/:*?"<>|=;,()\[\]]+(?: [^\s.\\/:*?"<>|=;,()\[\]]+){1,3}\.[A-Za-z0-9]{1,8}|[^\s.\\/:*?"<>|=;,()\[\]]+ [A-Z][A-Za-z0-9._-]+|[^\s\\/:*?"<>|=;,()\[\]]+)?)?`)
-	telemetryIdentRe     = regexp.MustCompile(`^[A-Za-z0-9._:/+-]+$`)
+
+	telemetryVersionRe   = regexp.MustCompile(`^[vV]?[0-9]+(?:\.[0-9]+){1,3}(?:-[A-Za-z0-9][A-Za-z0-9._-]*)?(?:\+[A-Za-z0-9][A-Za-z0-9._-]*)?$`)
+	telemetryEventNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
+	telemetryErrorCodeRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+	telemetryToolNameRe  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]*$`)
+	telemetryModelIDRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*){0,2}(?::[A-Za-z0-9][A-Za-z0-9._-]*)?$`)
 
 	allowedTelemetryOS = map[string]string{
 		"windows": "windows",
@@ -92,6 +108,14 @@ var (
 		"unknown": "unknown",
 	}
 )
+
+// KikiTelemetryBatchDefaults carries optional batch-root client metadata that
+// individual events inherit whenever their own field is absent or fails validation.
+type KikiTelemetryBatchDefaults struct {
+	KikiVersion string
+	OS          string
+	Arch        string
+}
 
 type KikiTelemetryEventInput struct {
 	TS              string `json:"ts"`
@@ -138,57 +162,461 @@ func (s *KikiTelemetryService) SetRetentionForTest(maxRows int, _ int64) {
 	}
 }
 
-// ScrubTelemetryMessage strips keys, invite codes, bearer headers, emails,
-// tokenized URLs, 64-hex tokens, and Windows/POSIX filesystem paths (including
-// paths with spaces), truncating to <= 240 runes.
+var telemetryPosixRoots = []string{
+	"Users", "home", "mnt", "opt", "var", "tmp", "etc", "root",
+	"Volumes", "private", "proc", "srv", "run", "Library",
+	"Applications", "System", "data", "workspace",
+}
+
+func isASCIILetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isASCIIAlnum(c byte) bool {
+	return isASCIILetter(c) || (c >= '0' && c <= '9')
+}
+
+func isASCIIWordByte(c byte) bool {
+	return isASCIIAlnum(c) || c == '_'
+}
+
+func isAuthTokenByte(c byte) bool {
+	return isASCIIAlnum(c) || c == '.' || c == '_' || c == '~' || c == '+' || c == '/' || c == '=' || c == '-'
+}
+
+func hasUnicodeASCIIFold(s string) bool {
+	// U+017F (ſ -> s/S) and U+212A (K -> k/K) are the only non-ASCII runes in
+	// Unicode whose simple case folding maps to ASCII letters under Go RE2 (?i).
+	return strings.Contains(s, "\u017f") || strings.Contains(s, "\u212a")
+}
+
+func equalFoldASCII(s, lowerLit string) bool {
+	if len(s) != len(lowerLit) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != lowerLit[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func containsFoldASCII(s, lowerLit string) bool {
+	n := len(lowerLit)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	first := lowerLit[0]
+	firstUpper := first
+	if first >= 'a' && first <= 'z' {
+		firstUpper = first - ('a' - 'A')
+	}
+	for i := 0; i <= len(s)-n; i++ {
+		if (s[i] == first || s[i] == firstUpper) && equalFoldASCII(s[i:i+n], lowerLit) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasWordBefore(s string, end int, lowerWord string) bool {
+	n := len(lowerWord)
+	if end < n {
+		return false
+	}
+	start := end - n
+	if !equalFoldASCII(s[start:end], lowerWord) {
+		return false
+	}
+	return start == 0 || !isASCIIWordByte(s[start-1])
+}
+
+func hasHexRun(s string, minLen int) bool {
+	run := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') {
+			run++
+			if run >= minLen {
+				return true
+			}
+		} else {
+			run = 0
+		}
+	}
+	return false
+}
+
+func hasKnownKeyPrefix(s string) bool {
+	n := len(s)
+	for i := 0; i+3 < n; i++ {
+		switch s[i] {
+		case 's':
+			if s[i+1] == 'k' && (s[i+2] == '-' || s[i+2] == '_') {
+				return true
+			}
+		case 'a':
+			if s[i+1] == 'h' && (s[i+2] == '-' || s[i+2] == '_') {
+				return true
+			}
+			if strings.HasPrefix(s[i:], "axinv_") {
+				return true
+			}
+		case 't':
+			if strings.HasPrefix(s[i:], "tvly-") || strings.HasPrefix(s[i:], "tvly_") {
+				return true
+			}
+		case 'e':
+			if strings.HasPrefix(s[i:], "exa-") || strings.HasPrefix(s[i:], "exa_") {
+				return true
+			}
+		case 'A':
+			if strings.HasPrefix(s[i:], "AKIA") || strings.HasPrefix(s[i:], "ASIA") ||
+				strings.HasPrefix(s[i:], "ABIA") || strings.HasPrefix(s[i:], "ACCA") ||
+				strings.HasPrefix(s[i:], "AIza") {
+				return true
+			}
+		case 'g':
+			if s[i+1] == 'h' && s[i+3] == '_' && (s[i+2] == 'p' || s[i+2] == 'o' || s[i+2] == 'u' || s[i+2] == 's' || s[i+2] == 'r') {
+				return true
+			}
+			if strings.HasPrefix(s[i:], "github_pat_") {
+				return true
+			}
+		case 'x':
+			if i+4 < n && s[i+1] == 'o' && s[i+2] == 'x' && s[i+4] == '-' &&
+				(s[i+3] == 'b' || s[i+3] == 'a' || s[i+3] == 'p' || s[i+3] == 'r' || s[i+3] == 's') {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasGenericKeyCandidate(s string) bool {
+	n := len(s)
+	for i := 2; i+24 < n; i++ {
+		if s[i] != '-' && s[i] != '_' {
+			continue
+		}
+		if !isASCIIAlnum(s[i-1]) {
+			continue
+		}
+		run := 0
+		for j := i + 1; j < n && isASCIIAlnum(s[j]); j++ {
+			run++
+			if run >= 24 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasAuthHeaderCandidate(s string, unicodeFold bool) bool {
+	if unicodeFold {
+		return true
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] != ':' && s[i] != '=' {
+			continue
+		}
+		end := i
+		for end > 0 && s[end-1] == ' ' {
+			end--
+		}
+		if end > 0 && (s[end-1] == '"' || s[end-1] == '\'') {
+			end--
+		}
+		if hasWordBefore(s, end, "authorization") {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAuthSchemeCandidate(s string, unicodeFold bool) bool {
+	if unicodeFold {
+		return true
+	}
+	n := len(s)
+	for i := 5; i+6 < n; i++ {
+		if s[i] != ' ' {
+			continue
+		}
+		if !hasWordBefore(s, i, "bearer") && !hasWordBefore(s, i, "basic") && !hasWordBefore(s, i, "token") {
+			continue
+		}
+		j := i + 1
+		for j < n && s[j] == ' ' {
+			j++
+		}
+		run := 0
+		for j < n && isAuthTokenByte(s[j]) {
+			run++
+			if run >= 6 {
+				return true
+			}
+			j++
+		}
+	}
+	return false
+}
+
+func hasSecretAssignCandidate(s string, unicodeFold bool) bool {
+	if unicodeFold {
+		return true
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] != ':' && s[i] != '=' {
+			continue
+		}
+		end := i
+		for end > 0 && s[end-1] == ' ' {
+			end--
+		}
+		if end > 0 && (s[end-1] == '"' || s[end-1] == '\'') {
+			end--
+		}
+		if (end >= 3 && equalFoldASCII(s[end-3:end], "key")) ||
+			(end >= 5 && equalFoldASCII(s[end-5:end], "token")) ||
+			(end >= 6 && (equalFoldASCII(s[end-6:end], "secret") || equalFoldASCII(s[end-6:end], "passwd"))) ||
+			(end >= 8 && equalFoldASCII(s[end-8:end], "password")) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasWinDrivePath(s string, sep byte) bool {
+	n := len(s)
+	for i := 1; i+1 < n; i++ {
+		if s[i] != ':' || s[i+1] != sep {
+			continue
+		}
+		if !isASCIILetter(s[i-1]) {
+			continue
+		}
+		if i >= 2 && isASCIIWordByte(s[i-2]) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func hasPosixRoot(s string) bool {
+	n := len(s)
+	for i := 0; i+1 < n; i++ {
+		if s[i] != '/' {
+			continue
+		}
+		if i > 0 {
+			switch s[i-1] {
+			case ' ', '(', '[', '=', ',', ':', '"', '\'':
+			default:
+				continue
+			}
+		}
+		rest := s[i+1:]
+		for _, root := range telemetryPosixRoots {
+			if strings.HasPrefix(rest, root) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func scrubUNCPaths(msg string) string {
+	if strings.IndexByte(msg, '"') >= 0 {
+		msg = telemetryDQuotedUNCPathRe.ReplaceAllString(msg, `"<path>"`)
+	}
+	if strings.IndexByte(msg, '\'') >= 0 {
+		msg = telemetrySQuotedUNCPathRe.ReplaceAllString(msg, `'<path>'`)
+	}
+	return telemetryUNCPathRe.ReplaceAllStringFunc(msg, func(m string) string {
+		// Preserve sentence-ending delimiter (: , ;) when immediately after the path.
+		trim := len(m)
+		for trim > 2 {
+			switch m[trim-1] {
+			case ':', ',', ';':
+				trim--
+			default:
+				return "<path>" + m[trim:]
+			}
+		}
+		return "<path>"
+	})
+}
+
+// ScrubTelemetryMessage strips PEM key blocks, auth headers/schemes, JWTs,
+// credential assignments, provider keys, invite codes, 64-hex tokens, emails,
+// sensitive URLs, and Windows/UNC/POSIX filesystem paths (including paths with
+// spaces), truncating on valid UTF-8 rune boundaries to <= 240 runes AND <= 500
+// UTF-8 bytes so Ent's MaxLen(512) byte validator never rejects a batch.
 func ScrubTelemetryMessage(raw string) string {
 	msg := strings.TrimSpace(raw)
 	if msg == "" {
 		return ""
 	}
+	if !utf8.ValidString(msg) {
+		msg = strings.ToValidUTF8(msg, "\uFFFD")
+	}
+	if strings.Contains(msg, "-----BEGIN ") {
+		msg = telemetryPEMKeyRe.ReplaceAllString(msg, "[REDACTED_KEY]")
+	}
 	msg = strings.ReplaceAll(msg, "\r\n", " ")
 	msg = strings.ReplaceAll(msg, "\n", " ")
 	msg = strings.ReplaceAll(msg, "\r", " ")
-	msg = telemetrySubURLRe.ReplaceAllString(msg, "[REDACTED_URL]")
-	msg = telemetryTokenURLRe.ReplaceAllString(msg, "[REDACTED_URL]")
-	msg = telemetryBearerRe.ReplaceAllString(msg, "Bearer [REDACTED]")
-	msg = telemetryKeyRe.ReplaceAllString(msg, "[REDACTED_KEY]")
-	msg = telemetryHex64Re.ReplaceAllString(msg, "[REDACTED_TOKEN]")
-	msg = telemetryEmailRe.ReplaceAllString(msg, "[REDACTED_EMAIL]")
-	msg = telemetryDQuotedWinPathRe.ReplaceAllString(msg, `"<path>"`)
-	msg = telemetrySQuotedWinPathRe.ReplaceAllString(msg, `'<path>'`)
-	msg = telemetryDQuotedPosixPathRe.ReplaceAllString(msg, `"<path>"`)
-	msg = telemetrySQuotedPosixPathRe.ReplaceAllString(msg, `'<path>'`)
-	msg = telemetryWinBackslashPathRe.ReplaceAllString(msg, "<path>")
-	msg = telemetryWinSlashPathRe.ReplaceAllString(msg, "<path>")
-	msg = telemetryPosixPathRe.ReplaceAllString(msg, "${1}<path>")
-	return truncateRunes(msg, KikiTelemetryMaxMessageRunes)
+	msg = strings.ReplaceAll(msg, "\t", " ")
+	msg = strings.ReplaceAll(msg, "\f", " ")
+
+	unicodeFold := hasUnicodeASCIIFold(msg)
+	if strings.Contains(msg, "://") {
+		if unicodeFold || containsFoldASCII(msg, "/api/sub/") {
+			msg = telemetrySubURLRe.ReplaceAllString(msg, "[REDACTED_URL]")
+		}
+		if strings.IndexByte(msg, '?') >= 0 || strings.IndexByte(msg, '&') >= 0 {
+			msg = telemetryTokenURLRe.ReplaceAllString(msg, "[REDACTED_URL]")
+		}
+		if strings.IndexByte(msg, '@') >= 0 {
+			msg = telemetryCredURLRe.ReplaceAllString(msg, "[REDACTED_URL]")
+		}
+		if unicodeFold || containsFoldASCII(msg, "file://") {
+			msg = telemetryFileURLRe.ReplaceAllString(msg, "<path>")
+		}
+	}
+	if hasAuthHeaderCandidate(msg, unicodeFold) {
+		msg = telemetryAuthHeaderRe.ReplaceAllString(msg, "Authorization: [REDACTED]")
+	}
+	if hasAuthSchemeCandidate(msg, unicodeFold) {
+		msg = telemetryAuthSchemeRe.ReplaceAllString(msg, "${1} [REDACTED]")
+	}
+	if strings.Contains(msg, "eyJ") {
+		msg = telemetryJWTRe.ReplaceAllString(msg, "[REDACTED_TOKEN]")
+	}
+	if hasSecretAssignCandidate(msg, unicodeFold) {
+		msg = telemetrySecretAssignRe.ReplaceAllString(msg, "${1}${2}${3}[REDACTED]")
+	}
+	if hasKnownKeyPrefix(msg) {
+		msg = telemetryKnownKeyRe.ReplaceAllString(msg, "[REDACTED_KEY]")
+	}
+	if hasGenericKeyCandidate(msg) {
+		msg = telemetryGenericKeyRe.ReplaceAllString(msg, "[REDACTED_KEY]")
+	}
+	if hasHexRun(msg, 64) {
+		msg = telemetryHex64Re.ReplaceAllString(msg, "[REDACTED_TOKEN]")
+	}
+	if strings.IndexByte(msg, '@') >= 0 {
+		msg = telemetryEmailRe.ReplaceAllString(msg, "[REDACTED_EMAIL]")
+	}
+	if strings.Contains(msg, `\\`) {
+		msg = scrubUNCPaths(msg)
+	}
+	hasWinBackslash := unicodeFold || hasWinDrivePath(msg, '\\')
+	hasWinSlash := unicodeFold || hasWinDrivePath(msg, '/')
+	if hasWinBackslash || hasWinSlash {
+		if strings.IndexByte(msg, '"') >= 0 {
+			msg = telemetryDQuotedWinPathRe.ReplaceAllString(msg, `"<path>"`)
+		}
+		if strings.IndexByte(msg, '\'') >= 0 {
+			msg = telemetrySQuotedWinPathRe.ReplaceAllString(msg, `'<path>'`)
+		}
+		if hasWinBackslash {
+			msg = telemetryWinBackslashPathRe.ReplaceAllString(msg, "<path>")
+		}
+		if hasWinSlash {
+			msg = telemetryWinSlashPathRe.ReplaceAllString(msg, "<path>")
+		}
+	}
+	if hasPosixRoot(msg) {
+		if strings.IndexByte(msg, '"') >= 0 {
+			msg = telemetryDQuotedPosixPathRe.ReplaceAllString(msg, `"<path>"`)
+		}
+		if strings.IndexByte(msg, '\'') >= 0 {
+			msg = telemetrySQuotedPosixPathRe.ReplaceAllString(msg, `'<path>'`)
+		}
+		msg = telemetryPosixPathRe.ReplaceAllString(msg, "${1}<path>")
+	}
+	return truncateRunesAndBytes(msg, KikiTelemetryMaxMessageRunes, KikiTelemetryMaxMessageBytes)
 }
 
-func sanitizeTelemetryIdentifier(raw string, maxRunes int) string {
-	val := strings.TrimSpace(raw)
-	if val == "" {
-		return ""
-	}
-	// Reject URLs, filesystem paths (POSIX absolute or Windows drive/home paths),
-	// traversal segments, emails, API keys, and 64-hex tokens.
+func containsSensitiveTelemetryValue(val string) bool {
 	if strings.HasPrefix(val, "/") ||
 		strings.Contains(val, `\`) ||
 		strings.Contains(val, "://") ||
 		strings.Contains(val, ":/") ||
-		strings.Contains(val, "..") ||
-		telemetryWinBackslashPathRe.MatchString(val) ||
-		telemetryWinSlashPathRe.MatchString(val) ||
-		telemetryPosixPathRe.MatchString(val) ||
-		telemetryKeyRe.MatchString(val) ||
-		telemetryHex64Re.MatchString(val) ||
-		telemetryEmailRe.MatchString(val) {
+		strings.Contains(val, "..") {
+		return true
+	}
+	if strings.Contains(val, "eyJ") && telemetryJWTRe.MatchString(val) {
+		return true
+	}
+	if hasKnownKeyPrefix(val) && telemetryKnownKeyRe.MatchString(val) {
+		return true
+	}
+	if hasGenericKeyCandidate(val) && telemetryGenericKeyRe.MatchString(val) {
+		return true
+	}
+	if hasHexRun(val, 64) && telemetryHex64Re.MatchString(val) {
+		return true
+	}
+	if strings.IndexByte(val, '@') >= 0 && telemetryEmailRe.MatchString(val) {
+		return true
+	}
+	unicodeFold := hasUnicodeASCIIFold(val)
+	if hasAuthHeaderCandidate(val, unicodeFold) && telemetryAuthHeaderRe.MatchString(val) {
+		return true
+	}
+	if hasSecretAssignCandidate(val, unicodeFold) && telemetrySecretAssignRe.MatchString(val) {
+		return true
+	}
+	return false
+}
+
+func sanitizeTelemetryStrict(raw string, pattern *regexp.Regexp, maxBytes int) string {
+	val := strings.TrimSpace(raw)
+	if val == "" || len(val) > maxBytes || !pattern.MatchString(val) || containsSensitiveTelemetryValue(val) {
 		return ""
 	}
-	if !telemetryIdentRe.MatchString(val) {
-		return ""
+	return val
+}
+
+func sanitizeTelemetryIdentifier(raw string, maxBytes int) string {
+	return sanitizeTelemetryStrict(raw, telemetryModelIDRe, maxBytes)
+}
+
+func sanitizeTelemetryVersion(raw string) string {
+	val := strings.TrimSpace(raw)
+	if strings.EqualFold(val, "unknown") {
+		return "unknown"
 	}
-	return truncateRunes(val, maxRunes)
+	return sanitizeTelemetryStrict(val, telemetryVersionRe, 64)
+}
+
+func sanitizeTelemetryEventName(raw string) string {
+	return sanitizeTelemetryStrict(raw, telemetryEventNameRe, 128)
+}
+
+func sanitizeTelemetryErrorCode(raw string) string {
+	return sanitizeTelemetryStrict(raw, telemetryErrorCodeRe, 128)
+}
+
+func sanitizeTelemetryToolName(raw string) string {
+	return sanitizeTelemetryStrict(raw, telemetryToolNameRe, 128)
+}
+
+func sanitizeTelemetryModelID(raw string) string {
+	return sanitizeTelemetryStrict(raw, telemetryModelIDRe, 128)
 }
 
 func sanitizeTelemetryOS(raw string) string {
@@ -199,28 +627,42 @@ func sanitizeTelemetryArch(raw string) string {
 	return allowedTelemetryArch[strings.ToLower(strings.TrimSpace(raw))]
 }
 
-func truncateRunes(s string, maxRunes int) string {
+func truncateRunesAndBytes(s string, maxRunes, maxBytes int) string {
 	s = strings.TrimSpace(s)
-	if maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
+	if (maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes) && (maxBytes <= 0 || len(s) <= maxBytes) {
 		return s
 	}
-	count := 0
-	for i := range s {
-		if count == maxRunes {
-			return s[:i]
+	runes := 0
+	for i, r := range s {
+		if maxRunes > 0 && runes >= maxRunes {
+			return strings.TrimSpace(s[:i])
 		}
-		count++
+		if maxBytes > 0 && i+utf8.RuneLen(r) > maxBytes {
+			return strings.TrimSpace(s[:i])
+		}
+		runes++
 	}
 	return s
 }
 
 func (s *KikiTelemetryService) IngestEvents(ctx context.Context, key *ent.APIKey, events []KikiTelemetryEventInput) (int, error) {
+	return s.IngestBatch(ctx, key, KikiTelemetryBatchDefaults{}, events)
+}
+
+func (s *KikiTelemetryService) IngestBatch(ctx context.Context, key *ent.APIKey, defaults KikiTelemetryBatchDefaults, events []KikiTelemetryEventInput) (int, error) {
 	if key == nil || key.ID <= 0 || key.ProjectID <= 0 {
 		return 0, fmt.Errorf("%w: active API key required", ErrInvalidAPIKey)
 	}
 	if len(events) == 0 || len(events) > KikiTelemetryMaxEventsPerBatch {
 		return 0, fmt.Errorf("%w: events count must be between 1 and %d", ErrInvalidTelemetryPayload, KikiTelemetryMaxEventsPerBatch)
 	}
+
+	batchVersion := sanitizeTelemetryVersion(defaults.KikiVersion)
+	batchOS := sanitizeTelemetryOS(defaults.OS)
+	batchArch := sanitizeTelemetryArch(defaults.Arch)
 
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -233,7 +675,7 @@ func (s *KikiTelemetryService) IngestEvents(ctx context.Context, key *ent.APIKey
 		cohort := ""
 		if key.UserID > 0 {
 			if u, err := client.User.Query().Where(user.IDEQ(key.UserID)).Select(user.FieldCohort).Only(txCtx); err == nil && u != nil {
-				cohort = truncateRunes(u.Cohort, 64)
+				cohort = truncateRunesAndBytes(u.Cohort, 64, 64)
 			}
 		}
 
@@ -259,19 +701,31 @@ func (s *KikiTelemetryService) IngestEvents(ctx context.Context, key *ent.APIKey
 			if strings.TrimSpace(rawMessage) == "" {
 				rawMessage = ev.Message
 			}
+			kikiVersion := sanitizeTelemetryVersion(ev.KikiVersion)
+			if kikiVersion == "" || (kikiVersion == "unknown" && batchVersion != "" && batchVersion != "unknown") {
+				kikiVersion = batchVersion
+			}
+			osVal := sanitizeTelemetryOS(ev.OS)
+			if osVal == "" || (osVal == "unknown" && batchOS != "" && batchOS != "unknown") {
+				osVal = batchOS
+			}
+			archVal := sanitizeTelemetryArch(ev.Arch)
+			if archVal == "" || (archVal == "unknown" && batchArch != "" && batchArch != "unknown") {
+				archVal = batchArch
+			}
 			builders = append(builders, client.KikiTelemetryEvent.Create().
 				SetProjectID(key.ProjectID).
 				SetAPIKeyID(key.ID).
 				SetCohort(cohort).
-				SetKikiVersion(sanitizeTelemetryIdentifier(ev.KikiVersion, 64)).
-				SetOs(sanitizeTelemetryOS(ev.OS)).
-				SetArch(sanitizeTelemetryArch(ev.Arch)).
+				SetKikiVersion(kikiVersion).
+				SetOs(osVal).
+				SetArch(archVal).
 				SetCategory(cat).
-				SetEvent(sanitizeTelemetryIdentifier(ev.Event, 128)).
-				SetErrorCode(sanitizeTelemetryIdentifier(rawErrorCode, 128)).
+				SetEvent(sanitizeTelemetryEventName(ev.Event)).
+				SetErrorCode(sanitizeTelemetryErrorCode(rawErrorCode)).
 				SetStatusCode(statusCode).
-				SetModelID(sanitizeTelemetryIdentifier(ev.ModelID, 128)).
-				SetToolName(sanitizeTelemetryIdentifier(ev.ToolName, 128)).
+				SetModelID(sanitizeTelemetryModelID(ev.ModelID)).
+				SetToolName(sanitizeTelemetryToolName(ev.ToolName)).
 				SetDurationMs(durationMs).
 				SetMessageRedacted(ScrubTelemetryMessage(rawMessage)))
 		}
@@ -359,16 +813,19 @@ func (s *KikiTelemetryService) Summary(ctx context.Context, hours int, cohort *s
 	recentLimit := min(50, len(rows))
 	recent := make([]*objects.KikiTelemetryEventItem, 0, recentLimit)
 	for i, r := range rows {
-		if r.ErrorCode != "" {
-			byError[r.ErrorCode]++
+		errCode := sanitizeTelemetryErrorCode(r.ErrorCode)
+		if errCode != "" {
+			byError[errCode]++
 		} else {
 			byError["(none)"]++
 		}
-		if r.ModelID != "" {
-			byModel[r.ModelID]++
+		modelID := sanitizeTelemetryModelID(r.ModelID)
+		if modelID != "" {
+			byModel[modelID]++
 		}
-		if r.KikiVersion != "" {
-			byVersion[r.KikiVersion]++
+		kikiVersion := sanitizeTelemetryVersion(r.KikiVersion)
+		if kikiVersion != "" {
+			byVersion[kikiVersion]++
 		}
 		cKey := r.Cohort
 		if cKey == "" {
@@ -382,17 +839,17 @@ func (s *KikiTelemetryService) Summary(ctx context.Context, hours int, cohort *s
 				ProjectID:       r.ProjectID,
 				APIKeyID:        r.APIKeyID,
 				Cohort:          r.Cohort,
-				KikiVersion:     r.KikiVersion,
-				OS:              r.Os,
-				Arch:            r.Arch,
+				KikiVersion:     kikiVersion,
+				OS:              sanitizeTelemetryOS(r.Os),
+				Arch:            sanitizeTelemetryArch(r.Arch),
 				Category:        r.Category,
-				Event:           r.Event,
-				ErrorCode:       r.ErrorCode,
+				Event:           sanitizeTelemetryEventName(r.Event),
+				ErrorCode:       errCode,
 				StatusCode:      r.StatusCode,
-				ModelID:         r.ModelID,
-				ToolName:        r.ToolName,
+				ModelID:         modelID,
+				ToolName:        sanitizeTelemetryToolName(r.ToolName),
 				DurationMs:      r.DurationMs,
-				MessageRedacted: r.MessageRedacted,
+				MessageRedacted: ScrubTelemetryMessage(r.MessageRedacted),
 				CreatedAt:       r.CreatedAt,
 			})
 		}

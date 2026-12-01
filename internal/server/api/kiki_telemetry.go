@@ -44,6 +44,17 @@ func (h *KikiTelemetryHandlers) SetKeyLimiterForTest(l *middleware.IPRateLimiter
 	h.keyLimiter = l
 }
 
+// kikiTelemetryBatchRequest matches the wire envelope emitted by agent-core-v2's
+// ErrorTelemetryAppender (schema_version: 1).
+//
+// Intentional non-persistence in kiki_telemetry_events:
+//   - ClientID is intentionally never stored in the database to preserve user
+//     and device privacy (telemetry is scoped to project/api_key/cohort only).
+//   - SchemaVersion is checked only against supported wire versions (0/omitted
+//     for legacy callers or 1) and is not persisted.
+//   - Per-event client timestamps (ts) and provider_id are accepted for wire
+//     compatibility and intentionally not persisted in kiki_telemetry_events
+//     (server ingestion time created_at is authoritative).
 type kikiTelemetryBatchRequest struct {
 	SchemaVersion int                           `json:"schema_version"`
 	ClientID      string                        `json:"client_id"`
@@ -102,19 +113,17 @@ func (h *KikiTelemetryHandlers) Ingest(c *gin.Context) {
 		return
 	}
 
-	for i := range req.Events {
-		if strings.TrimSpace(req.Events[i].KikiVersion) == "" {
-			req.Events[i].KikiVersion = req.KikiVersion
-		}
-		if strings.TrimSpace(req.Events[i].OS) == "" {
-			req.Events[i].OS = req.OS
-		}
-		if strings.TrimSpace(req.Events[i].Arch) == "" {
-			req.Events[i].Arch = req.Arch
-		}
+	if req.SchemaVersion != 0 && req.SchemaVersion != 1 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "invalid_payload", "message": "Unsupported telemetry schema_version"}})
+		return
 	}
 
-	accepted, err := h.telemetry.IngestEvents(c.Request.Context(), apiKey, req.Events)
+	defaults := biz.KikiTelemetryBatchDefaults{
+		KikiVersion: req.KikiVersion,
+		OS:          req.OS,
+		Arch:        req.Arch,
+	}
+	accepted, err := h.telemetry.IngestBatch(c.Request.Context(), apiKey, defaults, req.Events)
 	if err != nil {
 		if errors.Is(err, biz.ErrInvalidTelemetryPayload) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"code": "invalid_payload", "message": err.Error()}})
