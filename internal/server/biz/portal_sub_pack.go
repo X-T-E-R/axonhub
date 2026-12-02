@@ -59,12 +59,60 @@ type basePackEntry struct {
 	data []byte
 }
 
+type cachedBasePack struct {
+	key     basePackCacheKey
+	entries []basePackEntry
+}
+
 type basePackCache struct {
 	mu            sync.RWMutex
-	key           basePackCacheKey
-	entries       []basePackEntry
+	byPath        map[string]cachedBasePack
 	rendered      map[renderedPackCacheKey]*RenderedSubscriptionPack
 	renderedBytes int64
+}
+
+// ExtractKikiClientVersion resolves the client semver from X-Kiki-Version or
+// User-Agent ("Kiki/<version>").
+func ExtractKikiClientVersion(xKikiVersion, userAgent string) string {
+	if v := strings.TrimSpace(xKikiVersion); v != "" {
+		return v
+	}
+	ua := strings.TrimSpace(userAgent)
+	if idx := strings.Index(ua, "Kiki/"); idx >= 0 {
+		rest := ua[idx+len("Kiki/"):]
+		if sp := strings.IndexAny(rest, " \t;"); sp >= 0 {
+			rest = rest[:sp]
+		}
+		return strings.TrimSpace(rest)
+	}
+	return ""
+}
+
+func kikiVersionAtLeast(rawVer string, wantMaj, wantMin, wantPatch int) bool {
+	v := strings.TrimPrefix(strings.TrimSpace(rawVer), "v")
+	if v == "" {
+		return false
+	}
+	if cut := strings.IndexAny(v, "-+"); cut >= 0 {
+		v = v[:cut]
+	}
+	parts := strings.Split(v, ".")
+	if len(parts) < 3 {
+		return false
+	}
+	maj, err1 := strconv.Atoi(parts[0])
+	min, err2 := strconv.Atoi(parts[1])
+	pat, err3 := strconv.Atoi(parts[2])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return false
+	}
+	if maj != wantMaj {
+		return maj > wantMaj
+	}
+	if min != wantMin {
+		return min > wantMin
+	}
+	return pat >= wantPatch
 }
 
 // RenderedSubscriptionPack holds the deterministic .tgz payload and strong ETag.
@@ -93,14 +141,37 @@ func (c PortalLabConfig) resolveBasePackPath() string {
 	return ""
 }
 
+func (c PortalLabConfig) resolveBasePackPathForVersion(clientVersion string) string {
+	basePath := c.resolveBasePackPath()
+	if basePath == "" || !kikiVersionAtLeast(clientVersion, 0, 7, 3) {
+		return basePath
+	}
+	if envOverride := strings.TrimSpace(os.Getenv("AXONHUB_LAB_BASE_PACK_V073_PATH")); envOverride != "" {
+		if st, err := os.Stat(envOverride); err == nil && st.Mode().IsRegular() {
+			return envOverride
+		}
+	}
+	if strings.HasSuffix(basePath, ".tgz") {
+		v073 := strings.TrimSuffix(basePath, ".tgz") + "-v073.tgz"
+		if st, err := os.Stat(v073); err == nil && st.Mode().IsRegular() {
+			return v073
+		}
+	}
+	return basePath
+}
+
 func (s *PortalService) RenderSubscriptionPack(resolved *ResolvedPortalSubscription) (*RenderedSubscriptionPack, error) {
+	return s.RenderSubscriptionPackForClient(resolved, "")
+}
+
+func (s *PortalService) RenderSubscriptionPackForClient(resolved *ResolvedPortalSubscription, clientVersion string) (*RenderedSubscriptionPack, error) {
 	if resolved == nil || resolved.APIKey == nil {
 		return nil, ErrSubscriptionNotFound
 	}
 	publicOrigin := s.portalLab.EffectivePublicOrigin()
 	dataOrigin := s.portalLab.EffectiveDataOrigin()
 
-	entries, baseKey, err := s.loadBasePackEntries(dataOrigin)
+	entries, baseKey, err := s.loadBasePackEntries(dataOrigin, clientVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -202,8 +273,8 @@ func subscriptionKeyAuthStateHash(key *ent.APIKey) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func (s *PortalService) loadBasePackEntries(origin string) ([]basePackEntry, basePackCacheKey, error) {
-	packPath := s.portalLab.resolveBasePackPath()
+func (s *PortalService) loadBasePackEntries(origin, clientVersion string) ([]basePackEntry, basePackCacheKey, error) {
+	packPath := s.portalLab.resolveBasePackPathForVersion(clientVersion)
 	if packPath == "" {
 		return synthesizeDefaultBasePack(origin), basePackCacheKey{path: "synthesized"}, nil
 	}
@@ -234,10 +305,10 @@ func (s *PortalService) loadBasePackEntries(origin string) ([]basePackEntry, bas
 	key := basePackCacheKey{path: absPath, mtimeNano: st.ModTime().UnixNano(), size: st.Size()}
 	if s.basePack != nil {
 		s.basePack.mu.RLock()
-		if s.basePack.key == key && len(s.basePack.entries) > 0 {
-			cached := s.basePack.entries
+		if cached, ok := s.basePack.byPath[absPath]; ok && cached.key == key && len(cached.entries) > 0 {
+			entries := cached.entries
 			s.basePack.mu.RUnlock()
-			return cached, key, nil
+			return entries, key, nil
 		}
 		s.basePack.mu.RUnlock()
 	}
@@ -255,12 +326,18 @@ func (s *PortalService) loadBasePackEntries(origin string) ([]basePackEntry, bas
 	}
 	if s.basePack != nil {
 		s.basePack.mu.Lock()
-		if s.basePack.key != key {
-			s.basePack.rendered = nil
-			s.basePack.renderedBytes = 0
+		if s.basePack.byPath == nil {
+			s.basePack.byPath = make(map[string]cachedBasePack, 4)
 		}
-		s.basePack.key = key
-		s.basePack.entries = entries
+		if prev, ok := s.basePack.byPath[absPath]; ok && prev.key != key {
+			for rk, rv := range s.basePack.rendered {
+				if rk.baseKey.path == absPath {
+					s.basePack.renderedBytes -= int64(len(rv.Bytes))
+					delete(s.basePack.rendered, rk)
+				}
+			}
+		}
+		s.basePack.byPath[absPath] = cachedBasePack{key: key, entries: entries}
 		s.basePack.mu.Unlock()
 	}
 	return entries, key, nil
@@ -366,9 +443,11 @@ type nbSearchManagedSlot struct {
 }
 
 type nbSearchBindingConsumer struct {
-	BaseURL    *string `json:"base_url"`
-	ID         string  `json:"id"`
-	ProviderID string  `json:"provider_id"`
+	BaseURL       *string `json:"base_url"`
+	FetchBaseURL  *string `json:"fetch_base_url,omitempty"`
+	ID            string  `json:"id"`
+	ProviderID    string  `json:"provider_id"`
+	SearchBaseURL *string `json:"search_base_url,omitempty"`
 }
 
 type nbSearchBindingPayload struct {
@@ -861,9 +940,11 @@ func enforceSubscriptionConfigOriginContract(doc map[string]any, dataOrigin stri
 				// without disturbing external third-party search endpoints.
 				refSlot, _ := instMap["credential_slot_id"].(string)
 				if strings.HasSuffix(strings.TrimSpace(instID), ".axon") || strings.HasSuffix(strings.TrimSpace(refSlot), ".axon") {
-					if rawURL, ok := instMap["base_url"].(string); ok {
-						if u, err := url.Parse(strings.TrimSpace(rawURL)); err == nil && strings.HasPrefix(u.Path, "/raw/") {
-							instMap["base_url"] = dataOrigin + u.Path
+					for _, urlField := range []string{"base_url", "search_base_url", "fetch_base_url"} {
+						if rawURL, ok := instMap[urlField].(string); ok {
+							if u, err := url.Parse(strings.TrimSpace(rawURL)); err == nil && strings.HasPrefix(u.Path, "/raw/") {
+								instMap[urlField] = dataOrigin + u.Path
+							}
 						}
 					}
 				}
@@ -919,18 +1000,48 @@ func extractAxonNbSearchSlots(doc map[string]any, origin string) []nbSearchManag
 			}
 			instProvider, _ := instMap["provider_id"].(string)
 			baseURL, _ := instMap["base_url"].(string)
+			searchBaseURL, _ := instMap["search_base_url"].(string)
+			fetchBaseURL, _ := instMap["fetch_base_url"].(string)
 			instProvider = strings.TrimSpace(instProvider)
 			baseURL = strings.TrimSpace(baseURL)
-			if instProvider != providerID || !strings.HasPrefix(baseURL, axonRawPrefix) {
+			searchBaseURL = strings.TrimSpace(searchBaseURL)
+			fetchBaseURL = strings.TrimSpace(fetchBaseURL)
+			if instProvider != providerID {
 				allAxonHosted = false
 				break
 			}
-			urlCopy := baseURL
-			consumers = append(consumers, nbSearchBindingConsumer{
-				BaseURL:    &urlCopy,
+			var anyURL bool
+			for _, u := range []string{baseURL, searchBaseURL, fetchBaseURL} {
+				if u == "" {
+					continue
+				}
+				anyURL = true
+				if !strings.HasPrefix(u, axonRawPrefix) {
+					allAxonHosted = false
+					break
+				}
+			}
+			if !allAxonHosted || !anyURL {
+				allAxonHosted = false
+				break
+			}
+			c := nbSearchBindingConsumer{
 				ID:         instID,
 				ProviderID: instProvider,
-			})
+			}
+			if baseURL != "" {
+				u := baseURL
+				c.BaseURL = &u
+			}
+			if searchBaseURL != "" {
+				u := searchBaseURL
+				c.SearchBaseURL = &u
+			}
+			if fetchBaseURL != "" {
+				u := fetchBaseURL
+				c.FetchBaseURL = &u
+			}
+			consumers = append(consumers, c)
 		}
 		if !allAxonHosted || len(consumers) == 0 {
 			continue

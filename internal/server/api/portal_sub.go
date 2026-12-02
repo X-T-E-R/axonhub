@@ -77,7 +77,9 @@ func (h *PortalSubHandlers) Download(c *gin.Context) {
 		h.invalidLimiter.Refund(clientIP)
 	}
 
-	rendered, err := h.portal.RenderSubscriptionPack(resolved)
+	c.Header("Vary", "X-Kiki-Version, User-Agent")
+	clientVersion := biz.ExtractKikiClientVersion(c.GetHeader("X-Kiki-Version"), c.GetHeader("User-Agent"))
+	rendered, err := h.portal.RenderSubscriptionPackForClient(resolved, clientVersion)
 	if err != nil {
 		log.Error(c.Request.Context(), "failed to render portal subscription pack", log.Cause(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": gin.H{"message": "subscription unavailable"}})

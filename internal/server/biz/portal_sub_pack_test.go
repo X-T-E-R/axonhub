@@ -719,3 +719,110 @@ func TestValidateGitHubMirrorURL_StrictAllowlistAndBinaryCheck(t *testing.T) {
 		require.False(t, ok, bad)
 	}
 }
+
+func TestRenderSubscriptionPack_VersionRoutingAndMultiEndpointSearchBinding(t *testing.T) {
+	require.Equal(t, "0.7.3", ExtractKikiClientVersion("0.7.3", "Kiki/0.7.2"))
+	require.Equal(t, "0.7.3", ExtractKikiClientVersion("", "Kiki/0.7.3 (Windows)"))
+	require.Equal(t, "", ExtractKikiClientVersion("", "curl/8.5.0"))
+
+	dir := t.TempDir()
+	legacyPath := filepath.Join(dir, "lab-base-pack.tgz")
+	v073Path := filepath.Join(dir, "lab-base-pack-v073.tgz")
+
+	legacyCfg := `
+[nb_search.provider_instances."tavily.axon"]
+provider_id = "tavily"
+enabled = true
+credential_slot_id = "tavily.axon"
+base_url = "https://api.zjuam.art/raw/69"
+
+[nb_search.credential_slots."tavily.axon"]
+provider_id = "tavily"
+env = "NB_SEARCH_TAVILY_AXON_API_KEY"
+
+[nb_search.defaults]
+search_lane = "tavily.search"
+`
+	v073Cfg := `
+[nb_search.provider_instances."keenable.axon"]
+provider_id = "keenable"
+enabled = true
+credential_slot_id = "keenable.axon"
+base_url = "https://api.zjuam.art/raw/84"
+auth_mode = "bearer"
+
+[nb_search.provider_instances."tinyfish.axon"]
+provider_id = "tinyfish"
+enabled = true
+credential_slot_id = "tinyfish.axon"
+search_base_url = "https://api.zjuam.art/raw/85/"
+fetch_base_url = "https://api.zjuam.art/raw/86/"
+auth_mode = "bearer"
+
+[nb_search.credential_slots."keenable.axon"]
+provider_id = "keenable"
+env = "NB_SEARCH_KEENABLE_AXON_API_KEY"
+
+[nb_search.credential_slots."tinyfish.axon"]
+provider_id = "tinyfish"
+env = "NB_SEARCH_TINYFISH_AXON_API_KEY"
+
+[nb_search.defaults]
+search_lane = "keenable.search"
+search_lane_fallbacks = ["tinyfish.search", "tavily.search", "duckduckgo.search"]
+`
+	legacyTGZ, err := packDeterministicTGZ(map[string][]byte{"config.toml": []byte(legacyCfg)})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(legacyPath, legacyTGZ, 0o600))
+
+	v073TGZ, err := packDeterministicTGZ(map[string][]byte{"config.toml": []byte(v073Cfg)})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(v073Path, v073TGZ, 0o600))
+
+	svc := &PortalService{
+		portalLab: PortalLabConfig{
+			PublicOrigin: "https://kiki.zjuam.art",
+			DataOrigin:   "https://api.example.test",
+			BasePackPath: legacyPath,
+		},
+		basePack: &basePackCache{},
+	}
+	key := &ent.APIKey{ID: 77, Key: "ah-synthetic-test-key"}
+	resolved := &ResolvedPortalSubscription{APIKey: key}
+
+	oldRendered, err := svc.RenderSubscriptionPackForClient(resolved, "0.7.2")
+	require.NoError(t, err)
+	newRendered, err := svc.RenderSubscriptionPackForClient(resolved, "0.7.3")
+	require.NoError(t, err)
+	require.NotEqual(t, oldRendered.ETag, newRendered.ETag)
+
+	oldEntries, err := parseAndValidateBaseTGZ(oldRendered.Bytes)
+	require.NoError(t, err)
+	oldFiles := map[string]string{}
+	for _, e := range oldEntries {
+		oldFiles[e.path] = string(e.data)
+	}
+	var oldDoc map[string]any
+	require.NoError(t, toml.Unmarshal([]byte(oldFiles["config.toml"]), &oldDoc))
+	oldNB := oldDoc["nb_search"].(map[string]any)
+	require.Equal(t, "tavily.search", oldNB["defaults"].(map[string]any)["search_lane"])
+	require.Contains(t, oldFiles["credentials/credentials.toml"], `[nb_search_gui."tavily.axon"]`)
+	require.NotContains(t, oldFiles["credentials/credentials.toml"], `[nb_search_gui."keenable.axon"]`)
+
+	newEntries, err := parseAndValidateBaseTGZ(newRendered.Bytes)
+	require.NoError(t, err)
+	newFiles := map[string]string{}
+	for _, e := range newEntries {
+		newFiles[e.path] = string(e.data)
+	}
+	var newDoc map[string]any
+	require.NoError(t, toml.Unmarshal([]byte(newFiles["config.toml"]), &newDoc))
+	newNB := newDoc["nb_search"].(map[string]any)
+	require.Equal(t, "keenable.search", newNB["defaults"].(map[string]any)["search_lane"])
+	newInsts := newNB["provider_instances"].(map[string]any)
+	require.Equal(t, "https://api.example.test/raw/84", newInsts["keenable.axon"].(map[string]any)["base_url"])
+	require.Equal(t, "https://api.example.test/raw/85/", newInsts["tinyfish.axon"].(map[string]any)["search_base_url"])
+	require.Equal(t, "https://api.example.test/raw/86/", newInsts["tinyfish.axon"].(map[string]any)["fetch_base_url"])
+	require.Contains(t, newFiles["credentials/credentials.toml"], `[nb_search_gui."keenable.axon"]`)
+	require.Contains(t, newFiles["credentials/credentials.toml"], `[nb_search_gui."tinyfish.axon"]`)
+}
