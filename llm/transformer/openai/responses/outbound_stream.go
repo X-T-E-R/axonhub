@@ -1256,6 +1256,27 @@ func (s *responsesOutboundStream) transformStreamChunk(event *httpclient.StreamE
 	case StreamEventTypeResponseFailed:
 		// Response failed
 		s.responseCompleted = true
+		if streamEvent.Response != nil && streamEvent.Response.Error != nil {
+			respErr := streamEvent.Response.Error
+			detail := llm.ErrorDetail{
+				Type:    respErr.Type,
+				Code:    respErr.Code,
+				Message: respErr.Message,
+			}
+			if statusCode := llm.InferErrorStatusCode(detail); statusCode != 0 {
+				if detail.Message == "" {
+					detail.Message = "response failed"
+				}
+				if detail.Type == "" {
+					detail.Type = "stream_error"
+				}
+				return &llm.ResponseError{
+					StatusCode: statusCode,
+					APIFormat:  llm.APIFormatOpenAIResponse,
+					Detail:     detail,
+				}
+			}
+		}
 		finishReason := "error"
 		resp.Choices = []llm.Choice{
 			{
@@ -1290,13 +1311,16 @@ func (s *responsesOutboundStream) transformStreamChunk(event *httpclient.StreamE
 		}
 
 	case StreamEventTypeError:
+		detail := llm.ErrorDetail{
+			Code:    streamEvent.Code,
+			Message: streamEvent.Message,
+			Param:   lo.FromPtr(streamEvent.Param),
+		}
 		return &llm.ResponseError{
-			APIFormat: llm.APIFormatOpenAIResponse,
-			Detail: llm.ErrorDetail{
-				Code:    streamEvent.Code,
-				Message: streamEvent.Message,
-				Param:   lo.FromPtr(streamEvent.Param),
-			},
+			StatusCode:         llm.InferErrorStatusCode(detail),
+			APIFormat:          llm.APIFormatOpenAIResponse,
+			Detail:             detail,
+			StreamErrorPayload: append([]byte(nil), event.Data...),
 		}
 
 	case StreamEventTypeImageGenerationPartialImage,

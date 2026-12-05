@@ -110,3 +110,62 @@ func TestRawErrorForInbound_ArbitraryUnknownJSONShapeAndDiagnosticHeaders(t *tes
 	require.Equal(t, "amzn_req_777", sameProto.Headers.Get("X-Amzn-Requestid"))
 	require.Empty(t, sameProto.Headers.Get("Authorization"))
 }
+
+func TestInferErrorStatusCode(t *testing.T) {
+	tests := []struct {
+		name   string
+		detail ErrorDetail
+		want   int
+	}{
+		{name: "api_error", detail: ErrorDetail{Type: "api_error"}, want: http.StatusInternalServerError},
+		{name: "server_error", detail: ErrorDetail{Type: "server_error"}, want: http.StatusInternalServerError},
+		{name: "internal_error", detail: ErrorDetail{Type: "INTERNAL_ERROR"}, want: http.StatusInternalServerError},
+		{name: "overloaded_error", detail: ErrorDetail{Type: "overloaded_error"}, want: 529},
+		{name: "service_unavailable", detail: ErrorDetail{Type: "service_unavailable"}, want: http.StatusServiceUnavailable},
+		{name: "service_unavailable_error", detail: ErrorDetail{Code: "service_unavailable_error"}, want: http.StatusServiceUnavailable},
+		{name: "rate_limit_error", detail: ErrorDetail{Type: "rate_limit_error"}, want: http.StatusTooManyRequests},
+		{name: "timeout_error", detail: ErrorDetail{Type: "timeout_error"}, want: http.StatusGatewayTimeout},
+		{name: "invalid_request_error", detail: ErrorDetail{Type: "invalid_request_error"}, want: http.StatusBadRequest},
+		{name: "authentication_error", detail: ErrorDetail{Type: "authentication_error"}, want: http.StatusUnauthorized},
+		{name: "permission_error", detail: ErrorDetail{Type: "permission_error"}, want: http.StatusForbidden},
+		{name: "not_found_error", detail: ErrorDetail{Type: "not_found_error"}, want: http.StatusNotFound},
+		{name: "request_too_large", detail: ErrorDetail{Type: "request_too_large"}, want: http.StatusRequestEntityTooLarge},
+		{name: "code fallback when type generic", detail: ErrorDetail{Type: "stream_error", Code: "server_error"}, want: http.StatusInternalServerError},
+		{name: "type takes precedence over code", detail: ErrorDetail{Type: "invalid_request_error", Code: "server_error"}, want: http.StatusBadRequest},
+		{name: "unknown type and code", detail: ErrorDetail{Type: "stream_error", Code: "unknown"}, want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, InferErrorStatusCode(tt.detail))
+		})
+	}
+}
+
+func TestRawErrorForInbound_StreamErrorPayloadInfersCanonicalStatus(t *testing.T) {
+	payload := []byte(`{"type":"error","error":{"type":"api_error","message":"unknown error, 100 (1000)"}}`)
+	respErr := &ResponseError{
+		APIFormat:          APIFormatAnthropicMessage,
+		Detail:             ErrorDetail{Type: "api_error", Message: "unknown error, 100 (1000)"},
+		StreamErrorPayload: payload,
+	}
+
+	raw := RawErrorForInbound(APIFormatAnthropicMessage, respErr)
+	require.NotNil(t, raw)
+	require.Equal(t, http.StatusInternalServerError, raw.StatusCode)
+	require.Equal(t, http.StatusText(http.StatusInternalServerError), raw.Status)
+	require.JSONEq(t, string(payload), string(raw.Body))
+}
+
+func TestRawErrorForInbound_FlatResponsesStreamErrorFallsBackToHTTPEnvelope(t *testing.T) {
+	flatPayload := []byte(`{"type":"error","code":"server_error","message":"upstream boom"}`)
+	respErr := &ResponseError{
+		StatusCode:         http.StatusInternalServerError,
+		APIFormat:          APIFormatOpenAIResponse,
+		Detail:             ErrorDetail{Code: "server_error", Message: "upstream boom"},
+		StreamErrorPayload: flatPayload,
+	}
+
+	require.Nil(t, RawErrorForInbound(APIFormatOpenAIResponse, respErr))
+	require.Nil(t, RawErrorForInbound(APIFormatOpenAIChatCompletion, respErr))
+}

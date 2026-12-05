@@ -264,6 +264,11 @@ type ChannelSettings struct {
 	// case-sensitive substring of the error text.
 	RetryableErrorPatterns []RetryableErrorPattern `json:"retryableErrorPatterns,omitempty"`
 
+	// StreamFirstEventTimeoutSeconds overrides the global retry policy's stream
+	// first-event timeout (in seconds) for this channel. Zero inherits the global
+	// setting.
+	StreamFirstEventTimeoutSeconds int `json:"streamFirstEventTimeoutSeconds,omitempty"`
+
 	// ProviderQuota stores provider-specific credentials used only for quota
 	// polling. Keep upstream request credentials in ChannelCredentials.
 	ProviderQuota *ChannelProviderQuotaSettings `json:"providerQuota,omitempty"`

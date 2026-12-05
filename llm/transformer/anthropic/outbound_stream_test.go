@@ -193,3 +193,38 @@ func TestOutboundTransformer_StreamTransformation_UsesFinalPromptTokensWhenPrese
 	require.EqualValues(t, 3, actualResponses[2].Usage.CompletionTokens)
 	require.EqualValues(t, 13, actualResponses[2].Usage.TotalTokens)
 }
+
+func TestParseAnthropicStreamErrorEvent_CanonicalStatusCodes(t *testing.T) {
+	tests := []struct {
+		name       string
+		errType    string
+		message    string
+		wantStatus int
+	}{
+		{name: "api_error", errType: "api_error", message: "unknown error, 100 (1000)", wantStatus: 500},
+		{name: "overloaded_error", errType: "overloaded_error", message: "Overloaded", wantStatus: 529},
+		{name: "service_unavailable", errType: "service_unavailable", message: "unavailable", wantStatus: 503},
+		{name: "rate_limit_error", errType: "rate_limit_error", message: "rate limited", wantStatus: 429},
+		{name: "timeout_error", errType: "timeout_error", message: "timed out", wantStatus: 504},
+		{name: "invalid_request_error", errType: "invalid_request_error", message: "bad input", wantStatus: 400},
+		{name: "authentication_error", errType: "authentication_error", message: "bad key", wantStatus: 401},
+		{name: "permission_error", errType: "permission_error", message: "forbidden", wantStatus: 403},
+		{name: "not_found_error", errType: "not_found_error", message: "not found", wantStatus: 404},
+		{name: "request_too_large", errType: "request_too_large", message: "too large", wantStatus: 413},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			payload := []byte(`{"type":"error","error":{"type":"` + tt.errType + `","message":"` + tt.message + `"}}`)
+			got := parseAnthropicStreamErrorEvent(&httpclient.StreamEvent{
+				Type: "error",
+				Data: payload,
+			})
+			require.NotNil(t, got)
+			require.Equal(t, tt.wantStatus, got.StatusCode)
+			require.Equal(t, tt.errType, got.Detail.Type)
+			require.Equal(t, tt.message, got.Detail.Message)
+			require.Equal(t, payload, got.StreamErrorPayload)
+		})
+	}
+}

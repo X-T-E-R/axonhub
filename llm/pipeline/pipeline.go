@@ -43,6 +43,13 @@ type ChannelCustomizedExecutor interface {
 	CustomizeExecutor(Executor) Executor
 }
 
+// ChannelStreamFirstEventTimeout is optionally implemented by outbound transformers
+// to override the pipeline's global stream first-event timeout for the active channel.
+// Returning a duration <= 0 falls back to the pipeline's global timeout.
+type ChannelStreamFirstEventTimeout interface {
+	ChannelFirstEventTimeout() time.Duration
+}
+
 // Option defines a pipeline configuration option.
 type Option func(*pipeline)
 
@@ -337,11 +344,11 @@ func (p *pipeline) Process(ctx context.Context, request *httpclient.Request) (*R
 
 		// Determine retry strategy
 		canRetry := false
-		timeoutRetry := isResponseTimeoutError(lastErr)
+		skipSameChannel := errors.Is(lastErr, ErrNonStreamResponseTimeout)
 		maxSameChannelRetries := p.maxSameChannelRetriesForError(lastErr)
 
 		// 1. Try same-channel retry first if supported
-		if !timeoutRetry {
+		if !skipSameChannel {
 			if channelRetryable, ok := p.Outbound.(ChannelRetryable); ok {
 				if sameChannelRetries < maxSameChannelRetries && channelRetryable.CanRetry(lastErr) {
 					if err := channelRetryable.PrepareForRetry(ctx); err == nil {
@@ -463,7 +470,14 @@ func (p *pipeline) processRequest(ctx context.Context, request *llm.Request) (*R
 			Stream: true,
 		}
 
-		stream, err := p.stream(ctx, executor, httpReq, p.streamFirstEventTimeout)
+		firstEventTimeout := p.streamFirstEventTimeout
+		if provider, ok := p.Outbound.(ChannelStreamFirstEventTimeout); ok {
+			if override := provider.ChannelFirstEventTimeout(); override > 0 {
+				firstEventTimeout = override
+			}
+		}
+
+		stream, err := p.stream(ctx, executor, httpReq, firstEventTimeout)
 		if err != nil {
 			return nil, fmt.Errorf("failed to stream request: %w", err)
 		}
@@ -536,10 +550,6 @@ func isBadGatewayError(err error) bool {
 
 func (p *pipeline) isRetryAllowed() bool {
 	return p.retryAllowed == nil || p.retryAllowed()
-}
-
-func isResponseTimeoutError(err error) bool {
-	return errors.Is(err, ErrStreamFirstEventTimeout) || errors.Is(err, ErrNonStreamResponseTimeout)
 }
 
 func (p *pipeline) withNonStreamTimeout(ctx context.Context) (context.Context, context.CancelFunc) {

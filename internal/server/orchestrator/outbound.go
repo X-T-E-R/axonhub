@@ -1502,3 +1502,18 @@ func (p *PersistentOutboundTransformer) CustomizeExecutor(executor pipeline.Exec
 
 	return customizedExecutor
 }
+
+// ChannelFirstEventTimeout implements pipeline.ChannelStreamFirstEventTimeout.
+// A positive StreamFirstEventTimeoutSeconds overrides the global policy for the
+// active channel; zero or negative inherits the global stream first-event timeout.
+func (p *PersistentOutboundTransformer) ChannelFirstEventTimeout() time.Duration {
+	channel := p.GetCurrentChannel()
+	if channel == nil || channel.Channel == nil || channel.Settings == nil {
+		return 0
+	}
+	if channel.Settings.StreamFirstEventTimeoutSeconds <= 0 {
+		return 0
+	}
+
+	return time.Duration(channel.Settings.StreamFirstEventTimeoutSeconds) * time.Second
+}

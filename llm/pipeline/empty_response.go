@@ -42,7 +42,7 @@ func hasMessageContentWithPatterns(msg *llm.Message, emptyTextPatterns []string)
 		return true
 	}
 
-	if len(msg.ToolCalls) > 0 {
+	if len(msg.ToolCalls) > 0 || len(msg.InlineToolResults) > 0 {
 		return true
 	}
 
@@ -344,9 +344,10 @@ func messageTextContent(msg *llm.Message) (string, bool) {
 	}
 
 	if len(msg.ToolCalls) > 0 ||
-		msg.ReasoningContent != nil ||
-		msg.Reasoning != nil ||
-		msg.ReasoningSignature != nil ||
+		len(msg.InlineToolResults) > 0 ||
+		(msg.ReasoningContent != nil && *msg.ReasoningContent != "") ||
+		(msg.Reasoning != nil && *msg.Reasoning != "") ||
+		(msg.ReasoningSignature != nil && *msg.ReasoningSignature != "") ||
 		msg.Audio != nil {
 		return "", false
 	}

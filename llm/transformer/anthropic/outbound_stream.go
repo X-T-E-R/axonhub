@@ -577,6 +577,7 @@ func parseAnthropicStreamErrorEvent(event *httpclient.StreamEvent) *llm.Response
 	}
 
 	return &llm.ResponseError{
+		StatusCode:         llm.InferErrorStatusCode(detail),
 		Detail:             detail,
 		StreamErrorPayload: append([]byte(nil), event.Data...),
 		APIFormat:          llm.APIFormatAnthropicMessage,

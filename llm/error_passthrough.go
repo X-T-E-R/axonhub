@@ -113,12 +113,22 @@ func RawErrorForInbound(inboundFormat APIFormat, llmErr *ResponseError) *httpcli
 	}
 
 	if len(llmErr.StreamErrorPayload) > 0 && IsStructuredJSONErrorBody(llmErr.StreamErrorPayload) {
+		if isOpenAIStandardErrorFormat(inboundFormat) {
+			errNode := gjson.GetBytes(llmErr.StreamErrorPayload, "error")
+			if !errNode.Exists() || errNode.Type == gjson.Null {
+				return nil
+			}
+		}
+		statusCode := llmErr.StatusCode
+		if statusCode == 0 {
+			statusCode = InferErrorStatusCode(llmErr.Detail)
+		}
 		var status string
-		if llmErr.StatusCode != 0 {
-			status = http.StatusText(llmErr.StatusCode)
+		if statusCode != 0 {
+			status = http.StatusText(statusCode)
 		}
 		return &httpclient.Error{
-			StatusCode: llmErr.StatusCode,
+			StatusCode: statusCode,
 			Status:     status,
 			Body:       append([]byte(nil), llmErr.StreamErrorPayload...),
 			Headers:    ErrorHeadersFromResponseError(llmErr),
@@ -126,6 +136,45 @@ func RawErrorForInbound(inboundFormat APIFormat, llmErr *ResponseError) *httpcli
 	}
 
 	return nil
+}
+
+// InferErrorStatusCode infers a canonical HTTP status code from a structured
+// provider error detail when no transport HTTP status code is available (for
+// example, an in-band SSE `event: error` emitted after HTTP 200).
+// Returns 0 when neither Type nor Code maps to a known canonical HTTP status.
+func InferErrorStatusCode(detail ErrorDetail) int {
+	if code := inferErrorStatusCodeToken(detail.Type); code != 0 {
+		return code
+	}
+
+	return inferErrorStatusCodeToken(detail.Code)
+}
+
+func inferErrorStatusCodeToken(token string) int {
+	switch strings.ToLower(strings.TrimSpace(token)) {
+	case "api_error", "server_error", "internal_error", "internal_server_error":
+		return http.StatusInternalServerError
+	case "overloaded_error":
+		return 529
+	case "service_unavailable", "service_unavailable_error":
+		return http.StatusServiceUnavailable
+	case "rate_limit_error":
+		return http.StatusTooManyRequests
+	case "timeout_error":
+		return http.StatusGatewayTimeout
+	case "invalid_request_error":
+		return http.StatusBadRequest
+	case "authentication_error":
+		return http.StatusUnauthorized
+	case "permission_error":
+		return http.StatusForbidden
+	case "not_found_error":
+		return http.StatusNotFound
+	case "request_too_large":
+		return http.StatusRequestEntityTooLarge
+	default:
+		return 0
+	}
 }
 
 // ErrorHeadersFromResponseError extracts safe public upstream headers and validated Retry-After

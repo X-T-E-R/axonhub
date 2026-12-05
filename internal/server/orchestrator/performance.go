@@ -323,10 +323,7 @@ func (s *recordRawPerformanceStream) Err() error { return s.stream.Err() }
 
 // ExtractErrorCode extracts HTTP error code from error.
 func ExtractErrorCode(err error) int {
-	// Check if error is an HTTP error
-	httpErr := &httpclient.Error{}
-	if errors.As(err, &httpErr) {
-		code := httpErr.StatusCode
+	if code := ExtractStatusCodeFromError(err); code != 0 {
 		return code
 	}
 

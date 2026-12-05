@@ -3,6 +3,7 @@ package pipeline
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -182,7 +183,7 @@ func (p *pipeline) preReadLlmStream(
 	llmStream streams.Stream[*llm.Response],
 	firstEventGuard *firstEventTimeoutGuard,
 ) (streams.Stream[*llm.Response], error) {
-	preReadUntilContent := p.hasStreamRetryBudget()
+	preReadUntilContent := p.hasStreamRetryBudget() || firstEventGuard != nil
 	probeLimit := maxPreReadEvents
 	if preReadUntilContent {
 		probeLimit = maxPreCommitRetryProbeEvents
@@ -191,8 +192,8 @@ func (p *pipeline) preReadLlmStream(
 	var buffered []*llm.Response
 	matcher := newEmptyResponseTextMatcher(p.emptyResponseTextPatterns)
 
-	for i := 0; ; i++ {
-		hasNext, err := nextLlmStreamEvent(ctx, llmStream, i == 0, firstEventGuard)
+	for {
+		hasNext, err := nextLlmStreamEvent(ctx, llmStream, firstEventGuard)
 		if err != nil {
 			llmStream.Close()
 
@@ -207,22 +208,42 @@ func (p *pipeline) preReadLlmStream(
 
 		if len(matcher.patterns) == 0 {
 			if hasResponseContent(event) {
+				if !firstEventGuard.acceptFirstEvent() {
+					llmStream.Close()
+
+					return nil, ErrStreamFirstEventTimeout
+				}
 				// Has content, not empty — prepend buffered events back
 				return streams.PrependStream(llmStream, buffered...), nil
 			}
 		} else {
 			bufferedText, textOnly := bufferedResponsesTextContent(buffered)
 			if !textOnly {
+				if !firstEventGuard.acceptFirstEvent() {
+					llmStream.Close()
+
+					return nil, ErrStreamFirstEventTimeout
+				}
 				return streams.PrependStream(llmStream, buffered...), nil
 			}
 
 			if normalized := normalizeEmptyResponseText(bufferedText); normalized != "" &&
 				!matcher.matchesPrefix(bufferedText) {
+				if !firstEventGuard.acceptFirstEvent() {
+					llmStream.Close()
+
+					return nil, ErrStreamFirstEventTimeout
+				}
 				return streams.PrependStream(llmStream, buffered...), nil
 			}
 		}
 
 		if !preReadUntilContent && !p.emptyResponseDetection {
+			if !firstEventGuard.acceptFirstEvent() {
+				llmStream.Close()
+
+				return nil, ErrStreamFirstEventTimeout
+			}
 			return streams.PrependStream(llmStream, buffered...), nil
 		}
 
@@ -232,6 +253,11 @@ func (p *pipeline) preReadLlmStream(
 		// still trigger empty-response handling when no audio chunks were produced.
 		if isTerminalLlmStreamEvent(event) {
 			if !p.emptyResponseDetection {
+				if !firstEventGuard.acceptFirstEvent() {
+					llmStream.Close()
+
+					return nil, ErrStreamFirstEventTimeout
+				}
 				return streams.PrependStream(llmStream, buffered...), nil
 			}
 
@@ -248,6 +274,12 @@ func (p *pipeline) preReadLlmStream(
 		if len(buffered) >= probeLimit {
 			break
 		}
+	}
+
+	if !firstEventGuard.acceptFirstEvent() {
+		llmStream.Close()
+
+		return nil, ErrStreamFirstEventTimeout
 	}
 
 	if err := llmStream.Err(); err != nil {
@@ -268,16 +300,11 @@ func (p *pipeline) preReadLlmStream(
 func nextLlmStreamEvent(
 	ctx context.Context,
 	llmStream streams.Stream[*llm.Response],
-	firstEvent bool,
 	firstEventGuard *firstEventTimeoutGuard,
 ) (bool, error) {
-	if !firstEvent || firstEventGuard == nil {
-		return llmStream.Next(), nil
-	}
-
 	hasNext := llmStream.Next()
 	if hasNext {
-		if !firstEventGuard.acceptFirstEvent() {
+		if firstEventGuard.timedOut() {
 			llmStream.Close()
 
 			return false, ErrStreamFirstEventTimeout
@@ -286,11 +313,13 @@ func nextLlmStreamEvent(
 		return true, nil
 	}
 
-	firstEventGuard.completeFirstEventPhase()
-	if firstEventGuard.timedOut() {
-		llmStream.Close()
+	if firstEventGuard != nil {
+		firstEventGuard.completeFirstEventPhase()
+		if firstEventGuard.timedOut() {
+			llmStream.Close()
 
-		return false, ErrStreamFirstEventTimeout
+			return false, ErrStreamFirstEventTimeout
+		}
 	}
 
 	if ctx.Err() != nil {
@@ -300,7 +329,7 @@ func nextLlmStreamEvent(
 		return false, ctx.Err()
 	}
 
-	return hasNext, nil
+	return false, nil
 }
 
 // DirectPassThroughOutbound is optionally implemented by outbound transformers
@@ -356,7 +385,7 @@ func (p *pipeline) stream(
 
 	if directOut, ok := p.Outbound.(DirectPassThroughOutbound); ok {
 		if directIn, ok := p.Inbound.(DirectPassThroughInbound); ok && !p.emptyResponseDetection && directOut.ShouldDirectPassThroughStream(ctx, request) {
-			return p.directPassThroughStream(ctx, request, outboundStream, firstEventGuard, firstEventTimeout, directOut, directIn)
+			return p.directPassThroughStream(ctx, request, outboundStream, firstEventGuard, directOut, directIn)
 		}
 	}
 
@@ -505,7 +534,6 @@ func (p *pipeline) directPassThroughStream(
 	request *httpclient.Request,
 	outboundStream streams.Stream[*httpclient.StreamEvent],
 	firstEventGuard *firstEventTimeoutGuard,
-	firstEventTimeout time.Duration,
 	directOut DirectPassThroughOutbound,
 	directIn DirectPassThroughInbound,
 ) (streams.Stream[*httpclient.StreamEvent], error) {
@@ -546,13 +574,18 @@ func (p *pipeline) directPassThroughStream(
 		return nil, fmt.Errorf("failed to apply direct pass-through stream middlewares: %w", err)
 	}
 
+	apiFormat := llm.APIFormat(request.APIFormat)
+	if apiFormat == "" && p.Outbound != nil {
+		apiFormat = p.Outbound.APIFormat()
+	}
+
 	preReadSrc := outboundStream
 	outboundStream, err = preReadRawStream(
 		ctx,
-		llm.APIFormat(request.APIFormat),
+		apiFormat,
 		outboundStream,
 		firstEventGuard,
-		p.hasStreamRetryBudget(),
+		p.hasStreamRetryBudget() || firstEventGuard != nil,
 	)
 	if err != nil {
 		preReadSrc.Close()
@@ -570,7 +603,7 @@ func (p *pipeline) directPassThroughStream(
 	}
 	outboundStream = &postCommitRawErrorStream{
 		stream:    outboundStream,
-		apiFormat: llm.APIFormat(request.APIFormat),
+		apiFormat: apiFormat,
 		reporter:  terminalErrorReporter,
 	}
 	outboundStream = &terminalErrorReportingStream[*httpclient.StreamEvent]{
@@ -642,49 +675,56 @@ func preReadRawStream(
 
 	for i := 0; i < probeLimit; i++ {
 		hasNext := rawStream.Next()
-		if i == 0 && firstEventGuard != nil {
-			if hasNext {
-				if !firstEventGuard.acceptFirstEvent() {
-					return nil, ErrStreamFirstEventTimeout
-				}
-			} else {
+		if !hasNext {
+			if firstEventGuard != nil {
 				firstEventGuard.completeFirstEventPhase()
 				if firstEventGuard.timedOut() {
 					return nil, ErrStreamFirstEventTimeout
 				}
 			}
-		}
-
-		if !hasNext {
 			if err := rawStream.Err(); err != nil {
 				return nil, err
 			}
 			if ctx.Err() != nil {
-				if firstEventGuard != nil {
-					firstEventGuard.cancelStream()
-				}
+				firstEventGuard.cancelStream()
 				return nil, ctx.Err()
 			}
 			// Clean EOF with zero events or only preamble frames and no content/terminal.
 			return nil, ErrEmptyResponse
 		}
 
+		if firstEventGuard.timedOut() {
+			return nil, ErrStreamFirstEventTimeout
+		}
+
 		event := rawStream.Current()
 		class := classifyRawStreamEvent(apiFormat, event)
 		switch class {
 		case rawEventProviderError:
+			if !firstEventGuard.acceptFirstEvent() {
+				return nil, ErrStreamFirstEventTimeout
+			}
 			return nil, parseRawStreamProviderError(apiFormat, event)
 		case rawEventContent, rawEventTerminal:
+			if !firstEventGuard.acceptFirstEvent() {
+				return nil, ErrStreamFirstEventTimeout
+			}
 			buffered = append(buffered, event)
 			return streams.PrependStream(rawStream, buffered...), nil
 		default:
 			buffered = append(buffered, event)
 			if !preReadUntilContent {
+				if !firstEventGuard.acceptFirstEvent() {
+					return nil, ErrStreamFirstEventTimeout
+				}
 				return streams.PrependStream(rawStream, buffered...), nil
 			}
 		}
 	}
 
+	if !firstEventGuard.acceptFirstEvent() {
+		return nil, ErrStreamFirstEventTimeout
+	}
 	if err := rawStream.Err(); err != nil {
 		return nil, err
 	}
@@ -743,17 +783,33 @@ func classifyRawStreamEvent(apiFormat llm.APIFormat, event *httpclient.StreamEve
 		case "content_block_start":
 			cbType := gjson.Get(s, "content_block.type").Str
 			switch cbType {
-			case "tool_use", "server_tool_use", "thinking", "redacted_thinking":
+			case "tool_use", "server_tool_use":
 				return rawEventContent
+			case "thinking":
+				if gjson.Get(s, "content_block.thinking").Str != "" || gjson.Get(s, "content_block.signature").Str != "" {
+					return rawEventContent
+				}
+			case "redacted_thinking":
+				if gjson.Get(s, "content_block.data").Str != "" {
+					return rawEventContent
+				}
 			case "text":
 				if gjson.Get(s, "content_block.text").Str != "" {
+					return rawEventContent
+				}
+			default:
+				if strings.HasSuffix(cbType, "_tool_use") || strings.HasSuffix(cbType, "_tool_result") || cbType == "tool_result" {
 					return rawEventContent
 				}
 			}
 			return rawEventPreamble
 		case "content_block_delta":
 			d := gjson.Get(s, "delta")
-			if d.Get("text").Str != "" || d.Get("thinking").Str != "" || d.Get("partial_json").Str != "" || d.Get("signature").Str != "" {
+			if d.Get("text").Str != "" ||
+				d.Get("thinking").Str != "" ||
+				d.Get("partial_json").Str != "" ||
+				d.Get("signature").Str != "" ||
+				d.Get("citation").Exists() {
 				return rawEventContent
 			}
 			return rawEventPreamble
@@ -773,14 +829,29 @@ func classifyRawStreamEvent(apiFormat llm.APIFormat, event *httpclient.StreamEve
 		case "response.incomplete", "response.cancelled", "response.canceled":
 			return rawEventTerminal
 		case "response.output_text.delta",
-			"response.output_text.done",
 			"response.function_call_arguments.delta",
-			"response.function_call_arguments.done",
 			"response.reasoning_summary_text.delta",
 			"response.reasoning_text.delta",
-			"response.refusal.delta",
-			"response.output_item.done":
-			return rawEventContent
+			"response.refusal.delta":
+			if gjson.Get(s, "delta").Str != "" {
+				return rawEventContent
+			}
+			return rawEventPreamble
+		case "response.output_text.done":
+			if gjson.Get(s, "text").Str != "" {
+				return rawEventContent
+			}
+			return rawEventPreamble
+		case "response.function_call_arguments.done":
+			if gjson.Get(s, "arguments").Str != "" {
+				return rawEventContent
+			}
+			return rawEventPreamble
+		case "response.output_item.done":
+			if openAIResponseOutputItemHasContent(gjson.Get(s, "item")) {
+				return rawEventContent
+			}
+			return rawEventPreamble
 		default:
 			return rawEventPreamble
 		}
@@ -808,6 +879,58 @@ func classifyRawStreamEvent(apiFormat llm.APIFormat, event *httpclient.StreamEve
 	}
 
 	return rawEventContent
+}
+
+func openAIResponseOutputItemHasContent(item gjson.Result) bool {
+	if !item.IsObject() {
+		return false
+	}
+
+	switch item.Get("type").Str {
+	case "message":
+		hasContent := false
+		item.Get("content").ForEach(func(_, part gjson.Result) bool {
+			switch part.Get("type").Str {
+			case "output_text", "text":
+				if part.Get("text").Str != "" {
+					hasContent = true
+					return false
+				}
+			case "refusal":
+				if part.Get("refusal").Str != "" {
+					hasContent = true
+					return false
+				}
+			default:
+				if part.IsObject() {
+					hasContent = true
+					return false
+				}
+			}
+			return true
+		})
+		return hasContent
+	case "reasoning":
+		if item.Get("encrypted_content").Str != "" {
+			return true
+		}
+		hasContent := false
+		for _, field := range []string{"summary", "content"} {
+			item.Get(field).ForEach(func(_, part gjson.Result) bool {
+				if part.Get("text").Str != "" {
+					hasContent = true
+					return false
+				}
+				return true
+			})
+			if hasContent {
+				return true
+			}
+		}
+		return false
+	default:
+		return true
+	}
 }
 
 // postCommitRawErrorStream preserves forwarding raw provider SSE error frames
@@ -910,6 +1033,25 @@ func parseRawStreamProviderError(apiFormat llm.APIFormat, event *httpclient.Stre
 	if detail.Param == "" {
 		detail.Param = strings.Clone(candidate.Get("param").String())
 	}
+	if detail.RequestID == "" {
+		if rid := errObj.Get("request_id").String(); rid != "" {
+			detail.RequestID = strings.Clone(rid)
+		} else if rid := candidate.Get("trace_id").String(); rid != "" {
+			detail.RequestID = strings.Clone(rid)
+		} else if rid := errObj.Get("trace_id").String(); rid != "" {
+			detail.RequestID = strings.Clone(rid)
+		}
+	}
+	if tid := candidate.Get("trace_id").String(); tid != "" && tid != detail.RequestID {
+		detail.TraceID = strings.Clone(tid)
+	} else if tid := errObj.Get("trace_id").String(); tid != "" && tid != detail.RequestID {
+		detail.TraceID = strings.Clone(tid)
+	}
+	if detailsNode := errObj.Get("details"); detailsNode.Exists() && detailsNode.Type != gjson.Null {
+		detail.Details = json.RawMessage(strings.Clone(detailsNode.Raw))
+	} else if detailsNode := candidate.Get("details"); detailsNode.Exists() && detailsNode.Type != gjson.Null {
+		detail.Details = json.RawMessage(strings.Clone(detailsNode.Raw))
+	}
 	if detail.Message == "" && errObj.Exists() {
 		detail.Message = strings.Clone(errObj.String())
 	}
@@ -919,6 +1061,8 @@ func parseRawStreamProviderError(apiFormat llm.APIFormat, event *httpclient.Stre
 	if detail.Type == "" {
 		detail.Type = "stream_error"
 	}
+	respErr.StatusCode = llm.InferErrorStatusCode(detail)
 	respErr.Detail = detail
+	respErr.StreamErrorPayload = append([]byte(nil), event.Data...)
 	return respErr
 }
