@@ -77,18 +77,71 @@ func (bindings responsesToolBindings) addDefinitions(dst *Request, tools []respo
 }
 
 type responsesToolStream struct {
-	streams.Stream[*llm.Response]
-	pending map[int]map[int]*openAIStreamToolCall
+	source      streams.Stream[*llm.Response]
+	bindings    responsesToolBindings
+	pending     map[int]map[int]*openAIStreamToolCall
+	queue       []*llm.Response
+	current     *llm.Response
+	err         error
+	exhausted   bool
+	lastID      string
+	lastModel   string
+	lastCreated int64
+}
+
+func (s *responsesToolStream) Next() bool {
+	if s.err != nil {
+		return false
+	}
+	if len(s.queue) > 0 {
+		s.current = s.queue[0]
+		s.queue = s.queue[1:]
+		return true
+	}
+	if s.exhausted {
+		return false
+	}
+	for s.source.Next() {
+		resp := s.source.Current()
+		if resp == nil {
+			continue
+		}
+		out, err := s.process(resp)
+		if err != nil {
+			s.err = err
+			s.current = nil
+			return false
+		}
+		if len(out) == 0 {
+			continue
+		}
+		s.current = out[0]
+		if len(out) > 1 {
+			s.queue = append(s.queue, out[1:]...)
+		}
+		return true
+	}
+	s.exhausted = true
+	s.current = nil
+	if s.source.Err() == nil && len(s.pending) > 0 {
+		s.err = fmt.Errorf("%w: unfinished Chat tool calls", transformer.ErrIncompleteToolCall)
+	}
+	return false
+}
+
+func (s *responsesToolStream) Current() *llm.Response {
+	return s.current
 }
 
 func (s *responsesToolStream) Err() error {
-	if err := s.Stream.Err(); err != nil {
-		return err
+	if s.err != nil {
+		return s.err
 	}
-	if len(s.pending) > 0 {
-		return fmt.Errorf("%w: unfinished Chat tool calls", transformer.ErrIncompleteToolCall)
-	}
-	return nil
+	return s.source.Err()
+}
+
+func (s *responsesToolStream) Close() error {
+	return s.source.Close()
 }
 
 // Chat has no freeform tools. Encode their input in a function argument and
@@ -297,82 +350,151 @@ func restoreResponsesToolStream(source streams.Stream[*llm.Response], bindings r
 	if len(bindings) == 0 {
 		return source
 	}
-	pending := map[int]map[int]*openAIStreamToolCall{}
-	mapped := streams.MapErr(source, func(resp *llm.Response) (*llm.Response, error) {
-		if resp == llm.DoneResponse {
-			if len(pending) > 0 {
-				return nil, fmt.Errorf("%w: unfinished Chat tool calls", transformer.ErrIncompleteToolCall)
-			}
-			return resp, nil
+	return &responsesToolStream{
+		source:   source,
+		bindings: bindings,
+		pending:  map[int]map[int]*openAIStreamToolCall{},
+	}
+}
+
+func (s *responsesToolStream) flushPendingOnDone(done *llm.Response) ([]*llm.Response, error) {
+	choiceIndexes := make([]int, 0, len(s.pending))
+	for choiceIndex := range s.pending {
+		choiceIndexes = append(choiceIndexes, choiceIndex)
+	}
+	slices.Sort(choiceIndexes)
+
+	finishReason := "tool_calls"
+	choices := make([]llm.Choice, 0, len(choiceIndexes))
+	for _, choiceIndex := range choiceIndexes {
+		toolMap := s.pending[choiceIndex]
+		if len(toolMap) == 0 {
+			continue
 		}
-		for i := range resp.Choices {
-			choice := &resp.Choices[i]
-			for _, msg := range []*llm.Message{choice.Delta, choice.Message} {
-				if msg == nil {
-					continue
-				}
-				for position, call := range msg.ToolCalls {
-					if pending[choice.Index] == nil {
-						pending[choice.Index] = map[int]*openAIStreamToolCall{}
-					}
-					if msg == choice.Message {
-						// Full Chat snapshots omit index. Match a prior delta by
-						// id, otherwise use the position within this snapshot.
-						call.Index = position
-						for index, state := range pending[choice.Index] {
-							if call.ID != "" && state.accumulated.ID == call.ID {
-								call.Index = index
-								break
-							}
-						}
-					}
-					state := pending[choice.Index][call.Index]
-					if state == nil {
-						state = &openAIStreamToolCall{accumulated: &llm.ToolCall{Index: call.Index}}
-						pending[choice.Index][call.Index] = state
-					}
-					if call.ID != "" {
-						if state.accumulated.ID != "" && state.accumulated.ID != call.ID {
-							return nil, fmt.Errorf("%w: Chat tool call changed id", transformer.ErrToolCallIntegrity)
-						}
-						state.accumulated.ID = call.ID
-					}
-					if msg == choice.Message {
-						copy := call
-						state.accumulated = &copy
-					} else if err := mergeOpenAIToolCallDelta(state, call); err != nil {
-						return nil, err
-					}
-				}
-				msg.ToolCalls = nil
+		toolIndexes := make([]int, 0, len(toolMap))
+		for toolIndex := range toolMap {
+			toolIndexes = append(toolIndexes, toolIndex)
+		}
+		slices.Sort(toolIndexes)
+
+		restoredCalls := make([]llm.ToolCall, 0, len(toolIndexes))
+		for _, toolIndex := range toolIndexes {
+			call := *toolMap[toolIndex].accumulated
+			if call.ID == "" {
+				return nil, fmt.Errorf("%w: unfinished Chat tool call missing id", transformer.ErrIncompleteToolCall)
 			}
-			if choice.FinishReason == nil || len(pending[choice.Index]) == 0 {
+			if err := transformer.ValidateFunctionCall(call.Function.Name, call.Function.Arguments); err != nil {
+				return nil, err
+			}
+			restored, err := s.bindings.restore(call)
+			if err != nil {
+				return nil, err
+			}
+			restoredCalls = append(restoredCalls, restored)
+		}
+		choices = append(choices, llm.Choice{
+			Index:        choiceIndex,
+			Delta:        &llm.Message{Role: "assistant", ToolCalls: restoredCalls},
+			FinishReason: &finishReason,
+		})
+	}
+	clear(s.pending)
+	if len(choices) == 0 {
+		return []*llm.Response{done}, nil
+	}
+
+	synthetic := &llm.Response{
+		ID:      s.lastID,
+		Object:  "chat.completion.chunk",
+		Created: s.lastCreated,
+		Model:   s.lastModel,
+		Choices: choices,
+	}
+	return []*llm.Response{synthetic, done}, nil
+}
+
+func (s *responsesToolStream) process(resp *llm.Response) ([]*llm.Response, error) {
+	if resp == llm.DoneResponse || resp.Object == "[DONE]" {
+		if len(s.pending) > 0 {
+			return s.flushPendingOnDone(resp)
+		}
+		return []*llm.Response{resp}, nil
+	}
+	if resp.ID != "" {
+		s.lastID = resp.ID
+	}
+	if resp.Model != "" {
+		s.lastModel = resp.Model
+	}
+	if resp.Created != 0 {
+		s.lastCreated = resp.Created
+	}
+	for i := range resp.Choices {
+		choice := &resp.Choices[i]
+		for _, msg := range []*llm.Message{choice.Delta, choice.Message} {
+			if msg == nil {
 				continue
 			}
-			msg := choice.Delta
-			if msg == nil {
-				msg = choice.Message
-			}
-			if msg == nil {
-				msg = &llm.Message{Role: "assistant"}
-				choice.Delta = msg
-			}
-			indexes := make([]int, 0, len(pending[choice.Index]))
-			for index := range pending[choice.Index] {
-				indexes = append(indexes, index)
-			}
-			slices.Sort(indexes)
-			for _, index := range indexes {
-				call := *pending[choice.Index][index].accumulated
-				restored, err := bindings.restore(call)
-				if err != nil {
+			for position, call := range msg.ToolCalls {
+				if s.pending[choice.Index] == nil {
+					s.pending[choice.Index] = map[int]*openAIStreamToolCall{}
+				}
+				if msg == choice.Message {
+					// Full Chat snapshots omit index. Match a prior delta by
+					// id, otherwise use the position within this snapshot.
+					call.Index = position
+					for index, state := range s.pending[choice.Index] {
+						if call.ID != "" && state.accumulated.ID == call.ID {
+							call.Index = index
+							break
+						}
+					}
+				}
+				state := s.pending[choice.Index][call.Index]
+				if state == nil {
+					state = &openAIStreamToolCall{accumulated: &llm.ToolCall{Index: call.Index}}
+					s.pending[choice.Index][call.Index] = state
+				}
+				if call.ID != "" {
+					if state.accumulated.ID != "" && state.accumulated.ID != call.ID {
+						return nil, fmt.Errorf("%w: Chat tool call changed id", transformer.ErrToolCallIntegrity)
+					}
+					state.accumulated.ID = call.ID
+				}
+				if msg == choice.Message {
+					copy := call
+					state.accumulated = &copy
+				} else if _, err := mergeOpenAIToolCallDelta(state, call); err != nil {
 					return nil, err
 				}
-				msg.ToolCalls = append(msg.ToolCalls, restored)
 			}
-			delete(pending, choice.Index)
+			msg.ToolCalls = nil
 		}
-		return resp, nil
-	})
-	return &responsesToolStream{Stream: mapped, pending: pending}
+		if choice.FinishReason == nil || len(s.pending[choice.Index]) == 0 {
+			continue
+		}
+		msg := choice.Delta
+		if msg == nil {
+			msg = choice.Message
+		}
+		if msg == nil {
+			msg = &llm.Message{Role: "assistant"}
+			choice.Delta = msg
+		}
+		indexes := make([]int, 0, len(s.pending[choice.Index]))
+		for index := range s.pending[choice.Index] {
+			indexes = append(indexes, index)
+		}
+		slices.Sort(indexes)
+		for _, index := range indexes {
+			call := *s.pending[choice.Index][index].accumulated
+			restored, err := s.bindings.restore(call)
+			if err != nil {
+				return nil, err
+			}
+			msg.ToolCalls = append(msg.ToolCalls, restored)
+		}
+		delete(s.pending, choice.Index)
+	}
+	return []*llm.Response{resp}, nil
 }

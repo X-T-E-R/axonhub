@@ -178,6 +178,7 @@ func shouldWrapPreReadStreamError(err error) bool {
 // failures inside the pipeline until the first meaningful response content.
 // If the stream contains content, it returns a new stream with the pre-read events prepended.
 // If the stream is empty (finish reason reached without content), it returns ErrEmptyResponse.
+// Caller owns closing llmStream on error.
 func (p *pipeline) preReadLlmStream(
 	ctx context.Context,
 	llmStream streams.Stream[*llm.Response],
@@ -195,8 +196,6 @@ func (p *pipeline) preReadLlmStream(
 	for {
 		hasNext, err := nextLlmStreamEvent(ctx, llmStream, firstEventGuard)
 		if err != nil {
-			llmStream.Close()
-
 			return nil, err
 		}
 		if !hasNext {
@@ -209,8 +208,6 @@ func (p *pipeline) preReadLlmStream(
 		if len(matcher.patterns) == 0 {
 			if hasResponseContent(event) {
 				if !firstEventGuard.acceptFirstEvent() {
-					llmStream.Close()
-
 					return nil, ErrStreamFirstEventTimeout
 				}
 				// Has content, not empty — prepend buffered events back
@@ -220,8 +217,6 @@ func (p *pipeline) preReadLlmStream(
 			bufferedText, textOnly := bufferedResponsesTextContent(buffered)
 			if !textOnly {
 				if !firstEventGuard.acceptFirstEvent() {
-					llmStream.Close()
-
 					return nil, ErrStreamFirstEventTimeout
 				}
 				return streams.PrependStream(llmStream, buffered...), nil
@@ -230,8 +225,6 @@ func (p *pipeline) preReadLlmStream(
 			if normalized := normalizeEmptyResponseText(bufferedText); normalized != "" &&
 				!matcher.matchesPrefix(bufferedText) {
 				if !firstEventGuard.acceptFirstEvent() {
-					llmStream.Close()
-
 					return nil, ErrStreamFirstEventTimeout
 				}
 				return streams.PrependStream(llmStream, buffered...), nil
@@ -240,8 +233,6 @@ func (p *pipeline) preReadLlmStream(
 
 		if !preReadUntilContent && !p.emptyResponseDetection {
 			if !firstEventGuard.acceptFirstEvent() {
-				llmStream.Close()
-
 				return nil, ErrStreamFirstEventTimeout
 			}
 			return streams.PrependStream(llmStream, buffered...), nil
@@ -254,8 +245,6 @@ func (p *pipeline) preReadLlmStream(
 		if isTerminalLlmStreamEvent(event) {
 			if !p.emptyResponseDetection {
 				if !firstEventGuard.acceptFirstEvent() {
-					llmStream.Close()
-
 					return nil, ErrStreamFirstEventTimeout
 				}
 				return streams.PrependStream(llmStream, buffered...), nil
@@ -266,8 +255,6 @@ func (p *pipeline) preReadLlmStream(
 				slog.Int("events_read", len(buffered)),
 			)
 
-			llmStream.Close()
-
 			return nil, ErrEmptyResponse
 		}
 
@@ -277,14 +264,10 @@ func (p *pipeline) preReadLlmStream(
 	}
 
 	if !firstEventGuard.acceptFirstEvent() {
-		llmStream.Close()
-
 		return nil, ErrStreamFirstEventTimeout
 	}
 
 	if err := llmStream.Err(); err != nil {
-		llmStream.Close()
-
 		return nil, err
 	}
 
@@ -305,7 +288,7 @@ func nextLlmStreamEvent(
 	hasNext := llmStream.Next()
 	if hasNext {
 		if firstEventGuard.timedOut() {
-			llmStream.Close()
+			firstEventGuard.cancelStream()
 
 			return false, ErrStreamFirstEventTimeout
 		}
@@ -316,7 +299,7 @@ func nextLlmStreamEvent(
 	if firstEventGuard != nil {
 		firstEventGuard.completeFirstEventPhase()
 		if firstEventGuard.timedOut() {
-			llmStream.Close()
+			firstEventGuard.cancelStream()
 
 			return false, ErrStreamFirstEventTimeout
 		}
@@ -324,7 +307,6 @@ func nextLlmStreamEvent(
 
 	if ctx.Err() != nil {
 		firstEventGuard.cancelStream()
-		llmStream.Close()
 
 		return false, ctx.Err()
 	}
@@ -357,12 +339,11 @@ func (p *pipeline) stream(
 
 	outboundStream, err := executor.DoStream(streamCtx, request)
 	if firstEventGuard.timedOut() {
+		timeoutErr := firstEventGuard.finishBeforeFirstEvent(ErrStreamFirstEventTimeout)
+		p.applyRawErrorResponseMiddlewares(ctx, timeoutErr)
 		if outboundStream != nil {
 			outboundStream.Close()
 		}
-
-		timeoutErr := firstEventGuard.finishBeforeFirstEvent(ErrStreamFirstEventTimeout)
-		p.applyRawErrorResponseMiddlewares(ctx, timeoutErr)
 
 		return nil, timeoutErr
 	}
@@ -394,9 +375,9 @@ func (p *pipeline) stream(
 
 	outboundStream, err = p.applyRawStreamMiddlewares(ctx, outboundStream)
 	if err != nil {
-		rawStream.Close()
 		err = firstEventGuard.finishBeforeFirstEvent(err)
 		p.applyRawErrorResponseMiddlewares(ctx, err)
+		rawStream.Close()
 
 		if errors.Is(err, ErrStreamFirstEventTimeout) {
 			return nil, err
@@ -416,9 +397,9 @@ func (p *pipeline) stream(
 
 	llmStream, err := p.Outbound.TransformStream(ctx, request, outboundStream)
 	if err != nil {
-		outboundStream.Close()
 		err = firstEventGuard.finishBeforeFirstEvent(err)
 		p.applyRawErrorResponseMiddlewares(ctx, err)
+		outboundStream.Close()
 
 		slog.ErrorContext(ctx, "Failed to transform streaming request", slog.Any("error", err))
 
@@ -434,9 +415,9 @@ func (p *pipeline) stream(
 	// Apply LLM stream middlewares
 	llmStream, err = p.applyLlmStreamMiddlewares(ctx, llmStream)
 	if err != nil {
-		rawLlmStream.Close()
 		err = firstEventGuard.finishBeforeFirstEvent(err)
 		p.applyRawErrorResponseMiddlewares(ctx, err)
+		rawLlmStream.Close()
 
 		if errors.Is(err, ErrStreamFirstEventTimeout) {
 			return nil, err
@@ -459,9 +440,9 @@ func (p *pipeline) stream(
 
 		llmStream, err = p.preReadLlmStream(ctx, llmStream, firstEventGuard)
 		if err != nil {
-			rawLlmStream.Close()
 			err = firstEventGuard.finishBeforeFirstEvent(err)
 			p.applyRawErrorResponseMiddlewares(ctx, err)
+			rawLlmStream.Close()
 
 			if !shouldWrapPreReadStreamError(err) {
 				return nil, err
@@ -484,9 +465,9 @@ func (p *pipeline) stream(
 
 	inboundStream, err := p.Inbound.TransformStream(ctx, llmStream)
 	if err != nil {
-		llmStream.Close()
 		firstEventGuard.cancelStream()
 		terminalErrorReporter.report(err)
+		llmStream.Close()
 
 		slog.ErrorContext(ctx, "Failed to transform streaming request", slog.Any("error", err))
 
@@ -497,9 +478,9 @@ func (p *pipeline) stream(
 
 	inboundStream, err = p.applyInboundRawStreamMiddlewares(ctx, inboundStream)
 	if err != nil {
-		rawInboundStream.Close()
 		firstEventGuard.cancelStream()
 		terminalErrorReporter.report(err)
+		rawInboundStream.Close()
 
 		return nil, fmt.Errorf("failed to apply inbound raw stream middlewares: %w", err)
 	}
@@ -542,20 +523,21 @@ func (p *pipeline) directPassThroughStream(
 
 	outboundStream, err = p.applyRawStreamMiddlewares(ctx, outboundStream)
 	if err != nil {
-		rawStream.Close()
 		err = firstEventGuard.finishBeforeFirstEvent(err)
 		p.applyRawErrorResponseMiddlewares(ctx, err)
+		rawStream.Close()
 		if errors.Is(err, ErrStreamFirstEventTimeout) {
 			return nil, err
 		}
 		return nil, fmt.Errorf("failed to apply raw stream middlewares: %w", err)
 	}
 
+	afterRawMW := outboundStream
 	outboundStream, err = directOut.WrapDirectPassThroughOutboundStream(ctx, request, outboundStream)
 	if err != nil {
-		rawStream.Close()
 		err = firstEventGuard.finishBeforeFirstEvent(err)
 		p.applyRawErrorResponseMiddlewares(ctx, err)
+		afterRawMW.Close()
 		if errors.Is(err, ErrStreamFirstEventTimeout) {
 			return nil, err
 		}
@@ -565,9 +547,9 @@ func (p *pipeline) directPassThroughStream(
 	wrappedOutbound := outboundStream
 	outboundStream, err = p.applyDirectPassThroughStreamMiddlewares(ctx, outboundStream)
 	if err != nil {
-		wrappedOutbound.Close()
 		err = firstEventGuard.finishBeforeFirstEvent(err)
 		p.applyRawErrorResponseMiddlewares(ctx, err)
+		wrappedOutbound.Close()
 		if errors.Is(err, ErrStreamFirstEventTimeout) {
 			return nil, err
 		}
@@ -588,9 +570,9 @@ func (p *pipeline) directPassThroughStream(
 		p.hasStreamRetryBudget() || firstEventGuard != nil,
 	)
 	if err != nil {
-		preReadSrc.Close()
 		err = firstEventGuard.finishBeforeFirstEvent(err)
 		p.applyRawErrorResponseMiddlewares(ctx, err)
+		preReadSrc.Close()
 		if !shouldWrapPreReadStreamError(err) {
 			return nil, err
 		}
@@ -613,18 +595,18 @@ func (p *pipeline) directPassThroughStream(
 
 	inboundStream, err := directIn.WrapDirectPassThroughInboundStream(ctx, outboundStream)
 	if err != nil {
-		outboundStream.Close()
 		firstEventGuard.cancelStream()
 		terminalErrorReporter.report(err)
+		outboundStream.Close()
 		return nil, err
 	}
 
 	rawInboundStream := inboundStream
 	inboundStream, err = p.applyInboundRawStreamMiddlewares(ctx, inboundStream)
 	if err != nil {
-		rawInboundStream.Close()
 		firstEventGuard.cancelStream()
 		terminalErrorReporter.report(err)
+		rawInboundStream.Close()
 		return nil, fmt.Errorf("failed to apply inbound raw stream middlewares: %w", err)
 	}
 

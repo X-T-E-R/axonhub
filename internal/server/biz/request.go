@@ -1813,7 +1813,7 @@ func isBinaryStreamChunk(chunk *httpclient.StreamEvent) bool {
 
 func shouldSkipStoredStreamChunk(chunk *httpclient.StreamEvent) bool {
 	return chunk == nil ||
-		(!isBinaryStreamChunk(chunk) && bytes.Equal(chunk.Data, llm.DoneStreamEvent.Data)) ||
+		(!isBinaryStreamChunk(chunk) && bytes.Equal(bytes.TrimSpace(chunk.Data), llm.DoneStreamEvent.Data)) ||
 		chunk.Type == httpclient.BinaryStreamDoneEventType
 }
 

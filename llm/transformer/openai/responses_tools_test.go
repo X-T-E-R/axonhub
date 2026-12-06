@@ -9,6 +9,7 @@ import (
 
 	"github.com/looplj/axonhub/llm"
 	"github.com/looplj/axonhub/llm/streams"
+	"github.com/looplj/axonhub/llm/transformer"
 )
 
 func TestResponsesToolBindingRejectsInvalidWrapper(t *testing.T) {
@@ -115,4 +116,212 @@ func TestResponsesToolBindingUniqueAliasesAndExactNames(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, restored.ResponseCustomToolCall, "an exact ordinary function must not be captured by a custom alias")
 	require.Equal(t, "exec", restored.Function.Name)
+}
+
+func TestResponsesToolStream_MidStreamErrIsNilUntilEOF(t *testing.T) {
+	bindings := responsesToolBindings{"apply_patch": {Name: "apply_patch", Custom: true}}
+	chunks := make([]*llm.Response, 0, 27)
+	chunks = append(chunks, &llm.Response{
+		ID:    "chat_1",
+		Model: "deepseek-v4.1-flash",
+		Choices: []llm.Choice{{
+			Index: 0,
+			Delta: &llm.Message{
+				Role: "assistant",
+				ToolCalls: []llm.ToolCall{{
+					Index:    0,
+					ID:       "call_patch",
+					Type:     "function",
+					Function: llm.FunctionCall{Name: "apply_patch", Arguments: `{"input":"`},
+				}},
+			},
+		}},
+	})
+	for i := 0; i < 23; i++ {
+		chunks = append(chunks, &llm.Response{
+			ID:    "chat_1",
+			Model: "deepseek-v4.1-flash",
+			Choices: []llm.Choice{{
+				Index: 0,
+				Delta: &llm.Message{
+					ToolCalls: []llm.ToolCall{{
+						Index:    0,
+						Function: llm.FunctionCall{Arguments: "a"},
+					}},
+				},
+			}},
+		})
+	}
+	chunks = append(chunks,
+		&llm.Response{
+			ID:    "chat_1",
+			Model: "deepseek-v4.1-flash",
+			Choices: []llm.Choice{{
+				Index: 0,
+				Delta: &llm.Message{
+					ToolCalls: []llm.ToolCall{{
+						Index:    0,
+						Function: llm.FunctionCall{Arguments: `"}`},
+					}},
+				},
+			}},
+		},
+		&llm.Response{
+			ID:      "chat_1",
+			Model:   "deepseek-v4.1-flash",
+			Choices: []llm.Choice{{Index: 0, Delta: &llm.Message{}, FinishReason: lo.ToPtr("tool_calls")}},
+		},
+		llm.DoneResponse,
+	)
+
+	s := restoreResponsesToolStream(streams.SliceStream(chunks), bindings)
+	var restored []llm.ToolCall
+	for i := 0; s.Next(); i++ {
+		// Mid-stream Err() must remain nil even after >16 pending tool chunks.
+		require.NoError(t, s.Err(), "mid-stream Err() failed at chunk %d", i)
+		cur := s.Current()
+		for _, c := range cur.Choices {
+			if c.Delta != nil {
+				restored = append(restored, c.Delta.ToolCalls...)
+			}
+		}
+	}
+	require.NoError(t, s.Err())
+	require.Len(t, restored, 1)
+	require.NotNil(t, restored[0].ResponseCustomToolCall)
+	require.Equal(t, "aaaaaaaaaaaaaaaaaaaaaaa", restored[0].ResponseCustomToolCall.Input)
+}
+
+func TestResponsesToolStream_ExplicitDoneFlushesValidPendingAndRejectsInvalidOrPureEOF(t *testing.T) {
+	bindings := responsesToolBindings{"apply_patch": {Name: "apply_patch", Custom: true}}
+
+	t.Run("explicit DONE with valid complete custom tool synthesizes terminal chunk", func(t *testing.T) {
+		chunks := []*llm.Response{
+			{
+				ID:      "chat_done",
+				Model:   "deepseek-v4.1-flash",
+				Created: 1700000001,
+				Choices: []llm.Choice{{
+					Index: 0,
+					Delta: &llm.Message{
+						Role: "assistant",
+						ToolCalls: []llm.ToolCall{{
+							Index:    0,
+							ID:       "call_1",
+							Type:     "function",
+							Function: llm.FunctionCall{Name: "apply_patch", Arguments: `{"input":"patch ok"}`},
+						}},
+					},
+				}},
+			},
+			llm.DoneResponse,
+		}
+		s := restoreResponsesToolStream(streams.SliceStream(chunks), bindings)
+		got, err := streams.All(s)
+		require.NoError(t, err)
+		require.Len(t, got, 3)
+		require.NotNil(t, got[1].Choices[0].FinishReason)
+		require.Equal(t, "tool_calls", *got[1].Choices[0].FinishReason)
+		require.Len(t, got[1].Choices[0].Delta.ToolCalls, 1)
+		require.Equal(t, "patch ok", got[1].Choices[0].Delta.ToolCalls[0].ResponseCustomToolCall.Input)
+		require.Equal(t, "[DONE]", got[2].Object)
+	})
+
+	t.Run("pure EOF with complete JSON still fails closed", func(t *testing.T) {
+		chunks := []*llm.Response{{
+			ID: "chat_eof",
+			Choices: []llm.Choice{{
+				Index: 0,
+				Delta: &llm.Message{
+					ToolCalls: []llm.ToolCall{{
+						Index:    0,
+						ID:       "call_1",
+						Type:     "function",
+						Function: llm.FunctionCall{Name: "apply_patch", Arguments: `{"input":"patch ok"}`},
+					}},
+				},
+			}},
+		}}
+		s := restoreResponsesToolStream(streams.SliceStream(chunks), bindings)
+		require.True(t, s.Next())
+		require.NoError(t, s.Err(), "mid-stream Err() must still be nil before EOF")
+		require.False(t, s.Next())
+		require.ErrorIs(t, s.Err(), transformer.ErrIncompleteToolCall)
+	})
+
+	t.Run("explicit DONE with empty arguments fails closed", func(t *testing.T) {
+		chunks := []*llm.Response{
+			{
+				ID: "chat_empty_args",
+				Choices: []llm.Choice{{
+					Index: 0,
+					Delta: &llm.Message{
+						ToolCalls: []llm.ToolCall{{
+							Index:    0,
+							ID:       "call_1",
+							Type:     "function",
+							Function: llm.FunctionCall{Name: "apply_patch", Arguments: ""},
+						}},
+					},
+				}},
+			},
+			llm.DoneResponse,
+		}
+		s := restoreResponsesToolStream(streams.SliceStream(chunks), bindings)
+		_, err := streams.All(s)
+		require.ErrorIs(t, err, transformer.ErrIncompleteToolCall)
+	})
+}
+
+func TestMergeOpenAIToolCallDelta_RepeatedFullNameAndPrefixAndFragments(t *testing.T) {
+	tests := []struct {
+		name      string
+		fragments []llm.ToolCall
+		wantName  string
+		wantArgs  string
+	}{
+		{
+			name: "repeated full name on every frame",
+			fragments: []llm.ToolCall{
+				{Index: 0, ID: "call_1", Type: "function", Function: llm.FunctionCall{Name: "apply_patch", Arguments: `{"input":"a`}},
+				{Index: 0, ID: "call_1", Type: "function", Function: llm.FunctionCall{Name: "apply_patch", Arguments: `b"}`}},
+				{Index: 0, Type: "function", Function: llm.FunctionCall{Name: "apply_patch", Arguments: ``}},
+			},
+			wantName: "apply_patch",
+			wantArgs: `{"input":"ab"}`,
+		},
+		{
+			name: "incremental fragments",
+			fragments: []llm.ToolCall{
+				{Index: 0, ID: "call_1", Type: "function", Function: llm.FunctionCall{Name: "ap"}},
+				{Index: 0, Function: llm.FunctionCall{Name: "ply_patch", Arguments: `{"input":"ok"}`}},
+			},
+			wantName: "apply_patch",
+			wantArgs: `{"input":"ok"}`,
+		},
+		{
+			name: "cumulative prefix snapshot",
+			fragments: []llm.ToolCall{
+				{Index: 0, ID: "call_1", Type: "function", Function: llm.FunctionCall{Name: "ap"}},
+				{Index: 0, Function: llm.FunctionCall{Name: "apply_patch", Arguments: `{"input":"ok"}`}},
+			},
+			wantName: "apply_patch",
+			wantArgs: `{"input":"ok"}`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			state := &openAIStreamToolCall{}
+			var streamedName string
+			for _, frag := range tc.fragments {
+				delta, err := mergeOpenAIToolCallDelta(state, frag)
+				require.NoError(t, err)
+				streamedName += delta
+			}
+			require.Equal(t, tc.wantName, state.accumulated.Function.Name)
+			require.Equal(t, tc.wantName, streamedName)
+			require.Equal(t, tc.wantArgs, state.accumulated.Function.Arguments)
+		})
+	}
 }

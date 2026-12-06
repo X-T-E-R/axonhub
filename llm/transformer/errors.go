@@ -49,3 +49,23 @@ func ValidateFunctionCall(name, arguments string) error {
 
 	return nil
 }
+
+// MergeStreamToolCallName merges a streaming tool-call name fragment into the
+// accumulated name while distinguishing repeated full-name frames, cumulative
+// prefix snapshots, and incremental fragments. It returns the updated full name
+// and the incremental delta to forward to concatenating stream consumers.
+func MergeStreamToolCallName(accumulated, fragment string, repeatedContext bool) (merged, delta string) {
+	if fragment == "" {
+		return accumulated, ""
+	}
+	if accumulated == "" {
+		return fragment, fragment
+	}
+	if fragment == accumulated && repeatedContext {
+		return accumulated, ""
+	}
+	if len(fragment) > len(accumulated) && strings.HasPrefix(fragment, accumulated) {
+		return fragment, fragment[len(accumulated):]
+	}
+	return accumulated + fragment, fragment
+}

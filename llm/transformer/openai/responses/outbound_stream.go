@@ -744,7 +744,7 @@ func (s *responsesOutboundStream) transformStreamChunk(event *httpclient.StreamE
 	}
 
 	// Handle [DONE] marker
-	if string(event.Data) == "[DONE]" {
+	if bytes.Equal(bytes.TrimSpace(event.Data), llm.DoneStreamEvent.Data) {
 		if !s.doneEmitted {
 			s.doneEmitted = true
 			s.enqueue(llm.DoneResponse)

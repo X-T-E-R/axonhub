@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -296,4 +297,84 @@ func TestPipeline_ChannelFirstEventTimeout_FallbackToGlobal(t *testing.T) {
 	require.NoError(t, res.EventStream.Close())
 	require.EqualValues(t, 2, attempts.Load())
 	require.NotEmpty(t, events)
+}
+
+type orderRecordingRawStream struct {
+	streams.Stream[*httpclient.StreamEvent]
+	record func(string)
+	once   sync.Once
+}
+
+func (s *orderRecordingRawStream) Close() error {
+	s.once.Do(func() {
+		s.record("close")
+	})
+	return s.Stream.Close()
+}
+
+type orderRecordingMiddleware struct {
+	*pipeline.DummyMiddleware
+	mu    sync.Mutex
+	order []string
+}
+
+func (m *orderRecordingMiddleware) record(step string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.order = append(m.order, step)
+}
+
+func (m *orderRecordingMiddleware) OnOutboundRawStream(_ context.Context, stream streams.Stream[*httpclient.StreamEvent]) (streams.Stream[*httpclient.StreamEvent], error) {
+	return &orderRecordingRawStream{Stream: stream, record: m.record}, nil
+}
+
+func (m *orderRecordingMiddleware) OnOutboundRawError(_ context.Context, _ error) {
+	m.record("on_error")
+}
+
+func TestPipeline_PreCommitErrorNotifiesMiddlewareBeforeClosingStream(t *testing.T) {
+	for _, directPassThrough := range []bool{false, true} {
+		name := "non-passthrough"
+		if directPassThrough {
+			name = "direct-passthrough"
+		}
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				flusher := w.(http.Flusher)
+				writeAnthropicSSE(w, flusher, "message_start", `{"type":"message_start","message":{"id":"msg_err","type":"message","role":"assistant","model":"test-model","content":[]}}`)
+				writeAnthropicSSE(w, flusher, "error", `{"type":"error","error":{"type":"api_error","message":"upstream overloaded"}}`)
+			}))
+			defer srv.Close()
+
+			baseOutbound, err := anthropic.NewOutboundTransformer(srv.URL, "test-key")
+			require.NoError(t, err)
+			outbound := &directPassThroughTestOutbound{
+				Outbound:          baseOutbound,
+				directPassThrough: directPassThrough,
+			}
+			inbound := &directPassThroughTestInbound{Inbound: anthropic.NewInboundTransformer()}
+			orderMW := &orderRecordingMiddleware{DummyMiddleware: &pipeline.DummyMiddleware{}}
+
+			p := pipeline.NewFactory(httpclient.NewHttpClient()).Pipeline(
+				inbound,
+				outbound,
+				pipeline.WithResponseTimeouts(5*time.Second, 0),
+				pipeline.WithMiddlewares(orderMW),
+			)
+
+			_, err = p.Process(context.Background(), &httpclient.Request{
+				Method:  http.MethodPost,
+				URL:     "/v1/messages",
+				Headers: http.Header{"Content-Type": {"application/json"}},
+				Body:    []byte(`{"model":"test-model","max_tokens":128,"stream":true,"messages":[{"role":"user","content":"hi"}]}`),
+			})
+			require.Error(t, err)
+
+			orderMW.mu.Lock()
+			gotOrder := append([]string(nil), orderMW.order...)
+			orderMW.mu.Unlock()
+			require.Equal(t, []string{"on_error", "close"}, gotOrder)
+		})
+	}
 }

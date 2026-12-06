@@ -169,6 +169,7 @@ type defaultSSEDecoder struct {
 	sseStream *sse.Stream
 	current   *StreamEvent
 	err       error
+	done      bool
 	afterRecv func()
 
 	closed    atomic.Bool
@@ -178,7 +179,7 @@ type defaultSSEDecoder struct {
 
 // Next advances to the next event in the stream.
 func (s *defaultSSEDecoder) Next() bool {
-	if s.err != nil {
+	if s.err != nil || s.done {
 		return false
 	}
 
@@ -207,12 +208,14 @@ func (s *defaultSSEDecoder) Next() bool {
 		// Close may race after a provider error has already completed its Read.
 		if isLocalReadInterrupt(err) {
 			slog.DebugContext(s.ctx, "SSE stream read interrupted")
+			s.done = true
 
 			return false
 		}
 
 		if errors.Is(err, io.EOF) {
 			slog.DebugContext(s.ctx, "SSE stream closed")
+			s.done = true
 
 			return false
 		}

@@ -201,7 +201,7 @@ func terminalStreamStatusForFormat(event *httpclient.StreamEvent, apiFormat llm.
 	if event == nil {
 		return streamTerminalNone
 	}
-	if bytes.Equal(event.Data, llm.DoneStreamEvent.Data) {
+	if bytes.Equal(bytes.TrimSpace(event.Data), llm.DoneStreamEvent.Data) {
 		if apiFormat == llm.APIFormatOpenAIResponse || apiFormat == llm.APIFormatAnthropicMessage {
 			return streamTerminalNone
 		}

@@ -46,6 +46,8 @@ type responsesInboundStream struct {
 	hasReasoningSummaryPart bool
 	hasContentPartStarted   bool
 	hasFinished             bool
+	sawDone                 bool
+	sourceExhausted         bool
 	responseCompleted       bool
 	pendingAnnotations      []llm.Annotation
 
@@ -125,7 +127,8 @@ func (s *responsesInboundStream) Next() bool {
 	s.queueIndex = 0
 
 	// Try to get the next chunk from source
-	if !s.source.Next() {
+	if s.sourceExhausted || !s.source.Next() {
+		s.sourceExhausted = true
 		if s.err == nil && !s.errorEventEmitted && s.source.Err() == nil && !s.hasFinished {
 			for _, started := range s.toolCallItemStarted {
 				if !started {
@@ -139,6 +142,17 @@ func (s *responsesInboundStream) Next() bool {
 					return false
 				}
 				return s.Next()
+			}
+			if s.sawDone && s.hasResponseCreated {
+				s.hasFinished = true
+				if err := s.closeCurrentContentPart(); err != nil {
+					s.err = err
+					return false
+				}
+				if err := s.closeCurrentOutputItem(); err != nil {
+					s.err = err
+					return false
+				}
 			}
 		}
 		if s.err == nil && !s.errorEventEmitted && s.source.Err() == nil && s.hasFinished && !s.responseCompleted {
@@ -195,7 +209,8 @@ func (s *responsesInboundStream) Next() bool {
 	}
 
 	// Handle [DONE] marker
-	if chunk.Object == "[DONE]" {
+	if chunk == llm.DoneResponse || chunk.Object == "[DONE]" {
+		s.sawDone = true
 		return s.Next() // Try next chunk
 	}
 
@@ -214,7 +229,7 @@ func (s *responsesInboundStream) Next() bool {
 	}
 
 	// Track usage
-	if chunk.Usage != nil {
+	if chunk.Usage != nil && (s.usage == nil || chunk.Usage.HasTokens()) {
 		s.usage = chunk.Usage
 	}
 
@@ -338,7 +353,7 @@ func (s *responsesInboundStream) Next() bool {
 	}
 
 	// Handle final usage chunk and complete response
-	if chunk.Usage != nil && s.hasFinished && !s.responseCompleted {
+	if chunk.Usage.HasTokens() && s.hasFinished && !s.responseCompleted {
 		s.responseCompleted = true
 		s.usage = chunk.Usage
 
@@ -615,10 +630,12 @@ func (s *responsesInboundStream) handleToolCalls(toolCalls []llm.ToolCall) error
 		toolCallIndex := tc.Index
 
 		// Initialize tool call tracking if needed
+		created := false
 		if _, ok := s.toolCalls[toolCallIndex]; !ok {
 			if err := s.initToolCall(tc); err != nil {
 				return err
 			}
+			created = true
 		} else if existing := s.toolCalls[toolCallIndex]; tc.ID != "" &&
 			existing.ID != "" && existing.ID != tc.ID {
 			return fmt.Errorf(
@@ -637,7 +654,7 @@ func (s *responsesInboundStream) handleToolCalls(toolCalls []llm.ToolCall) error
 				return err
 			}
 		default:
-			if err := s.handleFunctionCallDelta(tc); err != nil {
+			if err := s.handleFunctionCallDelta(tc, created); err != nil {
 				return err
 			}
 		}
@@ -787,11 +804,16 @@ func (s *responsesInboundStream) initToolCall(tc llm.ToolCall) error {
 	return nil
 }
 
-func (s *responsesInboundStream) handleFunctionCallDelta(tc llm.ToolCall) error {
+func (s *responsesInboundStream) handleFunctionCallDelta(tc llm.ToolCall, created bool) error {
 	toolCallIndex := tc.Index
 	stored := s.toolCalls[toolCallIndex]
-	if tc.Function.Name != "" {
-		stored.Function.Name = tc.Function.Name
+	if !created && tc.Function.Name != "" {
+		repeatedContext := tc.Function.Arguments != "" || stored.Function.Arguments != "" || tc.ID != ""
+		stored.Function.Name, _ = transformer.MergeStreamToolCallName(
+			stored.Function.Name,
+			tc.Function.Name,
+			repeatedContext,
+		)
 	}
 	if tc.Function.Namespace != "" {
 		stored.Function.Namespace = tc.Function.Namespace

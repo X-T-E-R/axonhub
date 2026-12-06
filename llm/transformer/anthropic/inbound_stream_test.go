@@ -959,3 +959,132 @@ func TestInboundTransformer_StreamTransformation_WithTestData(t *testing.T) {
 		})
 	}
 }
+
+func TestInboundStream_FinishReasonStopWithClientToolUseNormalizesToToolUse(t *testing.T) {
+	trans := NewInboundTransformer()
+	stop := "stop"
+	length := "length"
+
+	tests := []struct {
+		name           string
+		finishReason   *string
+		metadata       map[string]any
+		wantStopReason string
+	}{
+		{
+			name:           "stop with client tool_use normalizes to tool_use",
+			finishReason:   &stop,
+			wantStopReason: "tool_use",
+		},
+		{
+			name:           "length with client tool_use preserves max_tokens",
+			finishReason:   &length,
+			wantStopReason: "max_tokens",
+		},
+		{
+			name:         "stop with pure server_tool_use preserves end_turn",
+			finishReason: &stop,
+			metadata: map[string]any{
+				TransformerMetadataKeyAnthropicType: "server_tool_use",
+			},
+			wantStopReason: "end_turn",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			chunks := []*llm.Response{
+				{
+					ID:    "msg_stop_tool",
+					Model: "deepseek-v4.1-flash",
+					Choices: []llm.Choice{{
+						Index: 0,
+						Delta: &llm.Message{
+							Role: "assistant",
+							ToolCalls: []llm.ToolCall{{
+								Index:               0,
+								ID:                  "call_1",
+								Type:                "function",
+								Function:            llm.FunctionCall{Name: "get_weather", Arguments: `{"city":"NYC"}`},
+								TransformerMetadata: tc.metadata,
+							}},
+						},
+					}},
+				},
+				{
+					ID:      "msg_stop_tool",
+					Model:   "deepseek-v4.1-flash",
+					Choices: []llm.Choice{{Index: 0, Delta: &llm.Message{}, FinishReason: tc.finishReason}},
+					Usage:   &llm.Usage{PromptTokens: 20, CompletionTokens: 10, TotalTokens: 30},
+				},
+				llm.DoneResponse,
+			}
+
+			stream, err := trans.TransformStream(t.Context(), streams.SliceStream(chunks))
+			require.NoError(t, err)
+			events, err := streams.All(stream)
+			require.NoError(t, err)
+
+			var gotStopReason string
+			for _, ev := range events {
+				if ev.Type != "message_delta" {
+					continue
+				}
+				var decoded StreamEvent
+				require.NoError(t, json.Unmarshal(ev.Data, &decoded))
+				if decoded.Delta != nil && decoded.Delta.StopReason != nil {
+					gotStopReason = *decoded.Delta.StopReason
+				}
+			}
+			require.Equal(t, tc.wantStopReason, gotStopReason)
+		})
+	}
+}
+
+func TestInboundStream_PlaceholderZeroUsageDefersMessageDeltaToRealUsage(t *testing.T) {
+	trans := NewInboundTransformer()
+	stop := "stop"
+	text := "hello"
+
+	chunks := []*llm.Response{
+		{
+			ID:    "msg_zero_usage",
+			Model: "deepseek-v4.1-flash",
+			Choices: []llm.Choice{{
+				Index: 0,
+				Delta: &llm.Message{Role: "assistant", Content: llm.MessageContent{Content: &text}},
+			}},
+		},
+		{
+			ID:      "msg_zero_usage",
+			Model:   "deepseek-v4.1-flash",
+			Choices: []llm.Choice{{Index: 0, Delta: &llm.Message{}, FinishReason: &stop}},
+			Usage:   &llm.Usage{PromptTokens: 0, CompletionTokens: 0, TotalTokens: 0},
+		},
+		{
+			ID:      "msg_zero_usage",
+			Model:   "deepseek-v4.1-flash",
+			Choices: []llm.Choice{},
+			Usage:   &llm.Usage{PromptTokens: 100, CompletionTokens: 50, TotalTokens: 150},
+		},
+		llm.DoneResponse,
+	}
+
+	stream, err := trans.TransformStream(t.Context(), streams.SliceStream(chunks))
+	require.NoError(t, err)
+	events, err := streams.All(stream)
+	require.NoError(t, err)
+
+	var deltaUsage *Usage
+	for _, ev := range events {
+		if ev.Type != "message_delta" {
+			continue
+		}
+		var decoded StreamEvent
+		require.NoError(t, json.Unmarshal(ev.Data, &decoded))
+		deltaUsage = decoded.Usage
+	}
+	require.NotNil(t, deltaUsage)
+	require.Equal(t, int64(100), deltaUsage.InputTokens)
+	require.Equal(t, int64(50), deltaUsage.OutputTokens)
+}

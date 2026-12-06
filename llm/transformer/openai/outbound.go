@@ -381,7 +381,7 @@ func (t *OutboundTransformer) TransformStreamChunk(
 	ctx context.Context,
 	event *httpclient.StreamEvent,
 ) (*llm.Response, error) {
-	if bytes.HasPrefix(event.Data, []byte("[DONE]")) {
+	if bytes.Equal(bytes.TrimSpace(event.Data), llm.DoneStreamEvent.Data) {
 		return llm.DoneResponse, nil
 	}
 

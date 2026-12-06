@@ -564,12 +564,8 @@ func (s *anthropicInboundStream) Next() bool {
 
 		if s.stopReason == nil {
 			stopReason := "end_turn"
-			for _, toolCall := range s.toolCalls {
-				anthropicType := getAnthropicType(toolCall.TransformerMetadata)
-				if anthropicType == "" || anthropicType == "tool_use" {
-					stopReason = "tool_use"
-					break
-				}
+			if s.hasClientToolUse() {
+				stopReason = "tool_use"
 			}
 			s.stopReason = &stopReason
 		}
@@ -583,7 +579,7 @@ func (s *anthropicInboundStream) Next() bool {
 	}
 
 	chunk := s.source.Current()
-	if chunk != nil && chunk.Usage != nil {
+	if chunk != nil && chunk.Usage != nil && (s.pendingUsage == nil || chunk.Usage.HasTokens()) {
 		s.pendingUsage = convertToAnthropicUsage(chunk.Usage)
 	}
 
@@ -1036,12 +1032,18 @@ func (s *anthropicInboundStream) Next() bool {
 			switch *choice.FinishReason {
 			case "stop":
 				stopReason = "end_turn"
+				if s.hasClientToolUse() {
+					stopReason = "tool_use"
+				}
 			case "length":
 				stopReason = "max_tokens"
 			case "tool_calls":
 				stopReason = "tool_use"
 			default:
 				stopReason = "end_turn"
+				if s.hasClientToolUse() {
+					stopReason = "tool_use"
+				}
 			}
 
 			// Store the stop reason for the terminal message_delta and latest usage.
@@ -1051,7 +1053,7 @@ func (s *anthropicInboundStream) Next() bool {
 
 	// Gemini usage cannot seal the stream: later frames may introduce another
 	// candidate or a source error. Only clean source EOF can finalize Gemini.
-	if chunk.Usage != nil && s.hasFinished && !s.messageStoped && !s.requiresCandidateFinish {
+	if chunk.Usage.HasTokens() && s.hasFinished && !s.messageStoped && !s.requiresCandidateFinish {
 		// Preserve the legacy usage-triggered terminal for other providers.
 		if err := s.enqueueTerminalEvents(); err != nil {
 			s.err = err
@@ -1061,6 +1063,16 @@ func (s *anthropicInboundStream) Next() bool {
 
 	// Continue to the next event.
 	return s.Next()
+}
+
+func (s *anthropicInboundStream) hasClientToolUse() bool {
+	for _, toolCall := range s.toolCalls {
+		anthropicType := getAnthropicType(toolCall.TransformerMetadata)
+		if anthropicType == "" || anthropicType == "tool_use" {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *anthropicInboundStream) Current() *httpclient.StreamEvent {

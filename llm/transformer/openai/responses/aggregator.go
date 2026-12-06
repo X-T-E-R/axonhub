@@ -1,6 +1,7 @@
 package responses
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -227,7 +228,7 @@ func AggregateStreamChunks(_ context.Context, chunks []*httpclient.StreamEvent) 
 		}
 
 		// Skip [DONE] marker
-		if string(chunk.Data) == "[DONE]" {
+		if bytes.Equal(bytes.TrimSpace(chunk.Data), llm.DoneStreamEvent.Data) {
 			continue
 		}
 

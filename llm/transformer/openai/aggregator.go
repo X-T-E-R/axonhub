@@ -218,7 +218,7 @@ func AggregateStreamChunks(ctx context.Context, chunks []*httpclient.StreamEvent
 
 	for _, chunk := range chunks {
 		// Skip [DONE] events
-		if bytes.HasPrefix(chunk.Data, []byte("[DONE]")) {
+		if bytes.Equal(bytes.TrimSpace(chunk.Data), llm.DoneStreamEvent.Data) {
 			continue
 		}
 
@@ -276,35 +276,41 @@ func AggregateStreamChunks(ctx context.Context, chunks []*httpclient.StreamEvent
 						toolCallIndex := deltaToolCall.Index
 
 						// Initialize tool call if it doesn't exist
-						if _, ok := choiceAgg.toolCalls[toolCallIndex]; !ok {
+						existing, ok := choiceAgg.toolCalls[toolCallIndex]
+						if !ok {
 							choiceAgg.toolCalls[toolCallIndex] = &llm.ToolCall{
 								Index: toolCallIndex,
 								ID:    deltaToolCall.ID,
 								Type:  deltaToolCall.Type,
 								Function: llm.FunctionCall{
 									Name:      deltaToolCall.Function.Name,
-									Arguments: "",
+									Arguments: deltaToolCall.Function.Arguments,
 								},
 							}
+							continue
 						}
+
+						repeatedContext := deltaToolCall.Function.Arguments != "" ||
+							existing.Function.Arguments != "" ||
+							deltaToolCall.ID != ""
+						existing.Function.Name, _ = transformer.MergeStreamToolCallName(
+							existing.Function.Name,
+							deltaToolCall.Function.Name,
+							repeatedContext,
+						)
 
 						// Aggregate function arguments
 						if deltaToolCall.Function.Arguments != "" {
-							choiceAgg.toolCalls[toolCallIndex].Function.Arguments += deltaToolCall.Function.Arguments
-						}
-
-						// Update function name if provided
-						if deltaToolCall.Function.Name != "" {
-							choiceAgg.toolCalls[toolCallIndex].Function.Name = deltaToolCall.Function.Name
+							existing.Function.Arguments += deltaToolCall.Function.Arguments
 						}
 
 						// Update ID and type if provided
 						if deltaToolCall.ID != "" {
-							choiceAgg.toolCalls[toolCallIndex].ID = deltaToolCall.ID
+							existing.ID = deltaToolCall.ID
 						}
 
 						if deltaToolCall.Type != "" {
-							choiceAgg.toolCalls[toolCallIndex].Type = deltaToolCall.Type
+							existing.Type = deltaToolCall.Type
 						}
 					}
 				}
@@ -325,7 +331,7 @@ func AggregateStreamChunks(ctx context.Context, chunks []*httpclient.StreamEvent
 		}
 
 		// Extract usage information if present
-		if chunk.Usage != nil {
+		if chunk.Usage != nil && (usage == nil || chunk.Usage.PromptTokens > 0 || chunk.Usage.CompletionTokens > 0 || chunk.Usage.TotalTokens > 0) {
 			usage = chunk.Usage
 		}
 

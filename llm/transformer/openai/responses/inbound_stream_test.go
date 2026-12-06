@@ -474,3 +474,109 @@ func (s *errorResponseStream) Err() error {
 func (s *errorResponseStream) Close() error {
 	return nil
 }
+
+func TestInboundTransformer_TransformStream_ExplicitDoneWithoutFinishReasonVsPureEOF(t *testing.T) {
+	trans := NewInboundTransformer()
+
+	t.Run("explicit DONE closes text and emits response.completed", func(t *testing.T) {
+		stream, err := trans.TransformStream(t.Context(), streams.SliceStream([]*llm.Response{
+			{
+				ID:      "resp_done_no_finish",
+				Model:   "deepseek-v4.1-flash",
+				Created: 1700000000,
+				Choices: []llm.Choice{{
+					Index: 0,
+					Delta: &llm.Message{Role: "assistant", Content: llm.MessageContent{Content: lo.ToPtr("hello")}},
+				}},
+			},
+			llm.DoneResponse,
+		}))
+		require.NoError(t, err)
+		raw, err := streams.All(stream)
+		require.NoError(t, err)
+
+		var types []StreamEventType
+		var completed *Response
+		for _, ev := range raw {
+			var decoded StreamEvent
+			require.NoError(t, json.Unmarshal(ev.Data, &decoded))
+			types = append(types, decoded.Type)
+			if decoded.Type == StreamEventTypeResponseCompleted {
+				completed = decoded.Response
+			}
+		}
+		require.Contains(t, types, StreamEventTypeOutputTextDone)
+		require.Contains(t, types, StreamEventTypeOutputItemDone)
+		require.Equal(t, StreamEventTypeResponseCompleted, types[len(types)-1])
+		require.NotNil(t, completed)
+		require.Equal(t, "completed", lo.FromPtr(completed.Status))
+	})
+
+	t.Run("pure EOF without DONE does not synthesize response.completed", func(t *testing.T) {
+		stream, err := trans.TransformStream(t.Context(), streams.SliceStream([]*llm.Response{{
+			ID:      "resp_eof_no_done",
+			Model:   "deepseek-v4.1-flash",
+			Created: 1700000000,
+			Choices: []llm.Choice{{
+				Index: 0,
+				Delta: &llm.Message{Role: "assistant", Content: llm.MessageContent{Content: lo.ToPtr("partial")}},
+			}},
+		}}))
+		require.NoError(t, err)
+		raw, err := streams.All(stream)
+		require.NoError(t, err)
+		for _, ev := range raw {
+			var decoded StreamEvent
+			require.NoError(t, json.Unmarshal(ev.Data, &decoded))
+			require.NotEqual(t, StreamEventTypeResponseCompleted, decoded.Type)
+		}
+	})
+}
+
+func TestInboundTransformer_TransformStream_PlaceholderZeroUsageDefersCompletion(t *testing.T) {
+	trans := NewInboundTransformer()
+
+	stream, err := trans.TransformStream(t.Context(), streams.SliceStream([]*llm.Response{
+		{
+			ID:      "resp_zero_usage",
+			Model:   "deepseek-v4.1-flash",
+			Created: 1700000000,
+			Choices: []llm.Choice{{
+				Index: 0,
+				Delta: &llm.Message{Role: "assistant", Content: llm.MessageContent{Content: lo.ToPtr("ok")}},
+			}},
+		},
+		{
+			ID:      "resp_zero_usage",
+			Model:   "deepseek-v4.1-flash",
+			Created: 1700000000,
+			Choices: []llm.Choice{{Index: 0, Delta: &llm.Message{}, FinishReason: lo.ToPtr("stop")}},
+			Usage:   &llm.Usage{PromptTokens: 0, CompletionTokens: 0, TotalTokens: 0},
+		},
+		{
+			ID:      "resp_zero_usage",
+			Model:   "deepseek-v4.1-flash",
+			Created: 1700000000,
+			Choices: []llm.Choice{},
+			Usage:   &llm.Usage{PromptTokens: 100, CompletionTokens: 50, TotalTokens: 150},
+		},
+		llm.DoneResponse,
+	}))
+	require.NoError(t, err)
+	raw, err := streams.All(stream)
+	require.NoError(t, err)
+
+	var completed *Response
+	for _, ev := range raw {
+		var decoded StreamEvent
+		require.NoError(t, json.Unmarshal(ev.Data, &decoded))
+		if decoded.Type == StreamEventTypeResponseCompleted {
+			completed = decoded.Response
+		}
+	}
+	require.NotNil(t, completed)
+	require.NotNil(t, completed.Usage)
+	require.Equal(t, int64(100), completed.Usage.InputTokens)
+	require.Equal(t, int64(50), completed.Usage.OutputTokens)
+	require.Equal(t, int64(150), completed.Usage.TotalTokens)
+}

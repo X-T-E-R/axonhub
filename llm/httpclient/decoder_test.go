@@ -274,6 +274,18 @@ func TestDefaultSSEDecoder_NextAfterClose(t *testing.T) {
 	require.NoError(t, decoder.Err())
 }
 
+func TestDefaultSSEDecoder_NextAfterEOFIsIdempotent(t *testing.T) {
+	rc := newMockReadCloser([]byte("data: [DONE]\n\n"))
+	decoder := NewDefaultSSEDecoder(context.Background(), rc)
+
+	require.True(t, decoder.Next())
+	require.Equal(t, []byte("[DONE]"), decoder.Current().Data)
+	require.False(t, decoder.Next())
+	require.False(t, decoder.Next(), "calling Next again after EOF must not panic inside go-sse")
+	require.NoError(t, decoder.Err())
+	require.NoError(t, decoder.Close())
+}
+
 func TestDefaultSSEDecoder_PreservesTransportErrorWhenContextIsCanceledLater(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	transportErr := errors.New("upstream connection reset")

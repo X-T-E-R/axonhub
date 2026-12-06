@@ -271,7 +271,7 @@ func (m *persistRequestExecutionMiddleware) OnOutboundRawError(ctx context.Conte
 	if updateErr != nil {
 		log.Warn(persistCtx, "Failed to update request execution terminal status", log.Cause(updateErr))
 	}
-	if deferredStreamFailure {
+	if deferredStreamFailure || state.RequestExec.Stream {
 		state.recordDeferredExecutionFailure(err, updateErr == nil)
 	}
 }

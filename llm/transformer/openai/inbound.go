@@ -253,7 +253,8 @@ func (s *openAIInboundStream) prepareDeltaToolCalls(
 				toolCall.ID,
 			)
 		}
-		if err := mergeOpenAIToolCallDelta(state, toolCall); err != nil {
+		nameDelta, err := mergeOpenAIToolCallDelta(state, toolCall)
+		if err != nil {
 			return nil, err
 		}
 		if toolCall.ID != "" {
@@ -272,23 +273,24 @@ func (s *openAIInboundStream) prepareDeltaToolCalls(
 			state.emitted = true
 			continue
 		}
+		toolCall.Function.Name = nameDelta
 		prepared = append(prepared, toolCall)
 	}
 
 	return prepared, nil
 }
 
-func mergeOpenAIToolCallDelta(state *openAIStreamToolCall, fragment llm.ToolCall) error {
+func mergeOpenAIToolCallDelta(state *openAIStreamToolCall, fragment llm.ToolCall) (string, error) {
 	if state.accumulated == nil {
 		pending := fragment
 		pending.ID = ""
 		state.accumulated = &pending
-		return nil
+		return fragment.Function.Name, nil
 	}
 
 	if fragment.Type != "" {
 		if state.accumulated.Type != "" && state.accumulated.Type != fragment.Type {
-			return fmt.Errorf(
+			return "", fmt.Errorf(
 				"%w: OpenAI tool call type changed from %s to %s",
 				transformer.ErrToolCallIntegrity,
 				state.accumulated.Type,
@@ -297,11 +299,19 @@ func mergeOpenAIToolCallDelta(state *openAIStreamToolCall, fragment llm.ToolCall
 		}
 		state.accumulated.Type = fragment.Type
 	}
-	state.accumulated.Function.Name += fragment.Function.Name
+	repeatedContext := fragment.Function.Arguments != "" ||
+		state.accumulated.Function.Arguments != "" ||
+		fragment.ID != ""
+	var nameDelta string
+	state.accumulated.Function.Name, nameDelta = transformer.MergeStreamToolCallName(
+		state.accumulated.Function.Name,
+		fragment.Function.Name,
+		repeatedContext,
+	)
 	if fragment.Function.Namespace != "" {
 		if state.accumulated.Function.Namespace != "" &&
 			state.accumulated.Function.Namespace != fragment.Function.Namespace {
-			return fmt.Errorf(
+			return "", fmt.Errorf(
 				"%w: OpenAI tool call namespace changed",
 				transformer.ErrToolCallIntegrity,
 			)
@@ -316,7 +326,7 @@ func mergeOpenAIToolCallDelta(state *openAIStreamToolCall, fragment llm.ToolCall
 		state.accumulated.TransformerMetadata = fragment.TransformerMetadata
 	}
 
-	return nil
+	return nameDelta, nil
 }
 
 func (s *openAIInboundStream) prepareToolCallSnapshots(

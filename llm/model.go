@@ -832,6 +832,10 @@ func (u *Usage) GetPromptTokens() *int64 {
 	return &u.PromptTokens
 }
 
+func (u *Usage) HasTokens() bool {
+	return u != nil && (u.PromptTokens > 0 || u.CompletionTokens > 0 || u.TotalTokens > 0)
+}
+
 // CompletionTokensDetails Breakdown of tokens used in a completion.
 type CompletionTokensDetails struct {
 	AudioTokens              int64 `json:"audio_tokens"`
