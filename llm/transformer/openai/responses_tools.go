@@ -2,7 +2,9 @@ package openai
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -123,8 +125,14 @@ func (s *responsesToolStream) Next() bool {
 	}
 	s.exhausted = true
 	s.current = nil
-	if s.source.Err() == nil && len(s.pending) > 0 {
-		s.err = fmt.Errorf("%w: unfinished Chat tool calls", transformer.ErrIncompleteToolCall)
+	if len(s.pending) > 0 {
+		sourceErr := s.source.Err()
+		switch {
+		case sourceErr == nil:
+			s.err = fmt.Errorf("%w: unfinished Chat tool calls", transformer.ErrIncompleteToolCall)
+		case errors.Is(sourceErr, io.ErrUnexpectedEOF):
+			s.err = fmt.Errorf("%w: unfinished Chat tool calls: %w", transformer.ErrIncompleteToolCall, sourceErr)
+		}
 	}
 	return false
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -138,6 +139,29 @@ func buildResponsesToolCompatRequest() *httpclient.Request {
 		Headers: http.Header{"Content-Type": {"application/json"}},
 		Body:    body,
 	}
+}
+
+func buildResponsesPlainFunctionOnlyRequest() *httpclient.Request {
+	body := []byte(`{
+		"model":"deepseek-v4.1-flash",
+		"stream":true,
+		"input":"Read README.md",
+		"tools":[
+			{"type":"function","name":"read_file","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}
+		]
+	}`)
+	return &httpclient.Request{
+		Method:  http.MethodPost,
+		Path:    "/v1/responses",
+		URL:     "/v1/responses",
+		Headers: http.Header{"Content-Type": {"application/json"}},
+		Body:    body,
+	}
+}
+
+func writeRawChunkedSSEFrame(buf *strings.Builder, data string) {
+	payload := fmt.Sprintf("data: %s\n\n", data)
+	fmt.Fprintf(buf, "%x\r\n%s\r\n", len(payload), payload)
 }
 
 func buildOpenAIChatStreamRequest() *httpclient.Request {
@@ -791,6 +815,277 @@ func TestCommandCodeCompat_M8_ExplicitDoneWithoutFinishReason(t *testing.T) {
 		for _, ev := range decodeResponsesStreamEvents(t, rawEvents) {
 			require.NotEqual(t, responsestransformer.StreamEventTypeResponseCompleted, ev.Type)
 		}
+	})
+
+	t.Run("M8e plain function only without custom or namespace bindings", func(t *testing.T) {
+		t.Run("valid complete JSON plus explicit DONE completes cleanly", func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				flusher := w.(http.Flusher)
+				writeOpenAISSEData(w, flusher, `{"id":"chat_m8e_ok","object":"chat.completion.chunk","created":1700000044,"model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_fn_ok","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"README.md\"}"}}]},"finish_reason":null}]}`)
+				writeOpenAISSEData(w, flusher, `{"id":"chat_m8e_ok","object":"chat.completion.chunk","created":1700000044,"model":"deepseek-v4.1-flash","choices":[],"usage":{"prompt_tokens":18,"completion_tokens":7,"total_tokens":25}}`)
+				writeOpenAISSEData(w, flusher, `[DONE] `)
+			}))
+			defer srv.Close()
+
+			fixture := newOpenAICompatStreamFixture(t, responsestransformer.NewInboundTransformer(), nil, openAICompatTestChannelSpec{
+				name:     "commandcode-deepseek",
+				baseURL:  srv.URL,
+				settings: &objects.ChannelSettings{PassThroughBody: lo.ToPtr(false)},
+			})
+
+			res, err := fixture.orchestrator.Process(fixture.ctx, buildResponsesPlainFunctionOnlyRequest())
+			require.NoError(t, err)
+			rawEvents, err := streams.All(res.ChatCompletionStream)
+			require.NoError(t, err)
+			require.NoError(t, res.ChatCompletionStream.Close())
+
+			events := decodeResponsesStreamEvents(t, rawEvents)
+			var doneItem *responsestransformer.Item
+			var completed *responsestransformer.Response
+			for _, ev := range events {
+				require.NotEqual(t, responsestransformer.StreamEventTypeResponseFailed, ev.Type)
+				if ev.Type == responsestransformer.StreamEventTypeOutputItemDone && ev.Item != nil {
+					doneItem = ev.Item
+				}
+				if ev.Type == responsestransformer.StreamEventTypeResponseCompleted {
+					completed = ev.Response
+				}
+			}
+			require.NotNil(t, doneItem)
+			require.Equal(t, "function_call", doneItem.Type)
+			require.Equal(t, "call_fn_ok", doneItem.CallID)
+			require.Equal(t, "read_file", doneItem.Name)
+			require.JSONEq(t, `{"path":"README.md"}`, doneItem.Arguments)
+			require.NotNil(t, completed)
+			require.Equal(t, "completed", lo.FromPtr(completed.Status))
+			require.NotNil(t, completed.Usage)
+			require.Equal(t, int64(25), completed.Usage.TotalTokens)
+
+			execs, err := fixture.client.RequestExecution.Query().All(fixture.ctx)
+			require.NoError(t, err)
+			require.Len(t, execs, 1)
+			require.Equal(t, requestexecution.StatusCompleted, execs[0].Status)
+		})
+
+		for _, args := range []string{`{"path":`, ``} {
+			t.Run("truncated JSON or empty arguments plus explicit DONE fails closed/"+args, func(t *testing.T) {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/event-stream")
+					flusher := w.(http.Flusher)
+					payload, err := json.Marshal(args)
+					require.NoError(t, err)
+					writeOpenAISSEData(w, flusher, fmt.Sprintf(`{"id":"chat_m8e_bad","object":"chat.completion.chunk","created":1700000045,"model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_fn_bad","type":"function","function":{"name":"read_file","arguments":%s}}]},"finish_reason":null}]}`, string(payload)))
+					writeOpenAISSEData(w, flusher, `[DONE]`)
+				}))
+				defer srv.Close()
+
+				fixture := newOpenAICompatStreamFixture(t, responsestransformer.NewInboundTransformer(), nil, openAICompatTestChannelSpec{
+					name:     "commandcode-deepseek",
+					baseURL:  srv.URL,
+					settings: &objects.ChannelSettings{PassThroughBody: lo.ToPtr(false)},
+				})
+
+				res, err := fixture.orchestrator.Process(fixture.ctx, buildResponsesPlainFunctionOnlyRequest())
+				require.NoError(t, err)
+				rawEvents, err := streams.All(res.ChatCompletionStream)
+				require.NoError(t, err)
+				require.NoError(t, res.ChatCompletionStream.Close())
+
+				var failed *responsestransformer.Response
+				for _, ev := range decodeResponsesStreamEvents(t, rawEvents) {
+					require.NotEqual(t, responsestransformer.StreamEventTypeOutputItemDone, ev.Type)
+					require.NotEqual(t, responsestransformer.StreamEventTypeResponseCompleted, ev.Type)
+					if ev.Type == responsestransformer.StreamEventTypeResponseFailed {
+						failed = ev.Response
+					}
+				}
+				require.NotNil(t, failed)
+				require.NotNil(t, failed.Error)
+				require.Equal(t, "tool_call_integrity", failed.Error.Code)
+
+				reqs, err := fixture.client.Request.Query().All(fixture.ctx)
+				require.NoError(t, err)
+				require.Len(t, reqs, 1)
+				require.Equal(t, request.StatusFailed, reqs[0].Status)
+			})
+		}
+
+		t.Run("valid complete JSON plus pure EOF without DONE fails closed", func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				flusher := w.(http.Flusher)
+				writeOpenAISSEData(w, flusher, `{"id":"chat_m8e_eof","object":"chat.completion.chunk","created":1700000046,"model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_fn_eof","type":"function","function":{"name":"read_file","arguments":"{\"path\":\"README.md\"}"}}]},"finish_reason":null}]}`)
+			}))
+			defer srv.Close()
+
+			fixture := newOpenAICompatStreamFixture(t, responsestransformer.NewInboundTransformer(), nil, openAICompatTestChannelSpec{
+				name:     "commandcode-deepseek",
+				baseURL:  srv.URL,
+				settings: &objects.ChannelSettings{PassThroughBody: lo.ToPtr(false)},
+			})
+
+			res, err := fixture.orchestrator.Process(fixture.ctx, buildResponsesPlainFunctionOnlyRequest())
+			require.NoError(t, err)
+			rawEvents, err := streams.All(res.ChatCompletionStream)
+			require.NoError(t, err)
+			require.NoError(t, res.ChatCompletionStream.Close())
+
+			var failed *responsestransformer.Response
+			for _, ev := range decodeResponsesStreamEvents(t, rawEvents) {
+				require.NotEqual(t, responsestransformer.StreamEventTypeOutputItemDone, ev.Type)
+				require.NotEqual(t, responsestransformer.StreamEventTypeResponseCompleted, ev.Type)
+				if ev.Type == responsestransformer.StreamEventTypeResponseFailed {
+					failed = ev.Response
+				}
+			}
+			require.NotNil(t, failed)
+			require.NotNil(t, failed.Error)
+			require.Equal(t, "tool_call_integrity", failed.Error.Code)
+
+			reqs, err := fixture.client.Request.Query().All(fixture.ctx)
+			require.NoError(t, err)
+			require.Len(t, reqs, 1)
+			require.Equal(t, request.StatusFailed, reqs[0].Status)
+		})
+	})
+}
+
+// M4c: F3 — real HTTP chunked premature EOF (Hijack close without terminating 0\r\n\r\n chunk)
+// mid-tool-call must preserve both ErrIncompleteToolCall and io.ErrUnexpectedEOF and emit
+// response.failed(code="tool_call_integrity") downstream.
+func TestCommandCodeCompat_M4c_ChunkedPrematureEOFPreservesToolCallIntegrity(t *testing.T) {
+	newHijackedChunkedServer := func(t *testing.T, frames []string) *httptest.Server {
+		t.Helper()
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Drain request body before hijacking so TCP sends a clean FIN rather than RST on Windows.
+			_, _ = io.Copy(io.Discard, r.Body)
+			hijacker, ok := w.(http.Hijacker)
+			require.True(t, ok)
+			conn, bufrw, err := hijacker.Hijack()
+			require.NoError(t, err)
+			var raw strings.Builder
+			raw.WriteString("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
+			for _, frame := range frames {
+				writeRawChunkedSSEFrame(&raw, frame)
+			}
+			// Deliberately omit the terminating 0\r\n\r\n chunk so net/http returns io.ErrUnexpectedEOF.
+			_, _ = bufrw.WriteString(raw.String())
+			_ = bufrw.Flush()
+			if cw, ok := conn.(interface{ CloseWrite() error }); ok {
+				_ = cw.CloseWrite()
+			}
+			_ = conn.Close()
+		}))
+	}
+
+	t.Run("pre-commit responsesToolStream wraps both ErrIncompleteToolCall and io.ErrUnexpectedEOF", func(t *testing.T) {
+		srv := newHijackedChunkedServer(t, []string{
+			`{"id":"chat_chunked_pre","object":"chat.completion.chunk","created":1700000070,"model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"apply_patch","arguments":"{\"input\":\"a"}}]},"finish_reason":null}]}`,
+			`{"id":"chat_chunked_pre","object":"chat.completion.chunk","created":1700000070,"model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"b"}}]},"finish_reason":null}]}`,
+		})
+		defer srv.Close()
+
+		fixture := newOpenAICompatStreamFixture(t, responsestransformer.NewInboundTransformer(), &biz.RetryPolicy{
+			Enabled:                        true,
+			MaxSingleChannelRetries:        0,
+			MaxChannelRetries:              0,
+			StreamFirstEventTimeoutSeconds: 30,
+		}, openAICompatTestChannelSpec{
+			name:     "commandcode-deepseek",
+			baseURL:  srv.URL,
+			settings: &objects.ChannelSettings{PassThroughBody: lo.ToPtr(false)},
+		})
+
+		res, err := fixture.orchestrator.Process(fixture.ctx, buildResponsesToolCompatRequest())
+		require.Nil(t, res.ChatCompletionStream)
+		require.ErrorIs(t, err, transformer.ErrIncompleteToolCall)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+
+		execs, qErr := fixture.client.RequestExecution.Query().All(fixture.ctx)
+		require.NoError(t, qErr)
+		require.Len(t, execs, 1)
+		require.Equal(t, requestexecution.StatusFailed, execs[0].Status)
+		require.Contains(t, execs[0].ErrorMessage, "unfinished Chat tool calls")
+	})
+
+	t.Run("post-commit responsesToolStream emits response.failed with tool_call_integrity", func(t *testing.T) {
+		srv := newHijackedChunkedServer(t, []string{
+			`{"id":"chat_chunked_post","object":"chat.completion.chunk","created":1700000071,"model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"role":"assistant","content":"starting patch"},"finish_reason":null}]}`,
+			`{"id":"chat_chunked_post","object":"chat.completion.chunk","created":1700000071,"model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"apply_patch","arguments":"{\"input\":\"a"}}]},"finish_reason":null}]}`,
+		})
+		defer srv.Close()
+
+		fixture := newOpenAICompatStreamFixture(t, responsestransformer.NewInboundTransformer(), &biz.RetryPolicy{
+			Enabled:                        true,
+			MaxSingleChannelRetries:        0,
+			MaxChannelRetries:              0,
+			StreamFirstEventTimeoutSeconds: 30,
+		}, openAICompatTestChannelSpec{
+			name:     "commandcode-deepseek",
+			baseURL:  srv.URL,
+			settings: &objects.ChannelSettings{PassThroughBody: lo.ToPtr(false)},
+		})
+
+		res, err := fixture.orchestrator.Process(fixture.ctx, buildResponsesToolCompatRequest())
+		require.NoError(t, err)
+		require.NotNil(t, res.ChatCompletionStream)
+		rawEvents, streamErr := streams.All(res.ChatCompletionStream)
+		require.NoError(t, streamErr)
+		require.NoError(t, res.ChatCompletionStream.Close())
+
+		var failed *responsestransformer.Response
+		for _, ev := range decodeResponsesStreamEvents(t, rawEvents) {
+			require.NotEqual(t, responsestransformer.StreamEventTypeResponseCompleted, ev.Type)
+			if ev.Type == responsestransformer.StreamEventTypeResponseFailed {
+				failed = ev.Response
+			}
+		}
+		require.NotNil(t, failed)
+		require.NotNil(t, failed.Error)
+		require.Equal(t, "tool_call_integrity", failed.Error.Code)
+
+		execs, qErr := fixture.client.RequestExecution.Query().All(fixture.ctx)
+		require.NoError(t, qErr)
+		require.Len(t, execs, 1)
+		require.Equal(t, requestexecution.StatusFailed, execs[0].Status)
+	})
+
+	t.Run("post-commit plain function only emits response.failed with tool_call_integrity", func(t *testing.T) {
+		srv := newHijackedChunkedServer(t, []string{
+			`{"id":"chat_chunked_fn","object":"chat.completion.chunk","created":1700000072,"model":"deepseek-v4.1-flash","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_fn_1","type":"function","function":{"name":"read_file","arguments":"{\"path\":"}}]},"finish_reason":null}]}`,
+		})
+		defer srv.Close()
+
+		fixture := newOpenAICompatStreamFixture(t, responsestransformer.NewInboundTransformer(), nil, openAICompatTestChannelSpec{
+			name:     "commandcode-deepseek",
+			baseURL:  srv.URL,
+			settings: &objects.ChannelSettings{PassThroughBody: lo.ToPtr(false)},
+		})
+
+		res, err := fixture.orchestrator.Process(fixture.ctx, buildResponsesPlainFunctionOnlyRequest())
+		require.NoError(t, err)
+		require.NotNil(t, res.ChatCompletionStream)
+		rawEvents, streamErr := streams.All(res.ChatCompletionStream)
+		require.NoError(t, streamErr)
+		require.NoError(t, res.ChatCompletionStream.Close())
+
+		var failed *responsestransformer.Response
+		for _, ev := range decodeResponsesStreamEvents(t, rawEvents) {
+			require.NotEqual(t, responsestransformer.StreamEventTypeOutputItemDone, ev.Type)
+			require.NotEqual(t, responsestransformer.StreamEventTypeResponseCompleted, ev.Type)
+			if ev.Type == responsestransformer.StreamEventTypeResponseFailed {
+				failed = ev.Response
+			}
+		}
+		require.NotNil(t, failed)
+		require.NotNil(t, failed.Error)
+		require.Equal(t, "tool_call_integrity", failed.Error.Code)
+
+		execs, qErr := fixture.client.RequestExecution.Query().All(fixture.ctx)
+		require.NoError(t, qErr)
+		require.Len(t, execs, 1)
+		require.Equal(t, requestexecution.StatusFailed, execs[0].Status)
 	})
 }
 

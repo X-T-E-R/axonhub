@@ -130,13 +130,11 @@ func (s *responsesInboundStream) Next() bool {
 	if s.sourceExhausted || !s.source.Next() {
 		s.sourceExhausted = true
 		if s.err == nil && !s.errorEventEmitted && s.source.Err() == nil && !s.hasFinished {
-			for _, started := range s.toolCallItemStarted {
-				if !started {
-					continue
-				}
+			hasOpenTools := s.hasOpenToolCalls()
+			if hasOpenTools && !s.sawDone {
 				if err := s.emitStreamErrorEvent(fmt.Errorf(
 					"%w: stream ended before tool-call finish",
-					transformer.ErrToolCallIntegrity,
+					transformer.ErrIncompleteToolCall,
 				)); err != nil {
 					s.err = fmt.Errorf("failed to enqueue stream error event: %w", err)
 					return false
@@ -144,6 +142,15 @@ func (s *responsesInboundStream) Next() bool {
 				return s.Next()
 			}
 			if s.sawDone && s.hasResponseCreated {
+				if hasOpenTools {
+					if err := s.validateOpenToolCallsOnDone(); err != nil {
+						if emitErr := s.emitStreamErrorEvent(err); emitErr != nil {
+							s.err = fmt.Errorf("failed to enqueue stream error event: %w", emitErr)
+							return false
+						}
+						return s.Next()
+					}
+				}
 				s.hasFinished = true
 				if err := s.closeCurrentContentPart(); err != nil {
 					s.err = err
@@ -190,6 +197,11 @@ func (s *responsesInboundStream) Next() bool {
 			if errors.Is(sourceErr, context.DeadlineExceeded) {
 				slog.DebugContext(s.ctx, "stream deadline exceeded")
 				return false
+			}
+			if !s.hasFinished && s.hasOpenToolCalls() &&
+				errors.Is(sourceErr, io.ErrUnexpectedEOF) &&
+				!errors.Is(sourceErr, transformer.ErrIncompleteToolCall) {
+				sourceErr = fmt.Errorf("%w: stream ended before tool-call finish: %w", transformer.ErrIncompleteToolCall, sourceErr)
 			}
 			// Emit an error event for upstream failures
 			if err := s.emitStreamErrorEvent(sourceErr); err != nil {
@@ -1049,6 +1061,46 @@ func (s *responsesInboundStream) closeCurrentContentPart() error {
 		return fmt.Errorf("failed to enqueue content_part.done event: %w", err)
 	}
 
+	return nil
+}
+
+func (s *responsesInboundStream) hasOpenToolCalls() bool {
+	for _, started := range s.toolCallItemStarted {
+		if started {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *responsesInboundStream) validateOpenToolCallsOnDone() error {
+	toolCallIndexes := make([]int, 0, len(s.toolCallItemStarted))
+	for idx, started := range s.toolCallItemStarted {
+		if started {
+			toolCallIndexes = append(toolCallIndexes, idx)
+		}
+	}
+	sort.Ints(toolCallIndexes)
+
+	for _, idx := range toolCallIndexes {
+		tc := s.toolCalls[idx]
+		if tc == nil {
+			return fmt.Errorf("%w: missing tool call state at index %d", transformer.ErrIncompleteToolCall, idx)
+		}
+		if tc.ResponseCustomToolCall != nil {
+			if (tc.ID == "" && tc.ResponseCustomToolCall.CallID == "") ||
+				strings.TrimSpace(tc.ResponseCustomToolCall.Name) == "" {
+				return fmt.Errorf("%w: unfinished custom tool call at index %d", transformer.ErrIncompleteToolCall, idx)
+			}
+			continue
+		}
+		if tc.ID == "" {
+			return fmt.Errorf("%w: unfinished function tool call missing id", transformer.ErrIncompleteToolCall)
+		}
+		if err := transformer.ValidateFunctionCall(tc.Function.Name, tc.Function.Arguments); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

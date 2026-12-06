@@ -1,8 +1,10 @@
 package responses
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -579,4 +581,164 @@ func TestInboundTransformer_TransformStream_PlaceholderZeroUsageDefersCompletion
 	require.Equal(t, int64(100), completed.Usage.InputTokens)
 	require.Equal(t, int64(50), completed.Usage.OutputTokens)
 	require.Equal(t, int64(150), completed.Usage.TotalTokens)
+}
+
+func TestInboundTransformer_TransformStream_PlainFunctionToolCallsOnDoneVsEOF(t *testing.T) {
+	trans := NewInboundTransformer()
+
+	makeToolChunk := func(id, name, args string) *llm.Response {
+		return &llm.Response{
+			ID:      "resp_plain_fn",
+			Model:   "deepseek-v4.1-flash",
+			Created: 1700000000,
+			Choices: []llm.Choice{{
+				Index: 0,
+				Delta: &llm.Message{
+					Role: "assistant",
+					ToolCalls: []llm.ToolCall{{
+						Index:    0,
+						ID:       id,
+						Type:     "function",
+						Function: llm.FunctionCall{Name: name, Arguments: args},
+					}},
+				},
+			}},
+		}
+	}
+
+	t.Run("valid complete JSON plus explicit DONE completes cleanly", func(t *testing.T) {
+		stream, err := trans.TransformStream(t.Context(), streams.SliceStream([]*llm.Response{
+			makeToolChunk("call_fn_1", "read_file", `{"path":"README.md"}`),
+			llm.DoneResponse,
+		}))
+		require.NoError(t, err)
+		raw, err := streams.All(stream)
+		require.NoError(t, err)
+
+		var doneItem *Item
+		var completed *Response
+		for _, ev := range raw {
+			var decoded StreamEvent
+			require.NoError(t, json.Unmarshal(ev.Data, &decoded))
+			require.NotEqual(t, StreamEventTypeResponseFailed, decoded.Type)
+			if decoded.Type == StreamEventTypeOutputItemDone && decoded.Item != nil {
+				doneItem = decoded.Item
+			}
+			if decoded.Type == StreamEventTypeResponseCompleted {
+				completed = decoded.Response
+			}
+		}
+		require.NotNil(t, doneItem)
+		require.Equal(t, "function_call", doneItem.Type)
+		require.Equal(t, "call_fn_1", doneItem.CallID)
+		require.Equal(t, "read_file", doneItem.Name)
+		require.JSONEq(t, `{"path":"README.md"}`, doneItem.Arguments)
+		require.NotNil(t, completed)
+		require.Equal(t, "completed", lo.FromPtr(completed.Status))
+	})
+
+	for _, args := range []string{`{"path":`, ``} {
+		t.Run("invalid or empty arguments plus explicit DONE fails closed/"+args, func(t *testing.T) {
+			stream, err := trans.TransformStream(t.Context(), streams.SliceStream([]*llm.Response{
+				makeToolChunk("call_fn_bad", "read_file", args),
+				llm.DoneResponse,
+			}))
+			require.NoError(t, err)
+			raw, err := streams.All(stream)
+			require.NoError(t, err)
+
+			var failed *Response
+			for _, ev := range raw {
+				var decoded StreamEvent
+				require.NoError(t, json.Unmarshal(ev.Data, &decoded))
+				require.NotEqual(t, StreamEventTypeOutputItemDone, decoded.Type)
+				require.NotEqual(t, StreamEventTypeResponseCompleted, decoded.Type)
+				if decoded.Type == StreamEventTypeResponseFailed {
+					failed = decoded.Response
+				}
+			}
+			require.NotNil(t, failed)
+			require.NotNil(t, failed.Error)
+			require.Equal(t, "tool_call_integrity", failed.Error.Code)
+		})
+	}
+
+	t.Run("valid complete JSON plus pure EOF without DONE fails closed", func(t *testing.T) {
+		stream, err := trans.TransformStream(t.Context(), streams.SliceStream([]*llm.Response{
+			makeToolChunk("call_fn_eof", "read_file", `{"path":"README.md"}`),
+		}))
+		require.NoError(t, err)
+		raw, err := streams.All(stream)
+		require.NoError(t, err)
+
+		var failed *Response
+		for _, ev := range raw {
+			var decoded StreamEvent
+			require.NoError(t, json.Unmarshal(ev.Data, &decoded))
+			require.NotEqual(t, StreamEventTypeOutputItemDone, decoded.Type)
+			require.NotEqual(t, StreamEventTypeResponseCompleted, decoded.Type)
+			if decoded.Type == StreamEventTypeResponseFailed {
+				failed = decoded.Response
+			}
+		}
+		require.NotNil(t, failed)
+		require.NotNil(t, failed.Error)
+		require.Equal(t, "tool_call_integrity", failed.Error.Code)
+	})
+
+	t.Run("io.ErrUnexpectedEOF mid-tool-call emits tool_call_integrity while preserving canceled and ResponseError", func(t *testing.T) {
+		stream, err := trans.TransformStream(t.Context(), &errorResponseStream{
+			items: []*llm.Response{makeToolChunk("call_fn_ueof", "read_file", `{"path":`)},
+			err:   io.ErrUnexpectedEOF,
+		})
+		require.NoError(t, err)
+		raw, err := streams.All(stream)
+		require.NoError(t, err)
+		var failed *Response
+		for _, ev := range raw {
+			var decoded StreamEvent
+			require.NoError(t, json.Unmarshal(ev.Data, &decoded))
+			if decoded.Type == StreamEventTypeResponseFailed {
+				failed = decoded.Response
+			}
+		}
+		require.NotNil(t, failed)
+		require.NotNil(t, failed.Error)
+		require.Equal(t, "tool_call_integrity", failed.Error.Code)
+
+		canceledStream, err := trans.TransformStream(t.Context(), &errorResponseStream{
+			items: []*llm.Response{makeToolChunk("call_fn_cancel", "read_file", `{"path":`)},
+			err:   context.Canceled,
+		})
+		require.NoError(t, err)
+		rawCanceled, err := streams.All(canceledStream)
+		require.ErrorIs(t, err, context.Canceled)
+		for _, ev := range rawCanceled {
+			var decoded StreamEvent
+			require.NoError(t, json.Unmarshal(ev.Data, &decoded))
+			require.NotEqual(t, StreamEventTypeResponseFailed, decoded.Type)
+		}
+
+		respErrStream, err := trans.TransformStream(t.Context(), &errorResponseStream{
+			items: []*llm.Response{makeToolChunk("call_fn_resp_err", "read_file", `{"path":`)},
+			err: &llm.ResponseError{
+				StatusCode: 500,
+				Detail:     llm.ErrorDetail{Code: "server_error", Message: "upstream failed"},
+			},
+		})
+		require.NoError(t, err)
+		rawRespErr, err := streams.All(respErrStream)
+		require.NoError(t, err)
+		var respErrFailed *Response
+		for _, ev := range rawRespErr {
+			var decoded StreamEvent
+			require.NoError(t, json.Unmarshal(ev.Data, &decoded))
+			if decoded.Type == StreamEventTypeResponseFailed {
+				respErrFailed = decoded.Response
+			}
+		}
+		require.NotNil(t, respErrFailed)
+		require.NotNil(t, respErrFailed.Error)
+		require.Equal(t, "server_error", respErrFailed.Error.Code)
+	})
 }

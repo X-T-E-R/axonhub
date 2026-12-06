@@ -1,7 +1,10 @@
 package openai
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"testing"
 
 	"github.com/samber/lo"
@@ -322,6 +325,95 @@ func TestMergeOpenAIToolCallDelta_RepeatedFullNameAndPrefixAndFragments(t *testi
 			require.Equal(t, tc.wantName, state.accumulated.Function.Name)
 			require.Equal(t, tc.wantName, streamedName)
 			require.Equal(t, tc.wantArgs, state.accumulated.Function.Arguments)
+		})
+	}
+}
+
+type stubErrLLMStream struct {
+	chunks []*llm.Response
+	idx    int
+	err    error
+}
+
+func (s *stubErrLLMStream) Next() bool {
+	if s.idx >= len(s.chunks) {
+		return false
+	}
+	s.idx++
+	return true
+}
+
+func (s *stubErrLLMStream) Current() *llm.Response {
+	if s.idx == 0 || s.idx > len(s.chunks) {
+		return nil
+	}
+	return s.chunks[s.idx-1]
+}
+
+func (s *stubErrLLMStream) Err() error {
+	if s.idx >= len(s.chunks) {
+		return s.err
+	}
+	return nil
+}
+
+func (s *stubErrLLMStream) Close() error { return nil }
+
+func TestResponsesToolStream_UnexpectedEOFWrapsToolCallIntegrityAndPreservesOtherErrors(t *testing.T) {
+	bindings := responsesToolBindings{"apply_patch": {Name: "apply_patch", Custom: true}}
+	pendingChunk := func() *llm.Response {
+		return &llm.Response{
+			ID: "chat_ueof",
+			Choices: []llm.Choice{{
+				Index: 0,
+				Delta: &llm.Message{
+					ToolCalls: []llm.ToolCall{{
+						Index:    0,
+						ID:       "call_1",
+						Type:     "function",
+						Function: llm.FunctionCall{Name: "apply_patch", Arguments: `{"input":"partial`},
+					}},
+				},
+			}},
+		}
+	}
+
+	t.Run("wrapped io.ErrUnexpectedEOF satisfies both ErrIncompleteToolCall and io.ErrUnexpectedEOF", func(t *testing.T) {
+		src := &stubErrLLMStream{
+			chunks: []*llm.Response{pendingChunk()},
+			err:    fmt.Errorf("read sse: %w", io.ErrUnexpectedEOF),
+		}
+		s := restoreResponsesToolStream(src, bindings)
+		_, err := streams.All(s)
+		require.ErrorIs(t, err, transformer.ErrIncompleteToolCall)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	})
+
+	preservedCases := []struct {
+		name string
+		err  error
+	}{
+		{name: "context.Canceled", err: context.Canceled},
+		{name: "context.DeadlineExceeded", err: context.DeadlineExceeded},
+		{
+			name: "structured llm.ResponseError",
+			err: &llm.ResponseError{
+				StatusCode: 500,
+				Detail:     llm.ErrorDetail{Code: "server_error", Message: "upstream failed"},
+			},
+		},
+	}
+
+	for _, tc := range preservedCases {
+		t.Run("preserves "+tc.name, func(t *testing.T) {
+			src := &stubErrLLMStream{
+				chunks: []*llm.Response{pendingChunk()},
+				err:    tc.err,
+			}
+			s := restoreResponsesToolStream(src, bindings)
+			_, err := streams.All(s)
+			require.ErrorIs(t, err, tc.err)
+			require.NotErrorIs(t, err, transformer.ErrIncompleteToolCall)
 		})
 	}
 }
