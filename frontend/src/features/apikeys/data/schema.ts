@@ -1,6 +1,32 @@
 import { z } from 'zod';
 import { pageInfoSchema } from '@/gql/pagination';
 import { userSchema } from '@/features/users/data/schema';
+import {
+  apiKeyModelQuotaSchema,
+  apiKeyModelQuotaUsageSchema,
+  apiKeyQuotaSchema,
+  apiKeyQuotaUsageSchema,
+  apiKeyQuotaWindowSchema,
+  validateModelQuotasSuperRefine,
+  type ApiKeyModelQuota,
+  type ApiKeyModelQuotaUsage,
+  type ApiKeyQuota,
+  type ApiKeyQuotaUsage,
+  type ApiKeyQuotaWindow,
+} from '@/features/apikeys/data/model-quota-schema';
+
+export {
+  apiKeyModelQuotaSchema,
+  apiKeyModelQuotaUsageSchema,
+  apiKeyQuotaSchema,
+  apiKeyQuotaUsageSchema,
+  apiKeyQuotaWindowSchema,
+  type ApiKeyModelQuota,
+  type ApiKeyModelQuotaUsage,
+  type ApiKeyQuota,
+  type ApiKeyQuotaUsage,
+  type ApiKeyQuotaWindow,
+};
 
 // API Key Type
 export const apiKeyTypeSchema = z.enum(['user', 'service_account', 'noauth', 'personal']);
@@ -53,30 +79,8 @@ export const apiKeySchema = z.object({
             channelTagsMatchMode: channelTagsMatchModeFieldSchema,
             modelIDs: z.array(z.string()).optional().nullable(),
             loadBalanceStrategy: z.string().optional().nullable(),
-            quota: z
-              .object({
-                requests: z.number().optional().nullable(),
-                totalTokens: z.number().optional().nullable(),
-                cost: z.number().optional().nullable(),
-                period: z.object({
-                  type: z.enum(['all_time', 'past_duration', 'calendar_duration']),
-                  pastDuration: z
-                    .object({
-                      value: z.number(),
-                      unit: z.enum(['minute', 'hour', 'day']),
-                    })
-                    .optional()
-                    .nullable(),
-                  calendarDuration: z
-                    .object({
-                      unit: z.enum(['day', 'month']),
-                    })
-                    .optional()
-                    .nullable(),
-                }),
-              })
-              .optional()
-              .nullable(),
+            quota: apiKeyQuotaSchema.optional().nullable(),
+            modelQuotas: z.array(apiKeyModelQuotaSchema).optional().nullable(),
           })
         )
         .nullable(),
@@ -157,30 +161,8 @@ export const apiKeyProfileSchema = z.object({
   channelTagsMatchMode: channelTagsMatchModeFieldSchema,
   modelIDs: z.array(z.string()).optional().nullable(),
   loadBalanceStrategy: z.string().optional().nullable(),
-  quota: z
-    .object({
-      requests: z.number().optional().nullable(),
-      totalTokens: z.number().optional().nullable(),
-      cost: z.number().optional().nullable(),
-      period: z.object({
-        type: z.enum(['all_time', 'past_duration', 'calendar_duration']),
-        pastDuration: z
-          .object({
-            value: z.number().int().positive(),
-            unit: z.enum(['minute', 'hour', 'day']),
-          })
-          .optional()
-          .nullable(),
-        calendarDuration: z
-          .object({
-            unit: z.enum(['day', 'month']),
-          })
-          .optional()
-          .nullable(),
-      }),
-    })
-    .optional()
-    .nullable(),
+  quota: apiKeyQuotaSchema.optional().nullable(),
+  modelQuotas: z.array(apiKeyModelQuotaSchema).optional().nullable(),
 });
 export type ApiKeyProfile = z.infer<typeof apiKeyProfileSchema>;
 
@@ -240,30 +222,8 @@ export const updateApiKeyProfilesInputSchemaFactory = (t: (key: string) => strin
             channelTagsMatchMode: channelTagsMatchModeFieldSchema,
             modelIDs: z.array(z.string()).optional().nullable(),
             loadBalanceStrategy: z.string().optional().nullable(),
-            quota: z
-              .object({
-                requests: z.number().int().positive().optional().nullable(),
-                totalTokens: z.number().int().positive().optional().nullable(),
-                cost: z.number().optional().nullable(),
-                period: z.object({
-                  type: z.enum(['all_time', 'past_duration', 'calendar_duration']),
-                  pastDuration: z
-                    .object({
-                      value: z.number().int().positive(),
-                      unit: z.enum(['minute', 'hour', 'day']),
-                    })
-                    .optional()
-                    .nullable(),
-                  calendarDuration: z
-                    .object({
-                      unit: z.enum(['day', 'month']),
-                    })
-                    .optional()
-                    .nullable(),
-                }),
-              })
-              .optional()
-              .nullable(),
+            quota: apiKeyQuotaSchema.optional().nullable(),
+            modelQuotas: z.array(apiKeyModelQuotaSchema).optional().nullable(),
           })
         )
         .min(1, t('apikeys.validation.atLeastOneProfile')),
@@ -285,34 +245,28 @@ export const updateApiKeyProfilesInputSchemaFactory = (t: (key: string) => strin
     .superRefine((data, ctx) => {
       data.profiles.forEach((profile, index) => {
         const quota = profile.quota;
-        if (!quota) {
-          return;
-        }
+        if (quota) {
+          const requests = quota.requests ?? undefined;
+          const totalTokens = quota.totalTokens ?? undefined;
+          const cost = quota.cost ?? undefined;
 
-        const requests = quota.requests ?? undefined;
-        const totalTokens = quota.totalTokens ?? undefined;
-        const cost = quota.cost ?? undefined;
+          if (requests == null && totalTokens == null && cost == null) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: t('apikeys.validation.quotaAtLeastOneLimit'),
+              path: ['profiles', index, 'quota'],
+            });
+          }
 
-        if (requests == null && totalTokens == null && cost == null) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: t('apikeys.validation.quotaAtLeastOneLimit'),
-            path: ['profiles', index, 'quota'],
-          });
-        }
-
-        if (quota.period.type === 'past_duration') {
-          if (!quota.period.pastDuration) {
+          if (quota.period.type === 'past_duration' && !quota.period.pastDuration) {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
               message: t('apikeys.validation.quotaPastDurationRequired'),
               path: ['profiles', index, 'quota', 'period', 'pastDuration'],
             });
           }
-        }
 
-        if (quota.period.type === 'calendar_duration') {
-          if (!quota.period.calendarDuration) {
+          if (quota.period.type === 'calendar_duration' && !quota.period.calendarDuration) {
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
               message: t('apikeys.validation.quotaCalendarDurationRequired'),
@@ -320,6 +274,8 @@ export const updateApiKeyProfilesInputSchemaFactory = (t: (key: string) => strin
             });
           }
         }
+
+        validateModelQuotasSuperRefine(profile.modelQuotas, ['profiles', index, 'modelQuotas'], ctx, t, true);
       });
     });
 
@@ -340,53 +296,19 @@ export const updateApiKeyProfilesInputSchema = z.object({
       channelTagsMatchMode: channelTagsMatchModeFieldSchema,
       modelIDs: z.array(z.string()).optional().nullable(),
       loadBalanceStrategy: z.string().optional().nullable(),
-      quota: z
-        .object({
-          requests: z.number().int().positive().optional().nullable(),
-          totalTokens: z.number().optional().nullable(),
-          cost: z.number().optional().nullable(),
-          period: z.object({
-            type: z.enum(['all_time', 'past_duration', 'calendar_duration']),
-            pastDuration: z
-              .object({
-                value: z.number(),
-                unit: z.enum(['minute', 'hour', 'day']),
-              })
-              .optional()
-              .nullable(),
-            calendarDuration: z
-              .object({
-                unit: z.enum(['day', 'month']),
-              })
-              .optional()
-              .nullable(),
-          }),
-        })
-        .optional()
-        .nullable(),
+      quota: apiKeyQuotaSchema.optional().nullable(),
+      modelQuotas: z.array(apiKeyModelQuotaSchema).optional().nullable(),
     })
   ),
 });
 export type UpdateApiKeyProfilesInput = z.infer<typeof updateApiKeyProfilesInputSchema>;
-
-export const apiKeyQuotaWindowSchema = z.object({
-  start: z.coerce.date().optional().nullable(),
-  end: z.coerce.date().optional().nullable(),
-});
-export type ApiKeyQuotaWindow = z.infer<typeof apiKeyQuotaWindowSchema>;
-
-export const apiKeyQuotaUsageSchema = z.object({
-  requestCount: z.number(),
-  totalTokens: z.number(),
-  totalCost: z.coerce.number(),
-});
-export type ApiKeyQuotaUsage = z.infer<typeof apiKeyQuotaUsageSchema>;
 
 export const apiKeyProfileQuotaUsageSchema = z.object({
   profileName: z.string(),
   quota: apiKeyProfileSchema.shape.quota,
   window: apiKeyQuotaWindowSchema,
   usage: apiKeyQuotaUsageSchema,
+  modelQuotas: z.array(apiKeyModelQuotaUsageSchema).optional().default([]),
 });
 export type ApiKeyProfileQuotaUsage = z.infer<typeof apiKeyProfileQuotaUsageSchema>;
 

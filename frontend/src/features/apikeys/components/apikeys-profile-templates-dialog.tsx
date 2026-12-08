@@ -44,6 +44,7 @@ function TemplateItem({
   const locale = i18n.language?.startsWith('zh') ? zhCN : enUS;
   const createdDate = format(new Date(template.createdAt), 'PP', { locale });
   const mappingCount = template.profile?.modelMappings?.length ?? 0;
+  const modelQuotaCount = template.profile?.modelQuotas?.length ?? 0;
 
   return (
     <div className='hover:bg-muted/50 flex items-start gap-3 rounded-md px-3 py-2.5 transition-colors'>
@@ -54,6 +55,7 @@ function TemplateItem({
         <div className='text-muted-foreground/70 mt-1 flex items-center gap-3 text-[11px]'>
           <span>{template.profile?.name}</span>
           {mappingCount > 0 && <span>{t('apikeys.profileTemplates.mappingCount', { count: mappingCount })}</span>}
+          {modelQuotaCount > 0 && <span>{t('apikeys.profileTemplates.modelQuotaCount', { count: modelQuotaCount })}</span>}
           <span>{createdDate}</span>
         </div>
       </div>

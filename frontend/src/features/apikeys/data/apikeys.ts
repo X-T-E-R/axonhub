@@ -6,9 +6,16 @@ import { toast } from 'sonner';
 import { useSelectedProjectId } from '@/stores/projectStore';
 import { useErrorHandler } from '@/hooks/use-error-handler';
 import { useRequestPermissions } from '../../../hooks/useRequestPermissions';
+import {
+  APIKEY_MODEL_QUOTA_FIELDS,
+  APIKEY_MODEL_QUOTA_USAGE_FIELDS,
+  APIKEY_QUOTA_FIELDS,
+  sanitizeModelQuotasForSubmit,
+} from './model-quota-schema';
 import type {
   ApiKey,
   ApiKeyConnection,
+  ApiKeyModelQuotaUsage,
   ApiKeyProfileQuotaUsage,
   ApiKeyProfileTemplate,
   ApiKeyTokenUsageStats,
@@ -18,7 +25,14 @@ import type {
   UpdateApiKeyProfileTemplateInput,
   UpdateApiKeyProfilesInput,
 } from './schema';
-import { apiKeyConnectionSchema, apiKeyProfileQuotaUsageSchema, apiKeyProfileTemplateSchema, apiKeySchema, apiKeyTokenUsageStatsSchema } from './schema';
+import {
+  apiKeyConnectionSchema,
+  apiKeyModelQuotaUsageSchema,
+  apiKeyProfileQuotaUsageSchema,
+  apiKeyProfileTemplateSchema,
+  apiKeySchema,
+  apiKeyTokenUsageStatsSchema,
+} from './schema';
 
 const NOAUTH_API_KEY_TYPE = 'noauth';
 
@@ -98,14 +112,10 @@ function buildApiKeyQuery(permissions: { canViewUsers: boolean }) {
             modelIDs
             loadBalanceStrategy
             quota {
-              requests
-              totalTokens
-              cost
-              period {
-                type
-                pastDuration { value unit }
-                calendarDuration { unit }
-              }
+              ${APIKEY_QUOTA_FIELDS}
+            }
+            modelQuotas {
+              ${APIKEY_MODEL_QUOTA_FIELDS}
             }
           }
         }
@@ -200,14 +210,10 @@ const UPDATE_APIKEY_PROFILES_MUTATION = `
           modelIDs
           loadBalanceStrategy
           quota {
-            requests
-            totalTokens
-            cost
-            period {
-              type
-              pastDuration { value unit }
-              calendarDuration { unit }
-            }
+            ${APIKEY_QUOTA_FIELDS}
+          }
+          modelQuotas {
+            ${APIKEY_MODEL_QUOTA_FIELDS}
           }
         }
       }
@@ -255,17 +261,21 @@ const APIKEY_QUOTA_USAGES_QUERY = `
     apiKeyQuotaUsages(apiKeyId: $apiKeyId) {
       profileName
       quota {
-        requests
-        totalTokens
-        cost
-        period {
-          type
-          pastDuration { value unit }
-          calendarDuration { unit }
-        }
+        ${APIKEY_QUOTA_FIELDS}
       }
       window { start end }
       usage { requestCount totalTokens totalCost }
+      modelQuotas {
+        ${APIKEY_MODEL_QUOTA_USAGE_FIELDS}
+      }
+    }
+  }
+`;
+
+const APIKEY_MODEL_QUOTA_USAGES_QUERY = `
+  query APIKeyModelQuotaUsages($apiKeyId: ID!) {
+    apiKeyModelQuotaUsages(apiKeyId: $apiKeyId) {
+      ${APIKEY_MODEL_QUOTA_USAGE_FIELDS}
     }
   }
 `;
@@ -309,14 +319,10 @@ const APIKEY_PROFILE_TEMPLATES_QUERY = `
             modelIDs
             loadBalanceStrategy
             quota {
-              requests
-              totalTokens
-              cost
-              period {
-                type
-                pastDuration { value unit }
-                calendarDuration { unit }
-              }
+              ${APIKEY_QUOTA_FIELDS}
+            }
+            modelQuotas {
+              ${APIKEY_MODEL_QUOTA_FIELDS}
             }
           }
           project { id name }
@@ -383,14 +389,10 @@ const LOAD_APIKEY_PROFILE_TEMPLATE_MUTATION = `
           modelIDs
           loadBalanceStrategy
           quota {
-            requests
-            totalTokens
-            cost
-            period {
-              type
-              pastDuration { value unit }
-              calendarDuration { unit }
-            }
+            ${APIKEY_QUOTA_FIELDS}
+          }
+          modelQuotas {
+            ${APIKEY_MODEL_QUOTA_FIELDS}
           }
         }
       }
@@ -490,6 +492,38 @@ export function useApiKeyQuotaUsages(
           headers
         );
         return apiKeyProfileQuotaUsageSchema.array().parse(data.apiKeyQuotaUsages);
+      } catch (error) {
+        handleError(error, t('common.errors.internalServerError'));
+        throw error;
+      }
+    },
+    enabled: !!apiKeyId && (options?.enabled ?? true),
+    refetchInterval: options?.refetchInterval,
+  });
+}
+
+export function useApiKeyModelQuotaUsages(
+  apiKeyId: string,
+  options?: {
+    enabled?: boolean;
+    refetchInterval?: number;
+  }
+) {
+  const { t } = useTranslation();
+  const { handleError } = useErrorHandler();
+  const selectedProjectId = useSelectedProjectId();
+
+  return useQuery({
+    queryKey: ['apiKeyModelQuotaUsages', apiKeyId, selectedProjectId],
+    queryFn: async () => {
+      try {
+        const headers = selectedProjectId ? { 'X-Project-ID': selectedProjectId } : undefined;
+        const data = await graphqlRequest<{ apiKeyModelQuotaUsages: ApiKeyModelQuotaUsage[] }>(
+          APIKEY_MODEL_QUOTA_USAGES_QUERY,
+          { apiKeyId },
+          headers
+        );
+        return apiKeyModelQuotaUsageSchema.array().parse(data.apiKeyModelQuotaUsages);
       } catch (error) {
         handleError(error, t('common.errors.internalServerError'));
         throw error;
@@ -623,11 +657,24 @@ export function useUpdateApiKeyProfiles() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateApiKeyProfilesInput }) => {
       const headers = selectedProjectId ? { 'X-Project-ID': selectedProjectId } : undefined;
-      return graphqlRequest<{ updateAPIKeyProfiles: ApiKey }>(UPDATE_APIKEY_PROFILES_MUTATION, { id, input }, headers);
+      const sanitizedInput: UpdateApiKeyProfilesInput = {
+        ...input,
+        profiles: input.profiles.map((p) => ({
+          ...p,
+          modelQuotas: sanitizeModelQuotasForSubmit(p.modelQuotas, true),
+        })),
+      };
+      return graphqlRequest<{ updateAPIKeyProfiles: ApiKey }>(
+        UPDATE_APIKEY_PROFILES_MUTATION,
+        { id, input: sanitizedInput },
+        headers
+      );
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['apiKeys'] });
       queryClient.invalidateQueries({ queryKey: ['apiKey', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['apiKeyQuotaUsages', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['apiKeyModelQuotaUsages', variables.id] });
       toast.success(t('apikeys.messages.profilesUpdateSuccess'));
     },
     onError: () => {
@@ -761,7 +808,14 @@ export function useCreateApiKeyProfileTemplate() {
       };
       return graphqlRequest<{ createApiKeyProfileTemplate: ApiKeyProfileTemplate }>(
         CREATE_APIKEY_PROFILE_TEMPLATE_MUTATION,
-        { input: inputFields, profile: { ...profile, name: input.name } },
+        {
+          input: inputFields,
+          profile: {
+            ...profile,
+            name: input.name,
+            modelQuotas: sanitizeModelQuotasForSubmit(profile.modelQuotas, true),
+          },
+        },
         headers
       );
     },
@@ -780,7 +834,11 @@ export function useUpdateApiKeyProfileTemplate() {
       const headers = selectedProjectId ? { 'X-Project-ID': selectedProjectId } : undefined;
       const { profile, ...inputFields } = input;
       const resolvedProfile = profile
-        ? { ...profile, name: input.name ?? profile.name }
+        ? {
+            ...profile,
+            name: input.name ?? profile.name,
+            modelQuotas: sanitizeModelQuotasForSubmit(profile.modelQuotas, true),
+          }
         : undefined;
       return graphqlRequest<{ updateApiKeyProfileTemplate: ApiKeyProfileTemplate }>(
         UPDATE_APIKEY_PROFILE_TEMPLATE_MUTATION,

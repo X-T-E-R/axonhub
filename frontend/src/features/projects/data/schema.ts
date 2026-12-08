@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { pageInfoSchema } from '@/gql/pagination';
+import {
+  apiKeyModelQuotaSchema,
+  validateModelQuotasSuperRefine,
+} from '@/features/apikeys/data/model-quota-schema';
 
 export const channelTagsMatchModeSchema = z.enum(['any', 'all', 'none']);
 export type ChannelTagsMatchMode = z.infer<typeof channelTagsMatchModeSchema>;
@@ -11,6 +15,7 @@ export const projectProfileSchema = z.object({
   channelIDs: z.array(z.number()).optional().nullable(),
   channelTags: z.array(z.string()).optional().nullable(),
   channelTagsMatchMode: channelTagsMatchModeSchema.optional().nullable(),
+  modelQuotas: z.array(apiKeyModelQuotaSchema).optional().nullable(),
 });
 export type ProjectProfile = z.infer<typeof projectProfileSchema>;
 
@@ -91,6 +96,7 @@ export const updateProjectProfilesInputSchemaFactory = (t: (key: string) => stri
             channelIDs: z.array(z.number()).optional().nullable(),
             channelTags: z.array(z.string()).optional().nullable(),
             channelTagsMatchMode: channelTagsMatchModeSchema.optional().nullable(),
+            modelQuotas: z.array(apiKeyModelQuotaSchema).optional().nullable(),
           })
         )
         .min(1, t('projects.profiles.validation.atLeastOneProfile')),
@@ -108,5 +114,10 @@ export const updateProjectProfilesInputSchemaFactory = (t: (key: string) => stri
         return new Set(names).size === names.length;
       },
       { message: 'Profile names must be unique', path: ['profiles'] }
-    );
+    )
+    .superRefine((data, ctx) => {
+      data.profiles.forEach((profile, index) => {
+        validateModelQuotasSuperRefine(profile.modelQuotas, ['profiles', index, 'modelQuotas'], ctx, t, false);
+      });
+    });
 export type UpdateProjectProfilesInput = z.infer<ReturnType<typeof updateProjectProfilesInputSchemaFactory>>;

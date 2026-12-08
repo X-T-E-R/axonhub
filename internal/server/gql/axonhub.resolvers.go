@@ -25,6 +25,15 @@ import (
 	"github.com/samber/lo"
 )
 
+// Mode is the resolver for the mode field.
+func (r *aPIKeyModelQuotaResolver) Mode(ctx context.Context, obj *objects.APIKeyModelQuota) (*objects.APIKeyQuotaMode, error) {
+	if obj == nil {
+		return nil, nil
+	}
+	mode := obj.Mode.OrDefault()
+	return &mode, nil
+}
+
 // ExecutionMachine is the resolver for the executionMachine field.
 func (r *channelResolver) ExecutionMachine(ctx context.Context, obj *ent.Channel) (*string, error) {
 	return r.channelService.ExecutionMachine(ctx, obj.ID)
@@ -1057,6 +1066,32 @@ func (r *queryResolver) APIKeyQuotaUsages(ctx context.Context, apiKeyID objects.
 
 	result := make([]*APIKeyProfileQuotaUsage, 0, len(usages))
 	for _, u := range usages {
+		modelQuotas := make([]*APIKeyModelQuotaUsage, 0, len(u.ModelQuotas))
+		for _, mq := range u.ModelQuotas {
+			excludedModelIDs := mq.ExcludedModelIDs
+			if excludedModelIDs == nil {
+				excludedModelIDs = []string{}
+			}
+			modelQuotas = append(modelQuotas, &APIKeyModelQuotaUsage{
+				Source:           mq.Source,
+				ProfileName:      mq.ProfileName,
+				Label:            mq.Label,
+				Mode:             mq.Mode,
+				ModelIDs:         mq.ModelIDs,
+				ExcludedModelIDs: excludedModelIDs,
+				Quota:            mq.Quota,
+				Window: &APIKeyQuotaWindow{
+					Start: mq.Window.Start,
+					End:   mq.Window.End,
+				},
+				Usage: &APIKeyQuotaUsage{
+					RequestCount: int(mq.Usage.RequestCount),
+					TotalTokens:  int(mq.Usage.TotalTokens),
+					TotalCost:    mq.Usage.TotalCost,
+				},
+				BoostExpiresAt: mq.BoostExpiresAt,
+			})
+		}
 		result = append(result, &APIKeyProfileQuotaUsage{
 			ProfileName: u.ProfileName,
 			Quota:       u.Quota,
@@ -1069,6 +1104,49 @@ func (r *queryResolver) APIKeyQuotaUsages(ctx context.Context, apiKeyID objects.
 				TotalTokens:  int(u.Usage.TotalTokens),
 				TotalCost:    u.Usage.TotalCost,
 			},
+			ModelQuotas: modelQuotas,
+		})
+	}
+
+	return result, nil
+}
+
+// APIKeyModelQuotaUsages is the resolver for the apiKeyModelQuotaUsages field.
+func (r *queryResolver) APIKeyModelQuotaUsages(ctx context.Context, apiKeyID objects.GUID) ([]*APIKeyModelQuotaUsage, error) {
+	apiKey, err := r.client.APIKey.Get(ctx, apiKeyID.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get api key: %w", err)
+	}
+
+	usages, err := r.quotaService.EffectiveModelQuotaUsages(ctx, apiKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get api key model quota usage: %w", err)
+	}
+
+	result := make([]*APIKeyModelQuotaUsage, 0, len(usages))
+	for _, mq := range usages {
+		excludedModelIDs := mq.ExcludedModelIDs
+		if excludedModelIDs == nil {
+			excludedModelIDs = []string{}
+		}
+		result = append(result, &APIKeyModelQuotaUsage{
+			Source:           mq.Source,
+			ProfileName:      mq.ProfileName,
+			Label:            mq.Label,
+			Mode:             mq.Mode,
+			ModelIDs:         mq.ModelIDs,
+			ExcludedModelIDs: excludedModelIDs,
+			Quota:            mq.Quota,
+			Window: &APIKeyQuotaWindow{
+				Start: mq.Window.Start,
+				End:   mq.Window.End,
+			},
+			Usage: &APIKeyQuotaUsage{
+				RequestCount: int(mq.Usage.RequestCount),
+				TotalTokens:  int(mq.Usage.TotalTokens),
+				TotalCost:    mq.Usage.TotalCost,
+			},
+			BoostExpiresAt: mq.BoostExpiresAt,
 		})
 	}
 
@@ -1227,6 +1305,9 @@ func (r *channelKeyMetadataInputResolver) Balance(ctx context.Context, obj *obje
 	return unmarshalChannelKeyBalance(data, &obj.Balance)
 }
 
+// APIKeyModelQuota returns APIKeyModelQuotaResolver implementation.
+func (r *Resolver) APIKeyModelQuota() APIKeyModelQuotaResolver { return &aPIKeyModelQuotaResolver{r} }
+
 // ChannelAPIKeyInventoryItem returns ChannelAPIKeyInventoryItemResolver implementation.
 func (r *Resolver) ChannelAPIKeyInventoryItem() ChannelAPIKeyInventoryItemResolver {
 	return &channelAPIKeyInventoryItemResolver{r}
@@ -1292,6 +1373,7 @@ func (r *Resolver) ChannelKeyMetadataInput() ChannelKeyMetadataInputResolver {
 	return &channelKeyMetadataInputResolver{r}
 }
 
+type aPIKeyModelQuotaResolver struct{ *Resolver }
 type channelAPIKeyInventoryItemResolver struct{ *Resolver }
 type channelArchivedAPIKeyResolver struct{ *Resolver }
 type channelBalanceProbeResolver struct{ *Resolver }

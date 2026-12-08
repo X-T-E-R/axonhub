@@ -13,6 +13,15 @@ import (
 	"github.com/looplj/axonhub/internal/objects"
 )
 
+// Mode is the resolver for the mode field.
+func (r *aPIKeyModelQuotaResolver) Mode(ctx context.Context, obj *objects.APIKeyModelQuota) (*objects.APIKeyQuotaMode, error) {
+	if obj == nil {
+		return nil, nil
+	}
+	mode := obj.Mode.OrDefault()
+	return &mode, nil
+}
+
 // CreateLLMAPIKey is the resolver for the createLLMAPIKey field.
 func (r *mutationResolver) CreateLLMAPIKey(ctx context.Context, name string) (*APIKey, error) {
 	ownerKey, ok := contexts.GetAPIKey(ctx)
@@ -105,6 +114,32 @@ func (r *queryResolver) APIKeyQuotaUsages(ctx context.Context, apiKeyID *objects
 
 	out := make([]*APIKeyProfileQuotaUsage, 0, len(usages))
 	for _, u := range usages {
+		modelQuotas := make([]*APIKeyModelQuotaUsage, 0, len(u.ModelQuotas))
+		for _, mq := range u.ModelQuotas {
+			excludedModelIDs := mq.ExcludedModelIDs
+			if excludedModelIDs == nil {
+				excludedModelIDs = []string{}
+			}
+			modelQuotas = append(modelQuotas, &APIKeyModelQuotaUsage{
+				Source:           mq.Source,
+				ProfileName:      mq.ProfileName,
+				Label:            mq.Label,
+				Mode:             mq.Mode,
+				ModelIDs:         mq.ModelIDs,
+				ExcludedModelIDs: excludedModelIDs,
+				Quota:            mq.Quota,
+				Window: &APIKeyQuotaWindow{
+					Start: mq.Window.Start,
+					End:   mq.Window.End,
+				},
+				Usage: &APIKeyQuotaUsage{
+					RequestCount: int(mq.Usage.RequestCount),
+					TotalTokens:  int(mq.Usage.TotalTokens),
+					TotalCost:    mq.Usage.TotalCost,
+				},
+				BoostExpiresAt: mq.BoostExpiresAt,
+			})
+		}
 		out = append(out, &APIKeyProfileQuotaUsage{
 			ProfileName: u.ProfileName,
 			Quota:       u.Quota,
@@ -117,11 +152,57 @@ func (r *queryResolver) APIKeyQuotaUsages(ctx context.Context, apiKeyID *objects
 				TotalTokens:  int(u.Usage.TotalTokens),
 				TotalCost:    u.Usage.TotalCost,
 			},
+			ModelQuotas: modelQuotas,
 		})
 	}
 
 	return out, nil
 }
+
+// APIKeyModelQuotaUsages is the resolver for the apiKeyModelQuotaUsages field.
+func (r *queryResolver) APIKeyModelQuotaUsages(ctx context.Context, apiKeyID *objects.GUID, key *string, name *string) ([]*APIKeyModelQuotaUsage, error) {
+	apiKey, err := r.resolveAPIKey(ctx, apiKeyID, key, name)
+	if err != nil {
+		return nil, err
+	}
+
+	usages, err := r.quotaService.EffectiveModelQuotaUsages(ctx, apiKey)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]*APIKeyModelQuotaUsage, 0, len(usages))
+	for _, mq := range usages {
+		excludedModelIDs := mq.ExcludedModelIDs
+		if excludedModelIDs == nil {
+			excludedModelIDs = []string{}
+		}
+		out = append(out, &APIKeyModelQuotaUsage{
+			Source:           mq.Source,
+			ProfileName:      mq.ProfileName,
+			Label:            mq.Label,
+			Mode:             mq.Mode,
+			ModelIDs:         mq.ModelIDs,
+			ExcludedModelIDs: excludedModelIDs,
+			Quota:            mq.Quota,
+			Window: &APIKeyQuotaWindow{
+				Start: mq.Window.Start,
+				End:   mq.Window.End,
+			},
+			Usage: &APIKeyQuotaUsage{
+				RequestCount: int(mq.Usage.RequestCount),
+				TotalTokens:  int(mq.Usage.TotalTokens),
+				TotalCost:    mq.Usage.TotalCost,
+			},
+			BoostExpiresAt: mq.BoostExpiresAt,
+		})
+	}
+
+	return out, nil
+}
+
+// APIKeyModelQuota returns APIKeyModelQuotaResolver implementation.
+func (r *Resolver) APIKeyModelQuota() APIKeyModelQuotaResolver { return &aPIKeyModelQuotaResolver{r} }
 
 // Mutation returns MutationResolver implementation.
 func (r *Resolver) Mutation() MutationResolver { return &mutationResolver{r} }
@@ -129,5 +210,6 @@ func (r *Resolver) Mutation() MutationResolver { return &mutationResolver{r} }
 // Query returns QueryResolver implementation.
 func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
 
+type aPIKeyModelQuotaResolver struct{ *Resolver }
 type mutationResolver struct{ *Resolver }
 type queryResolver struct{ *Resolver }

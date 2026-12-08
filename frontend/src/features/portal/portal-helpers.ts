@@ -2,11 +2,14 @@ import type {
   KikiLatestRelease,
   PortalDownloadLink,
   PortalModel,
+  PortalPersonalModelQuota,
   PortalQuotaWindow,
   PortalSeriesQuota,
   PortalSkillItem,
 } from './data';
 import type { ChannelQuotaWindow } from '@/features/channels/data/schema';
+import { formatRelativeReset, localeForQuotaLanguage } from '@/lib/quota-format';
+import type { TFunction } from 'i18next';
 
 export interface ResolvedPortalDownload extends PortalDownloadLink {
   isPrimary: boolean;
@@ -870,4 +873,356 @@ export function annotatePortalSeries(
 
     return item;
   });
+}
+
+function matchWildcardChars(pattern: string[], text: string[]): boolean {
+  let pi = 0;
+  let ti = 0;
+  let starIdx = -1;
+  let matchIdx = 0;
+
+  while (ti < text.length) {
+    if (pi < pattern.length && (pattern[pi] === '?' || pattern[pi] === text[ti])) {
+      pi += 1;
+      ti += 1;
+    } else if (pi < pattern.length && pattern[pi] === '*') {
+      starIdx = pi;
+      matchIdx = ti;
+      pi += 1;
+    } else if (starIdx !== -1) {
+      pi = starIdx + 1;
+      matchIdx += 1;
+      ti = matchIdx;
+    } else {
+      return false;
+    }
+  }
+
+  while (pi < pattern.length && pattern[pi] === '*') {
+    pi += 1;
+  }
+  return pi === pattern.length;
+}
+
+function escapeRegexChar(ch: string): string {
+  return ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function escapeCharClassChar(ch: string): string {
+  return ch.replace(/[\]\\^-]/g, '\\$&');
+}
+
+/**
+ * Mirrors Go `path.Match` for patterns containing `[...]` character classes
+ * (`*` and `?` do not match `/`, character classes support `^` negation, `a-z`
+ * ranges, and `\c` escapes; malformed patterns return false).
+ */
+function matchPathGlob(pattern: string, text: string): boolean {
+  const chars = Array.from(pattern);
+  let re = '^';
+  let i = 0;
+
+  while (i < chars.length) {
+    const ch = chars[i];
+    if (ch === '*') {
+      re += '[^/]*';
+      i += 1;
+    } else if (ch === '?') {
+      re += '[^/]';
+      i += 1;
+    } else if (ch === '\\') {
+      if (i + 1 >= chars.length) return false;
+      re += escapeRegexChar(chars[i + 1]);
+      i += 2;
+    } else if (ch === '[') {
+      i += 1;
+      if (i >= chars.length) return false;
+      let negated = false;
+      if (chars[i] === '^') {
+        negated = true;
+        i += 1;
+      }
+      let body = '';
+      let count = 0;
+      let closed = false;
+      while (i < chars.length) {
+        if (chars[i] === ']' && count > 0) {
+          closed = true;
+          i += 1;
+          break;
+        }
+        let lo = chars[i];
+        if (lo === '\\') {
+          if (i + 1 >= chars.length) return false;
+          lo = chars[i + 1];
+          i += 2;
+        } else {
+          i += 1;
+        }
+        if (i + 1 < chars.length && chars[i] === '-' && chars[i + 1] !== ']') {
+          i += 1; // skip '-'
+          let hi = chars[i];
+          if (hi === '\\') {
+            if (i + 1 >= chars.length) return false;
+            hi = chars[i + 1];
+            i += 2;
+          } else {
+            i += 1;
+          }
+          if (lo.codePointAt(0)! > hi.codePointAt(0)!) return false;
+          body += `${escapeCharClassChar(lo)}-${escapeCharClassChar(hi)}`;
+        } else {
+          body += escapeCharClassChar(lo);
+        }
+        count += 1;
+      }
+      if (!closed || count === 0) return false;
+      re += `(?!\\/)[${negated ? '^' : ''}${body}]`;
+    } else {
+      re += escapeRegexChar(ch);
+      i += 1;
+    }
+  }
+
+  re += '$';
+  try {
+    return new RegExp(re).test(text);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Mirrors backend `matchModelQuotaPattern`:
+ * - case-insensitive exact match when no glob metacharacters (`*`, `?`, `[`)
+ * - `*`/`?` glob matching where `*` matches any rune including `/`
+ * - `[...]` character-class patterns fall back to Go `path.Match` semantics
+ */
+export function matchModelQuotaPattern(modelID: string, pattern: string): boolean {
+  const lowerID = (modelID || '').trim().toLowerCase();
+  const lowerPat = (pattern || '').trim().toLowerCase();
+  if (!lowerID || !lowerPat) return false;
+  if (!/[*?[]/.test(lowerPat)) {
+    return lowerID === lowerPat;
+  }
+  if (lowerPat.includes('[')) {
+    return matchPathGlob(lowerPat, lowerID);
+  }
+  return matchWildcardChars(Array.from(lowerPat), Array.from(lowerID));
+}
+
+export function matchesModelQuotaPatterns(modelID: string, patterns: string[] = []): boolean {
+  for (const pat of patterns) {
+    if (matchModelQuotaPattern(modelID, pat)) return true;
+  }
+  return false;
+}
+
+export interface PersonalQuotaDimension {
+  kind: 'tokens' | 'requests' | 'cost';
+  used: number;
+  limit: number;
+  ratio: number;
+  exhausted: boolean;
+  warning: boolean;
+}
+
+export function getPersonalQuotaDimensions(quota: PortalPersonalModelQuota): PersonalQuotaDimension[] {
+  const dims: PersonalQuotaDimension[] = [];
+
+  if (quota.totalTokens != null && Number.isFinite(quota.totalTokens) && quota.totalTokens > 0) {
+    const used = Math.max(0, Number.isFinite(quota.usedTokens) ? quota.usedTokens : 0);
+    const ratio = used / quota.totalTokens;
+    dims.push({
+      kind: 'tokens',
+      used,
+      limit: quota.totalTokens,
+      ratio,
+      exhausted: used >= quota.totalTokens,
+      warning: used < quota.totalTokens && ratio >= 0.8,
+    });
+  }
+
+  if (quota.requests != null && Number.isFinite(quota.requests) && quota.requests > 0) {
+    const used = Math.max(0, Number.isFinite(quota.usedRequests) ? quota.usedRequests : 0);
+    const ratio = used / quota.requests;
+    dims.push({
+      kind: 'requests',
+      used,
+      limit: quota.requests,
+      ratio,
+      exhausted: used >= quota.requests,
+      warning: used < quota.requests && ratio >= 0.8,
+    });
+  }
+
+  if (quota.cost != null && quota.cost.trim() !== '') {
+    const limit = Number(quota.cost);
+    if (Number.isFinite(limit) && limit >= 0) {
+      const usedRaw = Number(quota.usedCost || 0);
+      const used = Number.isFinite(usedRaw) ? Math.max(0, usedRaw) : 0;
+      const ratio = limit > 0 ? used / limit : used > 0 ? 1 : 0;
+      dims.push({
+        kind: 'cost',
+        used,
+        limit,
+        ratio,
+        exhausted: limit === 0 ? used >= 0 : used >= limit,
+        warning: limit > 0 && used < limit && ratio >= 0.8,
+      });
+    }
+  }
+
+  return dims;
+}
+
+function isDisplayablePersonalQuota(quota: PortalPersonalModelQuota): boolean {
+  if (!quota || quota.mode === 'shadow') return false;
+  if (!Array.isArray(quota.modelIDs) || quota.modelIDs.length === 0) return false;
+  return getPersonalQuotaDimensions(quota).length > 0;
+}
+
+function matchesPersonalQuotaModel(modelID: string, quota: PortalPersonalModelQuota): boolean {
+  if (!matchesModelQuotaPatterns(modelID, quota.modelIDs)) return false;
+  const excluded = quota.excludedModelIDs ?? [];
+  if (excluded.length > 0 && matchesModelQuotaPatterns(modelID, excluded)) {
+    return false;
+  }
+  return true;
+}
+
+export function matchPersonalQuotasForModel(
+  modelID: string,
+  quotas: PortalPersonalModelQuota[] = []
+): PortalPersonalModelQuota[] {
+  if (!modelID || !quotas.length) return [];
+  return quotas.filter((q) => isDisplayablePersonalQuota(q) && matchesPersonalQuotaModel(modelID, q));
+}
+
+export function matchPersonalQuotasForSeries(
+  seriesModels: string[] = [],
+  quotas: PortalPersonalModelQuota[] = []
+): PortalPersonalModelQuota[] {
+  if (!seriesModels.length || !quotas.length) return [];
+  return quotas.filter(
+    (q) => isDisplayablePersonalQuota(q) && seriesModels.some((mid) => matchesPersonalQuotaModel(mid, q))
+  );
+}
+
+/**
+ * Formats large token / count numbers cleanly for compact quota bars
+ * (e.g. 50_000_000 -> "50M", 18_500_000 -> "18.5M", 52_100_000 -> "52.1M").
+ */
+export function formatQuotaCompactNumber(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  const trimTrailingZero = (num: number, digits: number) => num.toFixed(digits).replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1');
+  if (value >= 1_000_000_000) {
+    return `${trimTrailingZero(value / 1_000_000_000, value >= 10_000_000_000 ? 1 : 2)}B`;
+  }
+  if (value >= 1_000_000) {
+    return `${trimTrailingZero(value / 1_000_000, value >= 100_000_000 ? 0 : 1)}M`;
+  }
+  if (value >= 1_000) {
+    return `${trimTrailingZero(value / 1_000, value >= 100_000 ? 0 : 1)}K`;
+  }
+  return Math.round(value).toLocaleString('en-US');
+}
+
+function formatLocalMonthDayTime(date: Date, locale: string, timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat(locale, {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone,
+  }).formatToParts(date);
+  const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const hour = pick('hour') === '24' ? '00' : pick('hour');
+  return `${pick('month')}-${pick('day')} ${hour}:${pick('minute')}`;
+}
+
+function formatLocalWeekdayTime(date: Date, locale: string, timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat(locale, {
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone,
+  }).formatToParts(date);
+  const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const hour = pick('hour') === '24' ? '00' : pick('hour');
+  return `${pick('weekday')} ${hour}:${pick('minute')}`;
+}
+
+/**
+ * Formats the personal model quota reset schedule for Portal Models display.
+ */
+export function formatPersonalQuotaResetLabel(
+  quota: Pick<PortalPersonalModelQuota, 'periodType' | 'periodUnit' | 'periodValue' | 'resetAt'>,
+  nowMs: number,
+  language: string,
+  t: TFunction,
+  timeZone?: string
+): string {
+  const locale = localeForQuotaLanguage(language);
+
+  if (quota.periodType === 'calendar_duration' && quota.resetAt) {
+    const resetMs = Date.parse(quota.resetAt);
+    if (!Number.isNaN(resetMs)) {
+      const date = new Date(resetMs);
+      const exactTime =
+        quota.periodUnit === 'week'
+          ? formatLocalWeekdayTime(date, locale, timeZone)
+          : formatLocalMonthDayTime(date, locale, timeZone);
+      const base = t('portal.personalQuota.resetsAt', { time: exactTime });
+      if (resetMs <= nowMs) {
+        return `${base} · ${t('quotas.time.dueNow')}`;
+      }
+      const relative = formatRelativeReset(quota.resetAt, nowMs, t);
+      return relative ? `${base} · ${t('portal.personalQuota.resetsIn', { duration: relative })}` : base;
+    }
+  }
+
+  if (quota.periodType === 'past_duration') {
+    const value = quota.periodValue && quota.periodValue > 0 ? quota.periodValue : 1;
+    const unitKeyMap: Record<string, string> = {
+      minute: 'portal.personalQuota.unitMinute',
+      hour: 'portal.personalQuota.unitHour',
+      day: 'portal.personalQuota.unitDay',
+    };
+    const unit = unitKeyMap[quota.periodUnit] ? t(unitKeyMap[quota.periodUnit]) : quota.periodUnit;
+    return t('portal.personalQuota.rollingWindow', { value, unit });
+  }
+
+  if (quota.periodType === 'calendar_duration') {
+    const unitKeyMap: Record<string, string> = {
+      day: 'portal.personalQuota.calendarDay',
+      week: 'portal.personalQuota.calendarWeek',
+      month: 'portal.personalQuota.calendarMonth',
+    };
+    if (unitKeyMap[quota.periodUnit]) {
+      return t(unitKeyMap[quota.periodUnit]);
+    }
+  }
+
+  return t('portal.personalQuota.allTime');
+}
+
+/**
+ * Formats active temporary boost expiry notice; returns null when absent or expired.
+ */
+export function formatPersonalQuotaBoostLabel(
+  boostExpiresAt: string | null | undefined,
+  nowMs: number,
+  language: string,
+  t: TFunction,
+  timeZone?: string
+): string | null {
+  if (!boostExpiresAt) return null;
+  const expiresMs = Date.parse(boostExpiresAt);
+  if (Number.isNaN(expiresMs) || expiresMs <= nowMs) return null;
+  const locale = localeForQuotaLanguage(language);
+  const time = formatLocalMonthDayTime(new Date(expiresMs), locale, timeZone);
+  return t('portal.personalQuota.boostUntil', { time });
 }

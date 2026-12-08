@@ -12,6 +12,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TagsAutocompleteInput } from '@/components/ui/tags-autocomplete-input';
+import { ModelQuotasEditor } from '@/components/model-quotas-editor';
 import { useAllChannelSummarys } from '@/features/channels/data/channels';
 import { updateProjectProfilesInputSchemaFactory, type ProjectProfile, type UpdateProjectProfilesInput } from '../data/schema';
 
@@ -72,6 +73,7 @@ export function ProjectProfilesDialog({ open, onOpenChange, onSubmit, loading = 
   const form = useForm<UpdateProjectProfilesInput>({
     resolver: zodResolver(updateProjectProfilesInputSchemaFactory(t)),
     defaultValues,
+    mode: 'onChange',
   });
 
   const lastInitialDataRef = useRef<string | null>(null);
@@ -96,6 +98,7 @@ export function ProjectProfilesDialog({ open, onOpenChange, onSubmit, loading = 
           channelIDs: p.channelIDs,
           channelTags: p.channelTags,
           channelTagsMatchMode: p.channelTagsMatchMode,
+          modelQuotas: p.modelQuotas ?? [],
         })),
       });
     } else {
@@ -119,6 +122,7 @@ export function ProjectProfilesDialog({ open, onOpenChange, onSubmit, loading = 
       channelIDs: [],
       channelTags: [],
       channelTagsMatchMode: 'any',
+      modelQuotas: [],
     });
     if (!activeProfile) {
       form.setValue('activeProfile', newName);
@@ -401,6 +405,19 @@ export function ProjectProfilesDialog({ open, onOpenChange, onSubmit, loading = 
                                     <FormMessage />
                                   </FormItem>
                                 )}
+                              />
+                            </div>
+
+                            {/* Per-Model Quotas */}
+                            <div className='border-t pt-6'>
+                              <ModelQuotasEditor
+                                control={form.control}
+                                watch={form.watch}
+                                setValue={form.setValue}
+                                name={`profiles.${profileIndex}.modelQuotas`}
+                                allowUnlimited={false}
+                                availableModels={availableModelIDs}
+                                portalContainer={dialogContainer}
                               />
                             </div>
                           </CardContent>

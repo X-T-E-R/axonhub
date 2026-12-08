@@ -41,6 +41,7 @@ type Config struct {
 }
 
 type ResolverRoot interface {
+	APIKeyModelQuota() APIKeyModelQuotaResolver
 	Mutation() MutationResolver
 	Query() QueryResolver
 }
@@ -59,6 +60,28 @@ type ComplexityRoot struct {
 		Scopes                 func(childComplexity int) int
 	}
 
+	APIKeyModelQuota struct {
+		Boost     func(childComplexity int) int
+		Label     func(childComplexity int) int
+		Mode      func(childComplexity int) int
+		ModelIDs  func(childComplexity int) int
+		Quota     func(childComplexity int) int
+		Unlimited func(childComplexity int) int
+	}
+
+	APIKeyModelQuotaUsage struct {
+		BoostExpiresAt   func(childComplexity int) int
+		ExcludedModelIDs func(childComplexity int) int
+		Label            func(childComplexity int) int
+		Mode             func(childComplexity int) int
+		ModelIDs         func(childComplexity int) int
+		ProfileName      func(childComplexity int) int
+		Quota            func(childComplexity int) int
+		Source           func(childComplexity int) int
+		Usage            func(childComplexity int) int
+		Window           func(childComplexity int) int
+	}
+
 	APIKeyProfile struct {
 		ChannelIDs           func(childComplexity int) int
 		ChannelTags          func(childComplexity int) int
@@ -66,11 +89,13 @@ type ComplexityRoot struct {
 		LoadBalanceStrategy  func(childComplexity int) int
 		ModelIDs             func(childComplexity int) int
 		ModelMappings        func(childComplexity int) int
+		ModelQuotas          func(childComplexity int) int
 		Name                 func(childComplexity int) int
 		Quota                func(childComplexity int) int
 	}
 
 	APIKeyProfileQuotaUsage struct {
+		ModelQuotas func(childComplexity int) int
 		ProfileName func(childComplexity int) int
 		Quota       func(childComplexity int) int
 		Usage       func(childComplexity int) int
@@ -83,8 +108,16 @@ type ComplexityRoot struct {
 	}
 
 	APIKeyQuota struct {
+		Cost         func(childComplexity int) int
+		Period       func(childComplexity int) int
+		Requests     func(childComplexity int) int
+		TokenWeights func(childComplexity int) int
+		TotalTokens  func(childComplexity int) int
+	}
+
+	APIKeyQuotaBoost struct {
 		Cost        func(childComplexity int) int
-		Period      func(childComplexity int) int
+		ExpiresAt   func(childComplexity int) int
 		Requests    func(childComplexity int) int
 		TotalTokens func(childComplexity int) int
 	}
@@ -102,6 +135,13 @@ type ComplexityRoot struct {
 		CalendarDuration func(childComplexity int) int
 		PastDuration     func(childComplexity int) int
 		Type             func(childComplexity int) int
+	}
+
+	APIKeyQuotaTokenWeights struct {
+		CacheRead  func(childComplexity int) int
+		CacheWrite func(childComplexity int) int
+		Input      func(childComplexity int) int
+		Output     func(childComplexity int) int
 	}
 
 	APIKeyQuotaUsage struct {
@@ -127,11 +167,15 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		APIKey            func(childComplexity int, id *objects.GUID, key *string, name *string) int
-		APIKeyQuotaUsages func(childComplexity int, apiKeyID *objects.GUID, key *string, name *string) int
+		APIKey                 func(childComplexity int, id *objects.GUID, key *string, name *string) int
+		APIKeyModelQuotaUsages func(childComplexity int, apiKeyID *objects.GUID, key *string, name *string) int
+		APIKeyQuotaUsages      func(childComplexity int, apiKeyID *objects.GUID, key *string, name *string) int
 	}
 }
 
+type APIKeyModelQuotaResolver interface {
+	Mode(ctx context.Context, obj *objects.APIKeyModelQuota) (*objects.APIKeyQuotaMode, error)
+}
 type MutationResolver interface {
 	CreateLLMAPIKey(ctx context.Context, name string) (*APIKey, error)
 	UpdateAPIKeyProfiles(ctx context.Context, id *objects.GUID, name *string, input objects.APIKeyProfiles) (*APIKey, error)
@@ -140,6 +184,7 @@ type MutationResolver interface {
 type QueryResolver interface {
 	APIKey(ctx context.Context, id *objects.GUID, key *string, name *string) (*APIKey, error)
 	APIKeyQuotaUsages(ctx context.Context, apiKeyID *objects.GUID, key *string, name *string) ([]*APIKeyProfileQuotaUsage, error)
+	APIKeyModelQuotaUsages(ctx context.Context, apiKeyID *objects.GUID, key *string, name *string) ([]*APIKeyModelQuotaUsage, error)
 }
 
 type executableSchema struct {
@@ -204,6 +249,104 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.APIKey.Scopes(childComplexity), true
 
+	case "APIKeyModelQuota.boost":
+		if e.complexity.APIKeyModelQuota.Boost == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuota.Boost(childComplexity), true
+	case "APIKeyModelQuota.label":
+		if e.complexity.APIKeyModelQuota.Label == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuota.Label(childComplexity), true
+	case "APIKeyModelQuota.mode":
+		if e.complexity.APIKeyModelQuota.Mode == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuota.Mode(childComplexity), true
+	case "APIKeyModelQuota.modelIDs":
+		if e.complexity.APIKeyModelQuota.ModelIDs == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuota.ModelIDs(childComplexity), true
+	case "APIKeyModelQuota.quota":
+		if e.complexity.APIKeyModelQuota.Quota == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuota.Quota(childComplexity), true
+	case "APIKeyModelQuota.unlimited":
+		if e.complexity.APIKeyModelQuota.Unlimited == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuota.Unlimited(childComplexity), true
+
+	case "APIKeyModelQuotaUsage.boostExpiresAt":
+		if e.complexity.APIKeyModelQuotaUsage.BoostExpiresAt == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuotaUsage.BoostExpiresAt(childComplexity), true
+	case "APIKeyModelQuotaUsage.excludedModelIDs":
+		if e.complexity.APIKeyModelQuotaUsage.ExcludedModelIDs == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuotaUsage.ExcludedModelIDs(childComplexity), true
+	case "APIKeyModelQuotaUsage.label":
+		if e.complexity.APIKeyModelQuotaUsage.Label == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuotaUsage.Label(childComplexity), true
+	case "APIKeyModelQuotaUsage.mode":
+		if e.complexity.APIKeyModelQuotaUsage.Mode == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuotaUsage.Mode(childComplexity), true
+	case "APIKeyModelQuotaUsage.modelIDs":
+		if e.complexity.APIKeyModelQuotaUsage.ModelIDs == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuotaUsage.ModelIDs(childComplexity), true
+	case "APIKeyModelQuotaUsage.profileName":
+		if e.complexity.APIKeyModelQuotaUsage.ProfileName == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuotaUsage.ProfileName(childComplexity), true
+	case "APIKeyModelQuotaUsage.quota":
+		if e.complexity.APIKeyModelQuotaUsage.Quota == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuotaUsage.Quota(childComplexity), true
+	case "APIKeyModelQuotaUsage.source":
+		if e.complexity.APIKeyModelQuotaUsage.Source == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuotaUsage.Source(childComplexity), true
+	case "APIKeyModelQuotaUsage.usage":
+		if e.complexity.APIKeyModelQuotaUsage.Usage == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuotaUsage.Usage(childComplexity), true
+	case "APIKeyModelQuotaUsage.window":
+		if e.complexity.APIKeyModelQuotaUsage.Window == nil {
+			break
+		}
+
+		return e.complexity.APIKeyModelQuotaUsage.Window(childComplexity), true
+
 	case "APIKeyProfile.channelIDs":
 		if e.complexity.APIKeyProfile.ChannelIDs == nil {
 			break
@@ -240,6 +383,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.APIKeyProfile.ModelMappings(childComplexity), true
+	case "APIKeyProfile.modelQuotas":
+		if e.complexity.APIKeyProfile.ModelQuotas == nil {
+			break
+		}
+
+		return e.complexity.APIKeyProfile.ModelQuotas(childComplexity), true
 	case "APIKeyProfile.name":
 		if e.complexity.APIKeyProfile.Name == nil {
 			break
@@ -253,6 +402,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.APIKeyProfile.Quota(childComplexity), true
 
+	case "APIKeyProfileQuotaUsage.modelQuotas":
+		if e.complexity.APIKeyProfileQuotaUsage.ModelQuotas == nil {
+			break
+		}
+
+		return e.complexity.APIKeyProfileQuotaUsage.ModelQuotas(childComplexity), true
 	case "APIKeyProfileQuotaUsage.profileName":
 		if e.complexity.APIKeyProfileQuotaUsage.ProfileName == nil {
 			break
@@ -309,12 +464,43 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.APIKeyQuota.Requests(childComplexity), true
+	case "APIKeyQuota.tokenWeights":
+		if e.complexity.APIKeyQuota.TokenWeights == nil {
+			break
+		}
+
+		return e.complexity.APIKeyQuota.TokenWeights(childComplexity), true
 	case "APIKeyQuota.totalTokens":
 		if e.complexity.APIKeyQuota.TotalTokens == nil {
 			break
 		}
 
 		return e.complexity.APIKeyQuota.TotalTokens(childComplexity), true
+
+	case "APIKeyQuotaBoost.cost":
+		if e.complexity.APIKeyQuotaBoost.Cost == nil {
+			break
+		}
+
+		return e.complexity.APIKeyQuotaBoost.Cost(childComplexity), true
+	case "APIKeyQuotaBoost.expiresAt":
+		if e.complexity.APIKeyQuotaBoost.ExpiresAt == nil {
+			break
+		}
+
+		return e.complexity.APIKeyQuotaBoost.ExpiresAt(childComplexity), true
+	case "APIKeyQuotaBoost.requests":
+		if e.complexity.APIKeyQuotaBoost.Requests == nil {
+			break
+		}
+
+		return e.complexity.APIKeyQuotaBoost.Requests(childComplexity), true
+	case "APIKeyQuotaBoost.totalTokens":
+		if e.complexity.APIKeyQuotaBoost.TotalTokens == nil {
+			break
+		}
+
+		return e.complexity.APIKeyQuotaBoost.TotalTokens(childComplexity), true
 
 	case "APIKeyQuotaCalendarDuration.unit":
 		if e.complexity.APIKeyQuotaCalendarDuration.Unit == nil {
@@ -354,6 +540,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.APIKeyQuotaPeriod.Type(childComplexity), true
+
+	case "APIKeyQuotaTokenWeights.cacheRead":
+		if e.complexity.APIKeyQuotaTokenWeights.CacheRead == nil {
+			break
+		}
+
+		return e.complexity.APIKeyQuotaTokenWeights.CacheRead(childComplexity), true
+	case "APIKeyQuotaTokenWeights.cacheWrite":
+		if e.complexity.APIKeyQuotaTokenWeights.CacheWrite == nil {
+			break
+		}
+
+		return e.complexity.APIKeyQuotaTokenWeights.CacheWrite(childComplexity), true
+	case "APIKeyQuotaTokenWeights.input":
+		if e.complexity.APIKeyQuotaTokenWeights.Input == nil {
+			break
+		}
+
+		return e.complexity.APIKeyQuotaTokenWeights.Input(childComplexity), true
+	case "APIKeyQuotaTokenWeights.output":
+		if e.complexity.APIKeyQuotaTokenWeights.Output == nil {
+			break
+		}
+
+		return e.complexity.APIKeyQuotaTokenWeights.Output(childComplexity), true
 
 	case "APIKeyQuotaUsage.requestCount":
 		if e.complexity.APIKeyQuotaUsage.RequestCount == nil {
@@ -445,6 +656,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.APIKey(childComplexity, args["id"].(*objects.GUID), args["key"].(*string), args["name"].(*string)), true
+	case "Query.apiKeyModelQuotaUsages":
+		if e.complexity.Query.APIKeyModelQuotaUsages == nil {
+			break
+		}
+
+		args, err := ec.field_Query_apiKeyModelQuotaUsages_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.APIKeyModelQuotaUsages(childComplexity, args["apiKeyId"].(*objects.GUID), args["key"].(*string), args["name"].(*string)), true
 	case "Query.apiKeyQuotaUsages":
 		if e.complexity.Query.APIKeyQuotaUsages == nil {
 			break
@@ -465,11 +687,14 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 	opCtx := graphql.GetOperationContext(ctx)
 	ec := executionContext{opCtx, e, 0, 0, make(chan graphql.DeferredResult)}
 	inputUnmarshalMap := graphql.BuildUnmarshalerMap(
+		ec.unmarshalInputAPIKeyModelQuotaInput,
 		ec.unmarshalInputAPIKeyProfileInput,
+		ec.unmarshalInputAPIKeyQuotaBoostInput,
 		ec.unmarshalInputAPIKeyQuotaCalendarDurationInput,
 		ec.unmarshalInputAPIKeyQuotaInput,
 		ec.unmarshalInputAPIKeyQuotaPastDurationInput,
 		ec.unmarshalInputAPIKeyQuotaPeriodInput,
+		ec.unmarshalInputAPIKeyQuotaTokenWeightsInput,
 		ec.unmarshalInputLoadApiKeyProfileTemplateInput,
 		ec.unmarshalInputModelMappingInput,
 		ec.unmarshalInputUpdateAPIKeyProfilesInput,
@@ -640,6 +865,27 @@ func (ec *executionContext) field_Query___type_args(ctx context.Context, rawArgs
 		return nil, err
 	}
 	args["name"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_apiKeyModelQuotaUsages_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "apiKeyId", ec.unmarshalOID2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐGUID)
+	if err != nil {
+		return nil, err
+	}
+	args["apiKeyId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "key", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["key"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "name", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg2
 	return args, nil
 }
 
@@ -946,6 +1192,518 @@ func (ec *executionContext) fieldContext_APIKey_profiles(_ context.Context, fiel
 	return fc, nil
 }
 
+func (ec *executionContext) _APIKeyModelQuota_label(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuota_label,
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuota_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuota_modelIDs(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuota_modelIDs,
+		func(ctx context.Context) (any, error) {
+			return obj.ModelIDs, nil
+		},
+		nil,
+		ec.marshalNString2ᚕstringᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuota_modelIDs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuota_quota(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuota_quota,
+		func(ctx context.Context) (any, error) {
+			return obj.Quota, nil
+		},
+		nil,
+		ec.marshalOAPIKeyQuota2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuota,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuota_quota(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "requests":
+				return ec.fieldContext_APIKeyQuota_requests(ctx, field)
+			case "totalTokens":
+				return ec.fieldContext_APIKeyQuota_totalTokens(ctx, field)
+			case "cost":
+				return ec.fieldContext_APIKeyQuota_cost(ctx, field)
+			case "period":
+				return ec.fieldContext_APIKeyQuota_period(ctx, field)
+			case "tokenWeights":
+				return ec.fieldContext_APIKeyQuota_tokenWeights(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type APIKeyQuota", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuota_unlimited(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuota_unlimited,
+		func(ctx context.Context) (any, error) {
+			return obj.Unlimited, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuota_unlimited(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuota_mode(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuota_mode,
+		func(ctx context.Context) (any, error) {
+			return ec.resolvers.APIKeyModelQuota().Mode(ctx, obj)
+		},
+		nil,
+		ec.marshalOAPIKeyQuotaMode2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaMode,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuota_mode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuota",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type APIKeyQuotaMode does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuota_boost(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuota_boost,
+		func(ctx context.Context) (any, error) {
+			return obj.Boost, nil
+		},
+		nil,
+		ec.marshalOAPIKeyQuotaBoost2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaBoost,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuota_boost(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "requests":
+				return ec.fieldContext_APIKeyQuotaBoost_requests(ctx, field)
+			case "totalTokens":
+				return ec.fieldContext_APIKeyQuotaBoost_totalTokens(ctx, field)
+			case "cost":
+				return ec.fieldContext_APIKeyQuotaBoost_cost(ctx, field)
+			case "expiresAt":
+				return ec.fieldContext_APIKeyQuotaBoost_expiresAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type APIKeyQuotaBoost", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuotaUsage_source(ctx context.Context, field graphql.CollectedField, obj *APIKeyModelQuotaUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuotaUsage_source,
+		func(ctx context.Context) (any, error) {
+			return obj.Source, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuotaUsage_source(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuotaUsage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuotaUsage_profileName(ctx context.Context, field graphql.CollectedField, obj *APIKeyModelQuotaUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuotaUsage_profileName,
+		func(ctx context.Context) (any, error) {
+			return obj.ProfileName, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuotaUsage_profileName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuotaUsage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuotaUsage_label(ctx context.Context, field graphql.CollectedField, obj *APIKeyModelQuotaUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuotaUsage_label,
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuotaUsage_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuotaUsage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuotaUsage_mode(ctx context.Context, field graphql.CollectedField, obj *APIKeyModelQuotaUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuotaUsage_mode,
+		func(ctx context.Context) (any, error) {
+			return obj.Mode, nil
+		},
+		nil,
+		ec.marshalNAPIKeyQuotaMode2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaMode,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuotaUsage_mode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuotaUsage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type APIKeyQuotaMode does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuotaUsage_modelIDs(ctx context.Context, field graphql.CollectedField, obj *APIKeyModelQuotaUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuotaUsage_modelIDs,
+		func(ctx context.Context) (any, error) {
+			return obj.ModelIDs, nil
+		},
+		nil,
+		ec.marshalNString2ᚕstringᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuotaUsage_modelIDs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuotaUsage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuotaUsage_excludedModelIDs(ctx context.Context, field graphql.CollectedField, obj *APIKeyModelQuotaUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuotaUsage_excludedModelIDs,
+		func(ctx context.Context) (any, error) {
+			return obj.ExcludedModelIDs, nil
+		},
+		nil,
+		ec.marshalNString2ᚕstringᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuotaUsage_excludedModelIDs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuotaUsage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuotaUsage_quota(ctx context.Context, field graphql.CollectedField, obj *APIKeyModelQuotaUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuotaUsage_quota,
+		func(ctx context.Context) (any, error) {
+			return obj.Quota, nil
+		},
+		nil,
+		ec.marshalNAPIKeyQuota2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuota,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuotaUsage_quota(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuotaUsage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "requests":
+				return ec.fieldContext_APIKeyQuota_requests(ctx, field)
+			case "totalTokens":
+				return ec.fieldContext_APIKeyQuota_totalTokens(ctx, field)
+			case "cost":
+				return ec.fieldContext_APIKeyQuota_cost(ctx, field)
+			case "period":
+				return ec.fieldContext_APIKeyQuota_period(ctx, field)
+			case "tokenWeights":
+				return ec.fieldContext_APIKeyQuota_tokenWeights(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type APIKeyQuota", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuotaUsage_window(ctx context.Context, field graphql.CollectedField, obj *APIKeyModelQuotaUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuotaUsage_window,
+		func(ctx context.Context) (any, error) {
+			return obj.Window, nil
+		},
+		nil,
+		ec.marshalNAPIKeyQuotaWindow2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋserverᚋgqlᚋopenapiᚐAPIKeyQuotaWindow,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuotaUsage_window(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuotaUsage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "start":
+				return ec.fieldContext_APIKeyQuotaWindow_start(ctx, field)
+			case "end":
+				return ec.fieldContext_APIKeyQuotaWindow_end(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type APIKeyQuotaWindow", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuotaUsage_usage(ctx context.Context, field graphql.CollectedField, obj *APIKeyModelQuotaUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuotaUsage_usage,
+		func(ctx context.Context) (any, error) {
+			return obj.Usage, nil
+		},
+		nil,
+		ec.marshalNAPIKeyQuotaUsage2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋserverᚋgqlᚋopenapiᚐAPIKeyQuotaUsage,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuotaUsage_usage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuotaUsage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "requestCount":
+				return ec.fieldContext_APIKeyQuotaUsage_requestCount(ctx, field)
+			case "totalTokens":
+				return ec.fieldContext_APIKeyQuotaUsage_totalTokens(ctx, field)
+			case "totalCost":
+				return ec.fieldContext_APIKeyQuotaUsage_totalCost(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type APIKeyQuotaUsage", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyModelQuotaUsage_boostExpiresAt(ctx context.Context, field graphql.CollectedField, obj *APIKeyModelQuotaUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyModelQuotaUsage_boostExpiresAt,
+		func(ctx context.Context) (any, error) {
+			return obj.BoostExpiresAt, nil
+		},
+		nil,
+		ec.marshalOTime2ᚖtimeᚐTime,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyModelQuotaUsage_boostExpiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyModelQuotaUsage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _APIKeyProfile_name(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyProfile) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -1158,8 +1916,53 @@ func (ec *executionContext) fieldContext_APIKeyProfile_quota(_ context.Context, 
 				return ec.fieldContext_APIKeyQuota_cost(ctx, field)
 			case "period":
 				return ec.fieldContext_APIKeyQuota_period(ctx, field)
+			case "tokenWeights":
+				return ec.fieldContext_APIKeyQuota_tokenWeights(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type APIKeyQuota", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyProfile_modelQuotas(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyProfile) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyProfile_modelQuotas,
+		func(ctx context.Context) (any, error) {
+			return obj.ModelQuotas, nil
+		},
+		nil,
+		ec.marshalOAPIKeyModelQuota2ᚕgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyModelQuotaᚄ,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyProfile_modelQuotas(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyProfile",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "label":
+				return ec.fieldContext_APIKeyModelQuota_label(ctx, field)
+			case "modelIDs":
+				return ec.fieldContext_APIKeyModelQuota_modelIDs(ctx, field)
+			case "quota":
+				return ec.fieldContext_APIKeyModelQuota_quota(ctx, field)
+			case "unlimited":
+				return ec.fieldContext_APIKeyModelQuota_unlimited(ctx, field)
+			case "mode":
+				return ec.fieldContext_APIKeyModelQuota_mode(ctx, field)
+			case "boost":
+				return ec.fieldContext_APIKeyModelQuota_boost(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type APIKeyModelQuota", field.Name)
 		},
 	}
 	return fc, nil
@@ -1255,6 +2058,8 @@ func (ec *executionContext) fieldContext_APIKeyProfileQuotaUsage_quota(_ context
 				return ec.fieldContext_APIKeyQuota_cost(ctx, field)
 			case "period":
 				return ec.fieldContext_APIKeyQuota_period(ctx, field)
+			case "tokenWeights":
+				return ec.fieldContext_APIKeyQuota_tokenWeights(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type APIKeyQuota", field.Name)
 		},
@@ -1334,6 +2139,57 @@ func (ec *executionContext) fieldContext_APIKeyProfileQuotaUsage_usage(_ context
 	return fc, nil
 }
 
+func (ec *executionContext) _APIKeyProfileQuotaUsage_modelQuotas(ctx context.Context, field graphql.CollectedField, obj *APIKeyProfileQuotaUsage) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyProfileQuotaUsage_modelQuotas,
+		func(ctx context.Context) (any, error) {
+			return obj.ModelQuotas, nil
+		},
+		nil,
+		ec.marshalNAPIKeyModelQuotaUsage2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋserverᚋgqlᚋopenapiᚐAPIKeyModelQuotaUsageᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyProfileQuotaUsage_modelQuotas(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyProfileQuotaUsage",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "source":
+				return ec.fieldContext_APIKeyModelQuotaUsage_source(ctx, field)
+			case "profileName":
+				return ec.fieldContext_APIKeyModelQuotaUsage_profileName(ctx, field)
+			case "label":
+				return ec.fieldContext_APIKeyModelQuotaUsage_label(ctx, field)
+			case "mode":
+				return ec.fieldContext_APIKeyModelQuotaUsage_mode(ctx, field)
+			case "modelIDs":
+				return ec.fieldContext_APIKeyModelQuotaUsage_modelIDs(ctx, field)
+			case "excludedModelIDs":
+				return ec.fieldContext_APIKeyModelQuotaUsage_excludedModelIDs(ctx, field)
+			case "quota":
+				return ec.fieldContext_APIKeyModelQuotaUsage_quota(ctx, field)
+			case "window":
+				return ec.fieldContext_APIKeyModelQuotaUsage_window(ctx, field)
+			case "usage":
+				return ec.fieldContext_APIKeyModelQuotaUsage_usage(ctx, field)
+			case "boostExpiresAt":
+				return ec.fieldContext_APIKeyModelQuotaUsage_boostExpiresAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type APIKeyModelQuotaUsage", field.Name)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _APIKeyProfiles_activeProfile(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyProfiles) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -1401,6 +2257,8 @@ func (ec *executionContext) fieldContext_APIKeyProfiles_profiles(_ context.Conte
 				return ec.fieldContext_APIKeyProfile_modelIDs(ctx, field)
 			case "quota":
 				return ec.fieldContext_APIKeyProfile_quota(ctx, field)
+			case "modelQuotas":
+				return ec.fieldContext_APIKeyProfile_modelQuotas(ctx, field)
 			case "loadBalanceStrategy":
 				return ec.fieldContext_APIKeyProfile_loadBalanceStrategy(ctx, field)
 			}
@@ -1529,6 +2387,161 @@ func (ec *executionContext) fieldContext_APIKeyQuota_period(_ context.Context, f
 				return ec.fieldContext_APIKeyQuotaPeriod_calendarDuration(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type APIKeyQuotaPeriod", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyQuota_tokenWeights(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyQuota_tokenWeights,
+		func(ctx context.Context) (any, error) {
+			return obj.TokenWeights, nil
+		},
+		nil,
+		ec.marshalOAPIKeyQuotaTokenWeights2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaTokenWeights,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyQuota_tokenWeights(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "input":
+				return ec.fieldContext_APIKeyQuotaTokenWeights_input(ctx, field)
+			case "output":
+				return ec.fieldContext_APIKeyQuotaTokenWeights_output(ctx, field)
+			case "cacheRead":
+				return ec.fieldContext_APIKeyQuotaTokenWeights_cacheRead(ctx, field)
+			case "cacheWrite":
+				return ec.fieldContext_APIKeyQuotaTokenWeights_cacheWrite(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type APIKeyQuotaTokenWeights", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyQuotaBoost_requests(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyQuotaBoost) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyQuotaBoost_requests,
+		func(ctx context.Context) (any, error) {
+			return obj.Requests, nil
+		},
+		nil,
+		ec.marshalOInt2ᚖint64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyQuotaBoost_requests(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyQuotaBoost",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyQuotaBoost_totalTokens(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyQuotaBoost) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyQuotaBoost_totalTokens,
+		func(ctx context.Context) (any, error) {
+			return obj.TotalTokens, nil
+		},
+		nil,
+		ec.marshalOInt2ᚖint64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyQuotaBoost_totalTokens(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyQuotaBoost",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyQuotaBoost_cost(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyQuotaBoost) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyQuotaBoost_cost,
+		func(ctx context.Context) (any, error) {
+			return obj.Cost, nil
+		},
+		nil,
+		ec.marshalODecimal2ᚖgithubᚗcomᚋshopspringᚋdecimalᚐDecimal,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyQuotaBoost_cost(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyQuotaBoost",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Decimal does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyQuotaBoost_expiresAt(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyQuotaBoost) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyQuotaBoost_expiresAt,
+		func(ctx context.Context) (any, error) {
+			return obj.ExpiresAt, nil
+		},
+		nil,
+		ec.marshalOTime2ᚖtimeᚐTime,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyQuotaBoost_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyQuotaBoost",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
 		},
 	}
 	return fc, nil
@@ -1713,6 +2726,122 @@ func (ec *executionContext) fieldContext_APIKeyQuotaPeriod_calendarDuration(_ co
 				return ec.fieldContext_APIKeyQuotaCalendarDuration_unit(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type APIKeyQuotaCalendarDuration", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyQuotaTokenWeights_input(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyQuotaTokenWeights) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyQuotaTokenWeights_input,
+		func(ctx context.Context) (any, error) {
+			return obj.Input, nil
+		},
+		nil,
+		ec.marshalOFloat2ᚖfloat64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyQuotaTokenWeights_input(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyQuotaTokenWeights",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyQuotaTokenWeights_output(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyQuotaTokenWeights) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyQuotaTokenWeights_output,
+		func(ctx context.Context) (any, error) {
+			return obj.Output, nil
+		},
+		nil,
+		ec.marshalOFloat2ᚖfloat64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyQuotaTokenWeights_output(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyQuotaTokenWeights",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyQuotaTokenWeights_cacheRead(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyQuotaTokenWeights) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyQuotaTokenWeights_cacheRead,
+		func(ctx context.Context) (any, error) {
+			return obj.CacheRead, nil
+		},
+		nil,
+		ec.marshalOFloat2ᚖfloat64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyQuotaTokenWeights_cacheRead(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyQuotaTokenWeights",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _APIKeyQuotaTokenWeights_cacheWrite(ctx context.Context, field graphql.CollectedField, obj *objects.APIKeyQuotaTokenWeights) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_APIKeyQuotaTokenWeights_cacheWrite,
+		func(ctx context.Context) (any, error) {
+			return obj.CacheWrite, nil
+		},
+		nil,
+		ec.marshalOFloat2ᚖfloat64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_APIKeyQuotaTokenWeights_cacheWrite(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "APIKeyQuotaTokenWeights",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
 		},
 	}
 	return fc, nil
@@ -2182,6 +3311,8 @@ func (ec *executionContext) fieldContext_Query_apiKeyQuotaUsages(ctx context.Con
 				return ec.fieldContext_APIKeyProfileQuotaUsage_window(ctx, field)
 			case "usage":
 				return ec.fieldContext_APIKeyProfileQuotaUsage_usage(ctx, field)
+			case "modelQuotas":
+				return ec.fieldContext_APIKeyProfileQuotaUsage_modelQuotas(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type APIKeyProfileQuotaUsage", field.Name)
 		},
@@ -2194,6 +3325,69 @@ func (ec *executionContext) fieldContext_Query_apiKeyQuotaUsages(ctx context.Con
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_apiKeyQuotaUsages_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_apiKeyModelQuotaUsages(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Query_apiKeyModelQuotaUsages,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.resolvers.Query().APIKeyModelQuotaUsages(ctx, fc.Args["apiKeyId"].(*objects.GUID), fc.Args["key"].(*string), fc.Args["name"].(*string))
+		},
+		nil,
+		ec.marshalNAPIKeyModelQuotaUsage2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋserverᚋgqlᚋopenapiᚐAPIKeyModelQuotaUsageᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Query_apiKeyModelQuotaUsages(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "source":
+				return ec.fieldContext_APIKeyModelQuotaUsage_source(ctx, field)
+			case "profileName":
+				return ec.fieldContext_APIKeyModelQuotaUsage_profileName(ctx, field)
+			case "label":
+				return ec.fieldContext_APIKeyModelQuotaUsage_label(ctx, field)
+			case "mode":
+				return ec.fieldContext_APIKeyModelQuotaUsage_mode(ctx, field)
+			case "modelIDs":
+				return ec.fieldContext_APIKeyModelQuotaUsage_modelIDs(ctx, field)
+			case "excludedModelIDs":
+				return ec.fieldContext_APIKeyModelQuotaUsage_excludedModelIDs(ctx, field)
+			case "quota":
+				return ec.fieldContext_APIKeyModelQuotaUsage_quota(ctx, field)
+			case "window":
+				return ec.fieldContext_APIKeyModelQuotaUsage_window(ctx, field)
+			case "usage":
+				return ec.fieldContext_APIKeyModelQuotaUsage_usage(ctx, field)
+			case "boostExpiresAt":
+				return ec.fieldContext_APIKeyModelQuotaUsage_boostExpiresAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type APIKeyModelQuotaUsage", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_apiKeyModelQuotaUsages_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -3754,6 +4948,68 @@ func (ec *executionContext) fieldContext___Type_isOneOf(_ context.Context, field
 
 // region    **************************** input.gotpl *****************************
 
+func (ec *executionContext) unmarshalInputAPIKeyModelQuotaInput(ctx context.Context, obj any) (objects.APIKeyModelQuota, error) {
+	var it objects.APIKeyModelQuota
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"label", "modelIDs", "quota", "unlimited", "mode", "boost"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "label":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("label"))
+			data, err := ec.unmarshalOString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Label = data
+		case "modelIDs":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("modelIDs"))
+			data, err := ec.unmarshalNString2ᚕstringᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ModelIDs = data
+		case "quota":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("quota"))
+			data, err := ec.unmarshalOAPIKeyQuotaInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuota(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Quota = data
+		case "unlimited":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("unlimited"))
+			data, err := ec.unmarshalOBoolean2bool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Unlimited = data
+		case "mode":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("mode"))
+			data, err := ec.unmarshalOAPIKeyQuotaMode2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaMode(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Mode = data
+		case "boost":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("boost"))
+			data, err := ec.unmarshalOAPIKeyQuotaBoostInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaBoost(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Boost = data
+		}
+	}
+
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputAPIKeyProfileInput(ctx context.Context, obj any) (objects.APIKeyProfile, error) {
 	var it objects.APIKeyProfile
 	asMap := map[string]any{}
@@ -3761,7 +5017,7 @@ func (ec *executionContext) unmarshalInputAPIKeyProfileInput(ctx context.Context
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"name", "modelMappings", "channelIDs", "channelTags", "channelTagsMatchMode", "modelIDs", "quota", "loadBalanceStrategy"}
+	fieldsInOrder := [...]string{"name", "modelMappings", "channelIDs", "channelTags", "channelTagsMatchMode", "modelIDs", "quota", "modelQuotas", "loadBalanceStrategy"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -3817,6 +5073,13 @@ func (ec *executionContext) unmarshalInputAPIKeyProfileInput(ctx context.Context
 				return it, err
 			}
 			it.Quota = data
+		case "modelQuotas":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("modelQuotas"))
+			data, err := ec.unmarshalOAPIKeyModelQuotaInput2ᚕgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyModelQuotaᚄ(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ModelQuotas = data
 		case "loadBalanceStrategy":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("loadBalanceStrategy"))
 			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
@@ -3824,6 +5087,54 @@ func (ec *executionContext) unmarshalInputAPIKeyProfileInput(ctx context.Context
 				return it, err
 			}
 			it.LoadBalanceStrategy = data
+		}
+	}
+
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputAPIKeyQuotaBoostInput(ctx context.Context, obj any) (objects.APIKeyQuotaBoost, error) {
+	var it objects.APIKeyQuotaBoost
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"requests", "totalTokens", "cost", "expiresAt"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "requests":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("requests"))
+			data, err := ec.unmarshalOInt2ᚖint64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Requests = data
+		case "totalTokens":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("totalTokens"))
+			data, err := ec.unmarshalOInt2ᚖint64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TotalTokens = data
+		case "cost":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cost"))
+			data, err := ec.unmarshalODecimalInput2ᚖgithubᚗcomᚋshopspringᚋdecimalᚐDecimal(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Cost = data
+		case "expiresAt":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("expiresAt"))
+			data, err := ec.unmarshalOTime2ᚖtimeᚐTime(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ExpiresAt = data
 		}
 	}
 
@@ -3864,7 +5175,7 @@ func (ec *executionContext) unmarshalInputAPIKeyQuotaInput(ctx context.Context, 
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"requests", "totalTokens", "cost", "period"}
+	fieldsInOrder := [...]string{"requests", "totalTokens", "cost", "period", "tokenWeights"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -3899,6 +5210,13 @@ func (ec *executionContext) unmarshalInputAPIKeyQuotaInput(ctx context.Context, 
 				return it, err
 			}
 			it.Period = data
+		case "tokenWeights":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("tokenWeights"))
+			data, err := ec.unmarshalOAPIKeyQuotaTokenWeightsInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaTokenWeights(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.TokenWeights = data
 		}
 	}
 
@@ -3974,6 +5292,54 @@ func (ec *executionContext) unmarshalInputAPIKeyQuotaPeriodInput(ctx context.Con
 				return it, err
 			}
 			it.CalendarDuration = data
+		}
+	}
+
+	return it, nil
+}
+
+func (ec *executionContext) unmarshalInputAPIKeyQuotaTokenWeightsInput(ctx context.Context, obj any) (objects.APIKeyQuotaTokenWeights, error) {
+	var it objects.APIKeyQuotaTokenWeights
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"input", "output", "cacheRead", "cacheWrite"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "input":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("input"))
+			data, err := ec.unmarshalOFloat2ᚖfloat64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Input = data
+		case "output":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("output"))
+			data, err := ec.unmarshalOFloat2ᚖfloat64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Output = data
+		case "cacheRead":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cacheRead"))
+			data, err := ec.unmarshalOFloat2ᚖfloat64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CacheRead = data
+		case "cacheWrite":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("cacheWrite"))
+			data, err := ec.unmarshalOFloat2ᚖfloat64(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CacheWrite = data
 		}
 	}
 
@@ -4164,6 +5530,173 @@ func (ec *executionContext) _APIKey(ctx context.Context, sel ast.SelectionSet, o
 	return out
 }
 
+var aPIKeyModelQuotaImplementors = []string{"APIKeyModelQuota"}
+
+func (ec *executionContext) _APIKeyModelQuota(ctx context.Context, sel ast.SelectionSet, obj *objects.APIKeyModelQuota) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, aPIKeyModelQuotaImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("APIKeyModelQuota")
+		case "label":
+			out.Values[i] = ec._APIKeyModelQuota_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "modelIDs":
+			out.Values[i] = ec._APIKeyModelQuota_modelIDs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "quota":
+			out.Values[i] = ec._APIKeyModelQuota_quota(ctx, field, obj)
+		case "unlimited":
+			out.Values[i] = ec._APIKeyModelQuota_unlimited(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "mode":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._APIKeyModelQuota_mode(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "boost":
+			out.Values[i] = ec._APIKeyModelQuota_boost(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var aPIKeyModelQuotaUsageImplementors = []string{"APIKeyModelQuotaUsage"}
+
+func (ec *executionContext) _APIKeyModelQuotaUsage(ctx context.Context, sel ast.SelectionSet, obj *APIKeyModelQuotaUsage) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, aPIKeyModelQuotaUsageImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("APIKeyModelQuotaUsage")
+		case "source":
+			out.Values[i] = ec._APIKeyModelQuotaUsage_source(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "profileName":
+			out.Values[i] = ec._APIKeyModelQuotaUsage_profileName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "label":
+			out.Values[i] = ec._APIKeyModelQuotaUsage_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "mode":
+			out.Values[i] = ec._APIKeyModelQuotaUsage_mode(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "modelIDs":
+			out.Values[i] = ec._APIKeyModelQuotaUsage_modelIDs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "excludedModelIDs":
+			out.Values[i] = ec._APIKeyModelQuotaUsage_excludedModelIDs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "quota":
+			out.Values[i] = ec._APIKeyModelQuotaUsage_quota(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "window":
+			out.Values[i] = ec._APIKeyModelQuotaUsage_window(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "usage":
+			out.Values[i] = ec._APIKeyModelQuotaUsage_usage(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "boostExpiresAt":
+			out.Values[i] = ec._APIKeyModelQuotaUsage_boostExpiresAt(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var aPIKeyProfileImplementors = []string{"APIKeyProfile"}
 
 func (ec *executionContext) _APIKeyProfile(ctx context.Context, sel ast.SelectionSet, obj *objects.APIKeyProfile) graphql.Marshaler {
@@ -4192,6 +5725,8 @@ func (ec *executionContext) _APIKeyProfile(ctx context.Context, sel ast.Selectio
 			out.Values[i] = ec._APIKeyProfile_modelIDs(ctx, field, obj)
 		case "quota":
 			out.Values[i] = ec._APIKeyProfile_quota(ctx, field, obj)
+		case "modelQuotas":
+			out.Values[i] = ec._APIKeyProfile_modelQuotas(ctx, field, obj)
 		case "loadBalanceStrategy":
 			out.Values[i] = ec._APIKeyProfile_loadBalanceStrategy(ctx, field, obj)
 		default:
@@ -4245,6 +5780,11 @@ func (ec *executionContext) _APIKeyProfileQuotaUsage(ctx context.Context, sel as
 			}
 		case "usage":
 			out.Values[i] = ec._APIKeyProfileQuotaUsage_usage(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "modelQuotas":
+			out.Values[i] = ec._APIKeyProfileQuotaUsage_modelQuotas(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -4334,6 +5874,50 @@ func (ec *executionContext) _APIKeyQuota(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "tokenWeights":
+			out.Values[i] = ec._APIKeyQuota_tokenWeights(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var aPIKeyQuotaBoostImplementors = []string{"APIKeyQuotaBoost"}
+
+func (ec *executionContext) _APIKeyQuotaBoost(ctx context.Context, sel ast.SelectionSet, obj *objects.APIKeyQuotaBoost) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, aPIKeyQuotaBoostImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("APIKeyQuotaBoost")
+		case "requests":
+			out.Values[i] = ec._APIKeyQuotaBoost_requests(ctx, field, obj)
+		case "totalTokens":
+			out.Values[i] = ec._APIKeyQuotaBoost_totalTokens(ctx, field, obj)
+		case "cost":
+			out.Values[i] = ec._APIKeyQuotaBoost_cost(ctx, field, obj)
+		case "expiresAt":
+			out.Values[i] = ec._APIKeyQuotaBoost_expiresAt(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -4460,6 +6044,48 @@ func (ec *executionContext) _APIKeyQuotaPeriod(ctx context.Context, sel ast.Sele
 			out.Values[i] = ec._APIKeyQuotaPeriod_pastDuration(ctx, field, obj)
 		case "calendarDuration":
 			out.Values[i] = ec._APIKeyQuotaPeriod_calendarDuration(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var aPIKeyQuotaTokenWeightsImplementors = []string{"APIKeyQuotaTokenWeights"}
+
+func (ec *executionContext) _APIKeyQuotaTokenWeights(ctx context.Context, sel ast.SelectionSet, obj *objects.APIKeyQuotaTokenWeights) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, aPIKeyQuotaTokenWeightsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("APIKeyQuotaTokenWeights")
+		case "input":
+			out.Values[i] = ec._APIKeyQuotaTokenWeights_input(ctx, field, obj)
+		case "output":
+			out.Values[i] = ec._APIKeyQuotaTokenWeights_output(ctx, field, obj)
+		case "cacheRead":
+			out.Values[i] = ec._APIKeyQuotaTokenWeights_cacheRead(ctx, field, obj)
+		case "cacheWrite":
+			out.Values[i] = ec._APIKeyQuotaTokenWeights_cacheWrite(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -4728,6 +6354,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_apiKeyQuotaUsages(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "apiKeyModelQuotaUsages":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_apiKeyModelQuotaUsages(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -5120,6 +6768,69 @@ func (ec *executionContext) marshalNAPIKey2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋ
 	return ec._APIKey(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNAPIKeyModelQuota2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyModelQuota(ctx context.Context, sel ast.SelectionSet, v objects.APIKeyModelQuota) graphql.Marshaler {
+	return ec._APIKeyModelQuota(ctx, sel, &v)
+}
+
+func (ec *executionContext) unmarshalNAPIKeyModelQuotaInput2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyModelQuota(ctx context.Context, v any) (objects.APIKeyModelQuota, error) {
+	res, err := ec.unmarshalInputAPIKeyModelQuotaInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNAPIKeyModelQuotaUsage2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋserverᚋgqlᚋopenapiᚐAPIKeyModelQuotaUsageᚄ(ctx context.Context, sel ast.SelectionSet, v []*APIKeyModelQuotaUsage) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNAPIKeyModelQuotaUsage2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋserverᚋgqlᚋopenapiᚐAPIKeyModelQuotaUsage(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNAPIKeyModelQuotaUsage2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋserverᚋgqlᚋopenapiᚐAPIKeyModelQuotaUsage(ctx context.Context, sel ast.SelectionSet, v *APIKeyModelQuotaUsage) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._APIKeyModelQuotaUsage(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNAPIKeyProfile2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyProfile(ctx context.Context, sel ast.SelectionSet, v objects.APIKeyProfile) graphql.Marshaler {
 	return ec._APIKeyProfile(ctx, sel, &v)
 }
@@ -5215,6 +6926,23 @@ func (ec *executionContext) unmarshalNAPIKeyQuotaCalendarDurationUnit2githubᚗc
 }
 
 func (ec *executionContext) marshalNAPIKeyQuotaCalendarDurationUnit2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaCalendarDurationUnit(ctx context.Context, sel ast.SelectionSet, v objects.APIKeyQuotaCalendarDurationUnit) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(string(v))
+	if res == graphql.Null {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+	}
+	return res
+}
+
+func (ec *executionContext) unmarshalNAPIKeyQuotaMode2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaMode(ctx context.Context, v any) (objects.APIKeyQuotaMode, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := objects.APIKeyQuotaMode(tmp)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNAPIKeyQuotaMode2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaMode(ctx context.Context, sel ast.SelectionSet, v objects.APIKeyQuotaMode) graphql.Marshaler {
 	_ = sel
 	res := graphql.MarshalString(string(v))
 	if res == graphql.Null {
@@ -5390,6 +7118,36 @@ func (ec *executionContext) marshalNString2string(ctx context.Context, sel ast.S
 		}
 	}
 	return res
+}
+
+func (ec *executionContext) unmarshalNString2ᚕstringᚄ(ctx context.Context, v any) ([]string, error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]string, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNString2string(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalNString2ᚕstringᚄ(ctx context.Context, sel ast.SelectionSet, v []string) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNString2string(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) unmarshalNUpdateAPIKeyProfilesInput2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyProfiles(ctx context.Context, v any) (objects.APIKeyProfiles, error) {
@@ -5650,6 +7408,71 @@ func (ec *executionContext) marshalN__TypeKind2string(ctx context.Context, sel a
 	return res
 }
 
+func (ec *executionContext) marshalOAPIKeyModelQuota2ᚕgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyModelQuotaᚄ(ctx context.Context, sel ast.SelectionSet, v []objects.APIKeyModelQuota) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNAPIKeyModelQuota2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyModelQuota(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalOAPIKeyModelQuotaInput2ᚕgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyModelQuotaᚄ(ctx context.Context, v any) ([]objects.APIKeyModelQuota, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]objects.APIKeyModelQuota, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNAPIKeyModelQuotaInput2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyModelQuota(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
 func (ec *executionContext) marshalOAPIKeyProfile2ᚕgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyProfileᚄ(ctx context.Context, sel ast.SelectionSet, v []objects.APIKeyProfile) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -5711,6 +7534,21 @@ func (ec *executionContext) marshalOAPIKeyQuota2ᚖgithubᚗcomᚋloopljᚋaxonh
 	return ec._APIKeyQuota(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalOAPIKeyQuotaBoost2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaBoost(ctx context.Context, sel ast.SelectionSet, v *objects.APIKeyQuotaBoost) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._APIKeyQuotaBoost(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOAPIKeyQuotaBoostInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaBoost(ctx context.Context, v any) (*objects.APIKeyQuotaBoost, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputAPIKeyQuotaBoostInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) marshalOAPIKeyQuotaCalendarDuration2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaCalendarDuration(ctx context.Context, sel ast.SelectionSet, v *objects.APIKeyQuotaCalendarDuration) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -5734,6 +7572,38 @@ func (ec *executionContext) unmarshalOAPIKeyQuotaInput2ᚖgithubᚗcomᚋlooplj�
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalOAPIKeyQuotaMode2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaMode(ctx context.Context, v any) (objects.APIKeyQuotaMode, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := objects.APIKeyQuotaMode(tmp)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOAPIKeyQuotaMode2githubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaMode(ctx context.Context, sel ast.SelectionSet, v objects.APIKeyQuotaMode) graphql.Marshaler {
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(string(v))
+	return res
+}
+
+func (ec *executionContext) unmarshalOAPIKeyQuotaMode2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaMode(ctx context.Context, v any) (*objects.APIKeyQuotaMode, error) {
+	if v == nil {
+		return nil, nil
+	}
+	tmp, err := graphql.UnmarshalString(v)
+	res := objects.APIKeyQuotaMode(tmp)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOAPIKeyQuotaMode2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaMode(ctx context.Context, sel ast.SelectionSet, v *objects.APIKeyQuotaMode) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(string(*v))
+	return res
+}
+
 func (ec *executionContext) marshalOAPIKeyQuotaPastDuration2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaPastDuration(ctx context.Context, sel ast.SelectionSet, v *objects.APIKeyQuotaPastDuration) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -5746,6 +7616,21 @@ func (ec *executionContext) unmarshalOAPIKeyQuotaPastDurationInput2ᚖgithubᚗc
 		return nil, nil
 	}
 	res, err := ec.unmarshalInputAPIKeyQuotaPastDurationInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOAPIKeyQuotaTokenWeights2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaTokenWeights(ctx context.Context, sel ast.SelectionSet, v *objects.APIKeyQuotaTokenWeights) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._APIKeyQuotaTokenWeights(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOAPIKeyQuotaTokenWeightsInput2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐAPIKeyQuotaTokenWeights(ctx context.Context, v any) (*objects.APIKeyQuotaTokenWeights, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := ec.unmarshalInputAPIKeyQuotaTokenWeightsInput(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
@@ -5826,6 +7711,23 @@ func (ec *executionContext) marshalODecimalInput2ᚖgithubᚗcomᚋshopspringᚋ
 	_ = ctx
 	res := objects.MarshalDecimal(*v)
 	return res
+}
+
+func (ec *executionContext) unmarshalOFloat2ᚖfloat64(ctx context.Context, v any) (*float64, error) {
+	if v == nil {
+		return nil, nil
+	}
+	res, err := graphql.UnmarshalFloatContext(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOFloat2ᚖfloat64(ctx context.Context, sel ast.SelectionSet, v *float64) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	res := graphql.MarshalFloatContext(*v)
+	return graphql.WrapContextMarshaler(ctx, res)
 }
 
 func (ec *executionContext) unmarshalOID2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐGUID(ctx context.Context, v any) (*objects.GUID, error) {
@@ -5961,6 +7863,18 @@ func (ec *executionContext) unmarshalOModelMappingInput2ᚕgithubᚗcomᚋlooplj
 		}
 	}
 	return res, nil
+}
+
+func (ec *executionContext) unmarshalOString2string(ctx context.Context, v any) (string, error) {
+	res, err := graphql.UnmarshalString(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOString2string(ctx context.Context, sel ast.SelectionSet, v string) graphql.Marshaler {
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(v)
+	return res
 }
 
 func (ec *executionContext) unmarshalOString2ᚕstringᚄ(ctx context.Context, v any) ([]string, error) {

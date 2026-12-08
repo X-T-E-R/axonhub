@@ -133,6 +133,27 @@ export interface PortalQuota {
   end: string | null;
 }
 
+export interface PortalPersonalModelQuota {
+  keyID: number;
+  keyName: string;
+  label: string;
+  mode: string;
+  modelIDs: string[];
+  excludedModelIDs?: string[];
+  requests: number | null;
+  totalTokens: number | null;
+  cost: string | null;
+  usedRequests: number;
+  usedTokens: number;
+  usedCost: string;
+  periodType: 'all_time' | 'past_duration' | 'calendar_duration' | string;
+  periodUnit: 'day' | 'week' | 'month' | 'minute' | 'hour' | '' | string;
+  periodValue: number | null;
+  windowStart: string | null;
+  resetAt: string | null;
+  boostExpiresAt: string | null;
+}
+
 export interface PortalKey {
   id: number;
   projectID: number;
@@ -275,6 +296,7 @@ export const MODEL_SERIES_FIELDS = `slug title subtitle badge modelPatterns when
 export const ONBOARDING_FIELDS = `heroTitle heroSubtitle downloads { platform label url note } quickstartSteps { title description code } wechatSteps { title description code } skillsHint`;
 export const SUBSCRIPTION_FIELDS = `subscriptionURL kikiSchemeURL cliCommand maskedKey keyID cohort updatedAt`;
 export const POOL_QUOTA_FIELDS = `slug title subtitle badge models whenToUse expectedQuota availability autoDiscovered windows { key label usageRatio remainingPercent resetAt } nextResetAt updatedAt`;
+export const PERSONAL_MODEL_QUOTA_FIELDS = `keyID keyName label mode modelIDs excludedModelIDs requests totalTokens cost usedRequests usedTokens usedCost periodType periodUnit periodValue windowStart resetAt boostExpiresAt`;
 export const SKILL_FIELDS = `slug name category summary tags version sha256 sizeBytes downloadURL aiInstallPrompt`;
 
 export function usePortalQuery<T>(name: string, query: string, variables: Record<string, unknown> = {}, enabled = true) {
@@ -301,5 +323,6 @@ export const SUBSCRIPTION_QUERY = `query PortalSubscription($projectID: Int!) { 
 export const ROTATE_SUBSCRIPTION_MUTATION = `mutation RotatePortalSubscription($projectID: Int!, $rotateKey: Boolean!) { rotateSubscription(projectID: $projectID, rotateKey: $rotateKey) { ${SUBSCRIPTION_FIELDS} } }`;
 export const UPDATE_LAB_GROUP_MUTATION = `mutation UpdateLabGroup($labGroup: String!) { updateLabGroup(labGroup: $labGroup) { id email firstName lastName preferLanguage accessMode avatar hasPassword cohort } }`;
 export const POOL_QUOTAS_QUERY = `query PortalPoolQuotas($projectID: Int!) { poolQuotas(projectID: $projectID) { ${POOL_QUOTA_FIELDS} } }`;
+export const PERSONAL_MODEL_QUOTAS_QUERY = `query PortalPersonalModelQuotas($projectID: Int!) { personalModelQuotas(projectID: $projectID) { ${PERSONAL_MODEL_QUOTA_FIELDS} } }`;
 export const SKILLS_QUERY = `query PortalSkills { skills { ${SKILL_FIELDS} } }`;
 export const DASHBOARD_QUERY = `query PortalDashboard($projectID: Int, $period: String!, $keyID: Int) { dashboard(projectID: $projectID, period: $period, keyID: $keyID) { requests successfulRequests usageCount inputTokens outputTokens cachedTokens totalTokens pricedCount cost models { modelID usageCount inputTokens outputTokens cachedTokens totalTokens pricedCount cost } days { day totalTokens } recentRequests { id createdAt status modelID usageReported totalTokens cost } } }`;

@@ -343,7 +343,14 @@ func (s *UsageLogService) CreateUsageLogFromRequest(
 			return nil, nil
 		}
 		cost := observationUsageCost{items: items, total: total, referenceID: reference}
-		pending := &observationPendingUsage{apiKeyID: requestCopy.APIKeyID, createdAt: capturedAt, tokens: usageCopy.TotalTokens, cost: total}
+		pending := &observationPendingUsage{
+			apiKeyID:  requestCopy.APIKeyID,
+			modelID:   executionCopy.ModelID,
+			createdAt: capturedAt,
+			tokens:    usageCopy.TotalTokens,
+			breakdown: extractTokenBreakdown(&usageCopy),
+			cost:      total,
+		}
 		// Accounting owns explicit IDs and the frozen fact; it does not need
 		// trace, routing, transport buffers or a selected provider credential.
 		usageCtx := context.WithValue(context.Background(), observationPendingUsageKey{}, pending)

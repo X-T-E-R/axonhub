@@ -139,6 +139,26 @@ type PortalQuota struct {
 	Start        *time.Time `json:"start"`
 	End          *time.Time `json:"end"`
 }
+type PortalPersonalModelQuota struct {
+	KeyID            int        `json:"keyID"`
+	KeyName          string     `json:"keyName"`
+	Label            string     `json:"label"`
+	Mode             string     `json:"mode"`
+	ModelIDs         []string   `json:"modelIDs"`
+	ExcludedModelIDs []string   `json:"excludedModelIDs"`
+	Requests         *int64     `json:"requests"`
+	TotalTokens    *int64     `json:"totalTokens"`
+	Cost           *string    `json:"cost"`
+	UsedRequests   int64      `json:"usedRequests"`
+	UsedTokens     int64      `json:"usedTokens"`
+	UsedCost       string     `json:"usedCost"`
+	PeriodType     string     `json:"periodType"`
+	PeriodUnit     string     `json:"periodUnit"`
+	PeriodValue    *int64     `json:"periodValue"`
+	WindowStart    *time.Time `json:"windowStart"`
+	ResetAt        *time.Time `json:"resetAt"`
+	BoostExpiresAt *time.Time `json:"boostExpiresAt"`
+}
 type PortalKeyInput struct {
 	Name       string   `json:"name"`
 	ModelIDs   []string `json:"modelIDs"`

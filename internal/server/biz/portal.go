@@ -175,6 +175,108 @@ func (s *PortalService) keyDTO(ctx context.Context, k *ent.APIKey) (*objects.Por
 	}
 	return dto, nil
 }
+
+// PersonalModelQuotas returns the effective enforced per-model quotas and realtime
+// consumption for the authenticated user's enabled personal keys in projectID.
+// Unlimited models, key-level unlimited exemptions, and shadow-mode rules are excluded.
+func (s *PortalService) PersonalModelQuotas(ctx context.Context, projectID int) ([]*objects.PortalPersonalModelQuota, error) {
+	u, err := portalCurrentUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	g, err := s.group(ctx, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("group unavailable")
+	}
+
+	bypassCtx := authz.WithSystemBypass(ctx, "portal-personal-model-quotas")
+	q := s.entFromContext(bypassCtx).APIKey.Query().Where(
+		apikey.UserIDEQ(u.ID),
+		apikey.ProjectIDEQ(projectID),
+		apikey.TypeEQ(apikey.TypePersonal),
+		apikey.StatusEQ(apikey.StatusEnabled),
+	)
+	if u.AccessMode == user.AccessModePortal {
+		q = q.Where(apikey.PortalManagedEQ(true))
+	}
+	keys, err := q.Order(ent.Desc(apikey.FieldPortalManaged), ent.Asc(apikey.FieldID)).All(bypassCtx)
+	if err != nil {
+		return nil, err
+	}
+
+	hideCost := u.AccessMode == user.AccessModePortal
+	var explicitProjModels []string
+	hasExplicitProjModels := false
+	if projProfile := g.GetActiveProfile(); projProfile != nil && projProfile.ModelIDs != nil {
+		explicitProjModels = *projProfile.ModelIDs
+		hasExplicitProjModels = true
+	}
+
+	out := make([]*objects.PortalPersonalModelQuota, 0)
+	for _, k := range keys {
+		keyCopy := *k
+		keyCopy.Edges.Project = g
+		usages, err := s.quota.EffectiveModelQuotaUsages(ctx, &keyCopy)
+		if err != nil {
+			return nil, err
+		}
+		for _, mq := range usages {
+			if mq.Quota == nil || mq.Mode == objects.APIKeyQuotaModeShadow {
+				continue
+			}
+			if mq.Source == ModelQuotaSourceProject && hasExplicitProjModels && len(mq.ExcludedModelIDs) > 0 {
+				// If every authorized model matching this project rule is covered by key-level overrides, omit it.
+				hasUncovered := false
+				for _, m := range explicitProjModels {
+					if KeyAllowsModel(&keyCopy, m) && matchesModelQuotaPatterns(m, mq.ModelIDs) && !matchesModelQuotaPatterns(m, mq.ExcludedModelIDs) {
+						hasUncovered = true
+						break
+					}
+				}
+				if !hasUncovered {
+					continue
+				}
+			}
+			excluded := make([]string, len(mq.ExcludedModelIDs))
+			copy(excluded, mq.ExcludedModelIDs)
+			row := &objects.PortalPersonalModelQuota{
+				KeyID:            k.ID,
+				KeyName:          k.Name,
+				Label:            mq.Label,
+				Mode:             string(mq.Mode),
+				ModelIDs:         slices.Clone(mq.ModelIDs),
+				ExcludedModelIDs: excluded,
+				Requests:         mq.Quota.Requests,
+				TotalTokens:      mq.Quota.TotalTokens,
+				UsedRequests:     mq.Usage.RequestCount,
+				UsedTokens:       mq.Usage.TotalTokens,
+				PeriodType:       string(mq.Quota.Period.Type),
+				WindowStart:      mq.Window.Start,
+				BoostExpiresAt:   mq.BoostExpiresAt,
+			}
+			if !hideCost {
+				row.UsedCost = mq.Usage.TotalCost.String()
+				if mq.Quota.Cost != nil {
+					row.Cost = lo.ToPtr(mq.Quota.Cost.String())
+				}
+			}
+			switch mq.Quota.Period.Type {
+			case objects.APIKeyQuotaPeriodTypePastDuration:
+				if mq.Quota.Period.PastDuration != nil {
+					row.PeriodUnit = string(mq.Quota.Period.PastDuration.Unit)
+					row.PeriodValue = lo.ToPtr(mq.Quota.Period.PastDuration.Value)
+				}
+			case objects.APIKeyQuotaPeriodTypeCalendarDuration:
+				if mq.Quota.Period.CalendarDuration != nil {
+					row.PeriodUnit = string(mq.Quota.Period.CalendarDuration.Unit)
+				}
+				row.ResetAt = mq.Window.End
+			}
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
 func (s *PortalService) Keys(ctx context.Context, projectID *int, first int, after *int) (*objects.PortalKeyPage, error) {
 	if _, err := portalCurrentUser(ctx); err != nil {
 		return nil, err

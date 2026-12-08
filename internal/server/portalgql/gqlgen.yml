@@ -22,6 +22,8 @@ models:
     model: github.com/looplj/axonhub/internal/objects.PortalKeyPage
   PortalQuota:
     model: github.com/looplj/axonhub/internal/objects.PortalQuota
+  PortalPersonalModelQuota:
+    model: github.com/looplj/axonhub/internal/objects.PortalPersonalModelQuota
   PortalModel:
     model: github.com/looplj/axonhub/internal/objects.PortalModel
   PortalModelChannel:

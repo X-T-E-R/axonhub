@@ -35,7 +35,17 @@ func (s *APIKeyProfileTemplateService) CreateTemplate(ctx context.Context, input
 	client := s.entFromContext(ctx)
 
 	if profile != nil {
-		profile.Name = input.Name
+		cloned := profile.Clone()
+		cloned.Name = input.Name
+		if err := validateQuota(fmt.Sprintf("profile '%s' quota", cloned.Name), cloned.Quota); err != nil {
+			return nil, err
+		}
+		normalizedModelQuotas, err := normalizeAndValidateModelQuotas(cloned.Name, cloned.ModelQuotas, true)
+		if err != nil {
+			return nil, err
+		}
+		cloned.ModelQuotas = normalizedModelQuotas
+		profile = cloned
 	}
 
 	create := client.APIKeyProfileTemplate.Create().
@@ -124,12 +134,21 @@ func (s *APIKeyProfileTemplateService) UpdateTemplate(ctx context.Context, id in
 			if getErr != nil {
 				return fmt.Errorf("failed to get template: %w", getErr)
 			}
+			cloned := profile.Clone()
 			if input.Name != nil {
-				profile.Name = *input.Name
+				cloned.Name = *input.Name
 			} else {
-				profile.Name = existing.Name
+				cloned.Name = existing.Name
 			}
-			update.SetProfile(profile)
+			if err := validateQuota(fmt.Sprintf("profile '%s' quota", cloned.Name), cloned.Quota); err != nil {
+				return err
+			}
+			normalizedModelQuotas, err := normalizeAndValidateModelQuotas(cloned.Name, cloned.ModelQuotas, true)
+			if err != nil {
+				return err
+			}
+			cloned.ModelQuotas = normalizedModelQuotas
+			update.SetProfile(cloned)
 		}
 
 		var saveErr error

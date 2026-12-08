@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
+	"path"
 	"strings"
 	"time"
 
@@ -582,27 +584,32 @@ func (s *APIKeyService) UpdateAPIKeyProfiles(ctx context.Context, id int, profil
 		}
 	}
 
+	normalized := profiles.Clone()
+	if normalized == nil {
+		normalized = &objects.APIKeyProfiles{}
+	}
+
 	// Validate that profile names are unique (case-insensitive)
-	if err := validateProfileNames(profiles.Profiles); err != nil {
+	if err := validateProfileNames(normalized.Profiles); err != nil {
 		return nil, err
 	}
 
 	// Validate that active profile exists in the profiles list
-	if err := validateActiveProfile(profiles.ActiveProfile, profiles.Profiles); err != nil {
+	if err := validateActiveProfile(normalized.ActiveProfile, normalized.Profiles); err != nil {
 		return nil, err
 	}
 
-	if err := validateProfileFilters(profiles.Profiles); err != nil {
+	if err := validateProfileFilters(normalized.Profiles); err != nil {
 		return nil, err
 	}
 
-	// Validate quota configuration (if present)
-	if err := validateProfileQuota(profiles.Profiles); err != nil {
+	// Validate and normalize quota & per-model quota configuration (if present)
+	if err := validateAndNormalizeProfileQuotas(normalized.Profiles); err != nil {
 		return nil, err
 	}
 
 	apiKey, err := client.APIKey.UpdateOneID(id).
-		SetProfiles(&profiles).
+		SetProfiles(normalized).
 		Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update API key profiles: %w", err)
@@ -657,59 +664,221 @@ func validateProfileFilters(profiles []objects.APIKeyProfile) error {
 
 func validateProfileQuota(profiles []objects.APIKeyProfile) error {
 	for _, profile := range profiles {
-		if profile.Quota == nil {
-			continue
+		if err := validateQuota(fmt.Sprintf("profile '%s' quota", profile.Name), profile.Quota); err != nil {
+			return err
 		}
-
-		q := profile.Quota
-		if q.Requests == nil && q.TotalTokens == nil && q.Cost == nil {
-			return fmt.Errorf("profile '%s' quota must set at least one limit", profile.Name)
-		}
-
-		if q.Requests != nil && *q.Requests <= 0 {
-			return fmt.Errorf("profile '%s' quota.requests must be positive", profile.Name)
-		}
-
-		if q.TotalTokens != nil && *q.TotalTokens <= 0 {
-			return fmt.Errorf("profile '%s' quota.totalTokens must be positive", profile.Name)
-		}
-
-		if q.Cost != nil && q.Cost.IsNegative() {
-			return fmt.Errorf("profile '%s' quota.cost must be non-negative", profile.Name)
-		}
-
-		switch q.Period.Type {
-		case objects.APIKeyQuotaPeriodTypeAllTime:
-		case objects.APIKeyQuotaPeriodTypePastDuration:
-			if q.Period.PastDuration == nil {
-				return fmt.Errorf("profile '%s' quota.period.pastDuration is required", profile.Name)
-			}
-
-			if q.Period.PastDuration.Value <= 0 {
-				return fmt.Errorf("profile '%s' quota.period.pastDuration.value must be positive", profile.Name)
-			}
-
-			switch q.Period.PastDuration.Unit {
-			case objects.APIKeyQuotaPastDurationUnitMinute, objects.APIKeyQuotaPastDurationUnitHour, objects.APIKeyQuotaPastDurationUnitDay:
-			default:
-				return fmt.Errorf("profile '%s' quota.period.pastDuration.unit is invalid", profile.Name)
-			}
-		case objects.APIKeyQuotaPeriodTypeCalendarDuration:
-			if q.Period.CalendarDuration == nil {
-				return fmt.Errorf("profile '%s' quota.period.calendarDuration is required", profile.Name)
-			}
-
-			switch q.Period.CalendarDuration.Unit {
-			case objects.APIKeyQuotaCalendarDurationUnitDay, objects.APIKeyQuotaCalendarDurationUnitMonth:
-			default:
-				return fmt.Errorf("profile '%s' quota.period.calendarDuration.unit is invalid", profile.Name)
-			}
-		default:
-			return fmt.Errorf("profile '%s' quota.period.type is invalid", profile.Name)
+		if _, err := normalizeAndValidateModelQuotas(profile.Name, profile.ModelQuotas, true); err != nil {
+			return err
 		}
 	}
 
 	return nil
+}
+
+func validateAndNormalizeProfileQuotas(profiles []objects.APIKeyProfile) error {
+	for i := range profiles {
+		if err := validateQuota(fmt.Sprintf("profile '%s' quota", profiles[i].Name), profiles[i].Quota); err != nil {
+			return err
+		}
+		normalized, err := normalizeAndValidateModelQuotas(profiles[i].Name, profiles[i].ModelQuotas, true)
+		if err != nil {
+			return err
+		}
+		profiles[i].ModelQuotas = normalized
+	}
+
+	return nil
+}
+
+func validateQuota(scope string, q *objects.APIKeyQuota) error {
+	if q == nil {
+		return nil
+	}
+
+	if q.Requests == nil && q.TotalTokens == nil && q.Cost == nil {
+		return fmt.Errorf("%s must set at least one limit", scope)
+	}
+
+	if q.Requests != nil && *q.Requests <= 0 {
+		return fmt.Errorf("%s.requests must be positive", scope)
+	}
+
+	if q.TotalTokens != nil && *q.TotalTokens <= 0 {
+		return fmt.Errorf("%s.totalTokens must be positive", scope)
+	}
+
+	if q.Cost != nil && q.Cost.IsNegative() {
+		return fmt.Errorf("%s.cost must be non-negative", scope)
+	}
+
+	if q.TokenWeights != nil {
+		if err := validateQuotaTokenWeights(scope+".tokenWeights", q.TokenWeights); err != nil {
+			return err
+		}
+	}
+
+	switch q.Period.Type {
+	case objects.APIKeyQuotaPeriodTypeAllTime:
+	case objects.APIKeyQuotaPeriodTypePastDuration:
+		if q.Period.PastDuration == nil {
+			return fmt.Errorf("%s.period.pastDuration is required", scope)
+		}
+
+		if q.Period.PastDuration.Value <= 0 {
+			return fmt.Errorf("%s.period.pastDuration.value must be positive", scope)
+		}
+
+		switch q.Period.PastDuration.Unit {
+		case objects.APIKeyQuotaPastDurationUnitMinute, objects.APIKeyQuotaPastDurationUnitHour, objects.APIKeyQuotaPastDurationUnitDay:
+		default:
+			return fmt.Errorf("%s.period.pastDuration.unit is invalid", scope)
+		}
+	case objects.APIKeyQuotaPeriodTypeCalendarDuration:
+		if q.Period.CalendarDuration == nil {
+			return fmt.Errorf("%s.period.calendarDuration is required", scope)
+		}
+
+		switch q.Period.CalendarDuration.Unit {
+		case objects.APIKeyQuotaCalendarDurationUnitDay, objects.APIKeyQuotaCalendarDurationUnitWeek, objects.APIKeyQuotaCalendarDurationUnitMonth:
+		default:
+			return fmt.Errorf("%s.period.calendarDuration.unit is invalid", scope)
+		}
+	default:
+		return fmt.Errorf("%s.period.type is invalid", scope)
+	}
+
+	return nil
+}
+
+func validateQuotaTokenWeights(scope string, w *objects.APIKeyQuotaTokenWeights) error {
+	check := func(name string, v *float64) error {
+		if v == nil {
+			return nil
+		}
+		if math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0 {
+			return fmt.Errorf("%s.%s must be a finite non-negative number", scope, name)
+		}
+		return nil
+	}
+	if err := check("input", w.Input); err != nil {
+		return err
+	}
+	if err := check("output", w.Output); err != nil {
+		return err
+	}
+	if err := check("cacheRead", w.CacheRead); err != nil {
+		return err
+	}
+	return check("cacheWrite", w.CacheWrite)
+}
+
+func validateQuotaBoost(scope string, b *objects.APIKeyQuotaBoost) error {
+	if b == nil {
+		return nil
+	}
+	if b.Requests == nil && b.TotalTokens == nil && b.Cost == nil {
+		return fmt.Errorf("%s must set at least one positive boost value", scope)
+	}
+	if b.Requests != nil && *b.Requests <= 0 {
+		return fmt.Errorf("%s.requests must be positive", scope)
+	}
+	if b.TotalTokens != nil && *b.TotalTokens <= 0 {
+		return fmt.Errorf("%s.totalTokens must be positive", scope)
+	}
+	if b.Cost != nil && !b.Cost.IsPositive() {
+		return fmt.Errorf("%s.cost must be positive", scope)
+	}
+	return nil
+}
+
+func normalizeAndValidateModelQuotas(profileName string, modelQuotas []objects.APIKeyModelQuota, allowUnlimited bool) ([]objects.APIKeyModelQuota, error) {
+	if len(modelQuotas) == 0 {
+		return nil, nil
+	}
+
+	normalized := make([]objects.APIKeyModelQuota, 0, len(modelQuotas))
+	unlimitedPatterns := make(map[string]struct{})
+	limitedPatterns := make(map[string]struct{})
+
+	for i, mq := range modelQuotas {
+		scope := fmt.Sprintf("profile '%s' modelQuotas[%d]", profileName, i)
+		if len(mq.ModelIDs) == 0 {
+			return nil, fmt.Errorf("%s.modelIDs must not be empty", scope)
+		}
+
+		if !mq.Mode.IsValid() {
+			return nil, fmt.Errorf("%s.mode is invalid", scope)
+		}
+
+		deduped := make([]string, 0, len(mq.ModelIDs))
+		seen := make(map[string]struct{}, len(mq.ModelIDs))
+		for _, raw := range mq.ModelIDs {
+			modelID := strings.TrimSpace(raw)
+			if modelID == "" {
+				return nil, fmt.Errorf("%s.modelIDs cannot contain empty model ID", scope)
+			}
+			if strings.Trim(modelID, "*") == "" {
+				return nil, fmt.Errorf("%s.modelIDs cannot contain wildcard '*'; use top-level quota instead", scope)
+			}
+			lower := strings.ToLower(modelID)
+			if _, err := path.Match(lower, ""); err != nil {
+				return nil, fmt.Errorf("%s.modelIDs pattern %q is invalid: %w", scope, modelID, err)
+			}
+			if _, ok := seen[lower]; ok {
+				continue
+			}
+			seen[lower] = struct{}{}
+			deduped = append(deduped, modelID)
+		}
+
+		if mq.Unlimited {
+			if !allowUnlimited {
+				return nil, fmt.Errorf("%s.unlimited is not allowed on project profiles", scope)
+			}
+			if mq.Quota != nil {
+				return nil, fmt.Errorf("%s cannot set both unlimited and quota", scope)
+			}
+			if mq.Boost != nil {
+				return nil, fmt.Errorf("%s cannot set both unlimited and boost", scope)
+			}
+			if mq.Mode == objects.APIKeyQuotaModeShadow {
+				return nil, fmt.Errorf("%s cannot set both unlimited and shadow mode", scope)
+			}
+			for _, modelID := range deduped {
+				unlimitedPatterns[strings.ToLower(modelID)] = struct{}{}
+			}
+		} else {
+			if mq.Quota == nil {
+				return nil, fmt.Errorf("%s.quota is required when unlimited is false", scope)
+			}
+			if err := validateQuota(scope+".quota", mq.Quota); err != nil {
+				return nil, err
+			}
+			if err := validateQuotaBoost(scope+".boost", mq.Boost); err != nil {
+				return nil, err
+			}
+			for _, modelID := range deduped {
+				limitedPatterns[strings.ToLower(modelID)] = struct{}{}
+			}
+		}
+
+		normalized = append(normalized, objects.APIKeyModelQuota{
+			Label:     strings.TrimSpace(mq.Label),
+			ModelIDs:  deduped,
+			Quota:     mq.Quota.Clone(),
+			Unlimited: mq.Unlimited,
+			Mode:      mq.Mode.OrDefault(),
+			Boost:     mq.Boost.Clone(),
+		})
+	}
+
+	for pat := range unlimitedPatterns {
+		if _, conflict := limitedPatterns[pat]; conflict {
+			return nil, fmt.Errorf("profile '%s' modelQuotas cannot mark model '%s' as both unlimited and limited", profileName, pat)
+		}
+	}
+
+	return normalized, nil
 }
 
 func validateAllowedIPs(ips []string) error {

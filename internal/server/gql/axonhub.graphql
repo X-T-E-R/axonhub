@@ -1203,6 +1203,7 @@ input APIKeyProfileInput {
   channelTagsMatchMode: ChannelTagsMatchMode
   modelIDs: [String!]
   quota: APIKeyQuotaInput
+  modelQuotas: [APIKeyModelQuotaInput!]
   loadBalanceStrategy: String
 }
 
@@ -1217,6 +1218,7 @@ input ProjectProfileInput {
   channelIDs: [Int!]
   channelTags: [String!]
   channelTagsMatchMode: ChannelTagsMatchMode
+  modelQuotas: [APIKeyModelQuotaInput!]
 }
 
 type ProjectProfiles {
@@ -1230,6 +1232,7 @@ type ProjectProfile {
   channelIDs: [Int!]
   channelTags: [String!]
   channelTagsMatchMode: ChannelTagsMatchMode
+  modelQuotas: [APIKeyModelQuota!]
 }
 
 input UpdateAPIKeyScopesInput {
@@ -1249,6 +1252,7 @@ type APIKeyProfile {
   channelTagsMatchMode: ChannelTagsMatchMode
   modelIDs: [String!]
   quota: APIKeyQuota
+  modelQuotas: [APIKeyModelQuota!]
   loadBalanceStrategy: String
 }
 
@@ -1268,11 +1272,63 @@ input LoadApiKeyProfileTemplateInput {
   apiKeyID: ID!
 }
 
+enum APIKeyQuotaMode {
+  enforce
+  shadow
+}
+
+input APIKeyQuotaTokenWeightsInput {
+  input: Float
+  output: Float
+  cacheRead: Float
+  cacheWrite: Float
+}
+
+type APIKeyQuotaTokenWeights {
+  input: Float
+  output: Float
+  cacheRead: Float
+  cacheWrite: Float
+}
+
+input APIKeyQuotaBoostInput {
+  requests: Int
+  totalTokens: Int
+  cost: DecimalInput
+  expiresAt: Time
+}
+
+type APIKeyQuotaBoost {
+  requests: Int
+  totalTokens: Int
+  cost: Decimal
+  expiresAt: Time
+}
+
+input APIKeyModelQuotaInput {
+  label: String
+  modelIDs: [String!]!
+  quota: APIKeyQuotaInput
+  unlimited: Boolean
+  mode: APIKeyQuotaMode
+  boost: APIKeyQuotaBoostInput
+}
+
+type APIKeyModelQuota {
+  label: String!
+  modelIDs: [String!]!
+  quota: APIKeyQuota
+  unlimited: Boolean!
+  mode: APIKeyQuotaMode
+  boost: APIKeyQuotaBoost
+}
+
 input APIKeyQuotaInput {
   requests: Int
   totalTokens: Int
   cost: DecimalInput
   period: APIKeyQuotaPeriodInput!
+  tokenWeights: APIKeyQuotaTokenWeightsInput
 }
 
 input APIKeyQuotaPeriodInput {
@@ -1304,6 +1360,7 @@ input APIKeyQuotaCalendarDurationInput {
 
 enum APIKeyQuotaCalendarDurationUnit {
   day
+  week
   month
 }
 
@@ -1312,6 +1369,7 @@ type APIKeyQuota {
   totalTokens: Int
   cost: Decimal
   period: APIKeyQuotaPeriod!
+  tokenWeights: APIKeyQuotaTokenWeights
 }
 
 type APIKeyQuotaPeriod {
@@ -1340,11 +1398,25 @@ type APIKeyQuotaWindow {
   end: Time
 }
 
+type APIKeyModelQuotaUsage {
+  source: String!
+  profileName: String!
+  label: String!
+  mode: APIKeyQuotaMode!
+  modelIDs: [String!]!
+  excludedModelIDs: [String!]!
+  quota: APIKeyQuota!
+  window: APIKeyQuotaWindow!
+  usage: APIKeyQuotaUsage!
+  boostExpiresAt: Time
+}
+
 type APIKeyProfileQuotaUsage {
   profileName: String!
   quota: APIKeyQuota!
   window: APIKeyQuotaWindow!
   usage: APIKeyQuotaUsage!
+  modelQuotas: [APIKeyModelQuotaUsage!]!
 }
 
 input FetchModelsInput {
@@ -2005,4 +2077,9 @@ extend type Query {
   Returns quota usage for profiles that have quota enabled for an API key.
   """
   apiKeyQuotaUsages(apiKeyId: ID!): [APIKeyProfileQuotaUsage!]!
+
+  """
+  Returns effective per-model quota usages (including key overrides and inherited project defaults) for an API key.
+  """
+  apiKeyModelQuotaUsages(apiKeyId: ID!): [APIKeyModelQuotaUsage!]!
 }

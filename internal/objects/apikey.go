@@ -2,6 +2,7 @@ package objects
 
 import (
 	"slices"
+	"time"
 
 	"github.com/shopspring/decimal"
 )
@@ -12,15 +13,105 @@ type APIKeyProfiles struct {
 }
 
 type APIKeyProfile struct {
-	Name                string         `json:"name"`
-	ModelMappings       []ModelMapping `json:"modelMappings"`
-	Quota               *APIKeyQuota   `json:"quota,omitempty"`
-	LoadBalanceStrategy *string        `json:"loadBalanceStrategy,omitempty"`
+	Name                string             `json:"name"`
+	ModelMappings       []ModelMapping     `json:"modelMappings"`
+	Quota               *APIKeyQuota       `json:"quota,omitempty"`
+	ModelQuotas         []APIKeyModelQuota `json:"modelQuotas,omitempty"`
+	LoadBalanceStrategy *string            `json:"loadBalanceStrategy,omitempty"`
 
 	ChannelIDs           []int                `json:"channelIDs,omitempty"`
 	ChannelTags          []string             `json:"channelTags,omitempty"`
 	ChannelTagsMatchMode ChannelTagsMatchMode `json:"channelTagsMatchMode,omitempty"`
 	ModelIDs             []string             `json:"modelIDs,omitempty"`
+}
+
+type APIKeyQuotaMode string
+
+const (
+	APIKeyQuotaModeEnforce APIKeyQuotaMode = "enforce"
+	APIKeyQuotaModeShadow  APIKeyQuotaMode = "shadow"
+)
+
+func (m APIKeyQuotaMode) IsValid() bool {
+	return m == "" || m == APIKeyQuotaModeEnforce || m == APIKeyQuotaModeShadow
+}
+
+func (m APIKeyQuotaMode) OrDefault() APIKeyQuotaMode {
+	if m == APIKeyQuotaModeShadow {
+		return APIKeyQuotaModeShadow
+	}
+	return APIKeyQuotaModeEnforce
+}
+
+type APIKeyQuotaBoost struct {
+	Requests    *int64           `json:"requests,omitempty"`
+	TotalTokens *int64           `json:"totalTokens,omitempty"`
+	Cost        *decimal.Decimal `json:"cost,omitempty"`
+	ExpiresAt   *time.Time       `json:"expiresAt,omitempty"`
+}
+
+func (b *APIKeyQuotaBoost) Clone() *APIKeyQuotaBoost {
+	if b == nil {
+		return nil
+	}
+	cp := *b
+	if b.Requests != nil {
+		r := *b.Requests
+		cp.Requests = &r
+	}
+	if b.TotalTokens != nil {
+		tt := *b.TotalTokens
+		cp.TotalTokens = &tt
+	}
+	if b.Cost != nil {
+		c := *b.Cost
+		cp.Cost = &c
+	}
+	if b.ExpiresAt != nil {
+		t := *b.ExpiresAt
+		cp.ExpiresAt = &t
+	}
+	return &cp
+}
+
+type APIKeyQuotaTokenWeights struct {
+	Input      *float64 `json:"input,omitempty"`
+	Output     *float64 `json:"output,omitempty"`
+	CacheRead  *float64 `json:"cacheRead,omitempty"`
+	CacheWrite *float64 `json:"cacheWrite,omitempty"`
+}
+
+func (w *APIKeyQuotaTokenWeights) Clone() *APIKeyQuotaTokenWeights {
+	if w == nil {
+		return nil
+	}
+	cp := *w
+	if w.Input != nil {
+		v := *w.Input
+		cp.Input = &v
+	}
+	if w.Output != nil {
+		v := *w.Output
+		cp.Output = &v
+	}
+	if w.CacheRead != nil {
+		v := *w.CacheRead
+		cp.CacheRead = &v
+	}
+	if w.CacheWrite != nil {
+		v := *w.CacheWrite
+		cp.CacheWrite = &v
+	}
+	return &cp
+}
+
+type APIKeyModelQuota struct {
+	Label     string            `json:"label,omitempty"`
+	ModelIDs  []string          `json:"modelIDs"`
+	Quota     *APIKeyQuota      `json:"quota,omitempty"`
+	Unlimited bool              `json:"unlimited,omitempty"`
+	Mode      APIKeyQuotaMode   `json:"mode,omitempty"`
+	Boost     *APIKeyQuotaBoost `json:"boost,omitempty"`
 }
 
 // ChannelTagsMatchMode controls how profile channel tags are matched.
@@ -87,6 +178,50 @@ func MatchChannelTags(allowedTags []string, matchMode ChannelTagsMatchMode, chan
 	}
 }
 
+func (q *APIKeyQuota) Clone() *APIKeyQuota {
+	if q == nil {
+		return nil
+	}
+	cp := *q
+	if q.Requests != nil {
+		r := *q.Requests
+		cp.Requests = &r
+	}
+	if q.TotalTokens != nil {
+		tt := *q.TotalTokens
+		cp.TotalTokens = &tt
+	}
+	if q.Cost != nil {
+		c := *q.Cost
+		cp.Cost = &c
+	}
+	cp.Period = q.Period.clone()
+	cp.TokenWeights = q.TokenWeights.Clone()
+	return &cp
+}
+
+func (mq APIKeyModelQuota) Clone() APIKeyModelQuota {
+	cp := mq
+	if len(mq.ModelIDs) > 0 {
+		cp.ModelIDs = make([]string, len(mq.ModelIDs))
+		copy(cp.ModelIDs, mq.ModelIDs)
+	}
+	cp.Quota = mq.Quota.Clone()
+	cp.Boost = mq.Boost.Clone()
+	return cp
+}
+
+func cloneModelQuotas(src []APIKeyModelQuota) []APIKeyModelQuota {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]APIKeyModelQuota, len(src))
+	for i := range src {
+		out[i] = src[i].Clone()
+	}
+	return out
+}
+
 func (p *APIKeyProfile) Clone() *APIKeyProfile {
 	if p == nil {
 		return nil
@@ -96,23 +231,8 @@ func (p *APIKeyProfile) Clone() *APIKeyProfile {
 		cp.ModelMappings = make([]ModelMapping, len(p.ModelMappings))
 		copy(cp.ModelMappings, p.ModelMappings)
 	}
-	if p.Quota != nil {
-		q := *p.Quota
-		if q.Requests != nil {
-			r := *q.Requests
-			q.Requests = &r
-		}
-		if q.TotalTokens != nil {
-			tt := *q.TotalTokens
-			q.TotalTokens = &tt
-		}
-		if q.Cost != nil {
-			c := *q.Cost
-			q.Cost = &c
-		}
-		q.Period = p.Quota.Period.clone()
-		cp.Quota = &q
-	}
+	cp.Quota = p.Quota.Clone()
+	cp.ModelQuotas = cloneModelQuotas(p.ModelQuotas)
 	if len(p.ChannelIDs) > 0 {
 		cp.ChannelIDs = make([]int, len(p.ChannelIDs))
 		copy(cp.ChannelIDs, p.ChannelIDs)
@@ -149,10 +269,11 @@ func (p *APIKeyQuotaPeriod) clone() APIKeyQuotaPeriod {
 }
 
 type APIKeyQuota struct {
-	Requests    *int64            `json:"requests,omitempty"`
-	TotalTokens *int64            `json:"totalTokens,omitempty"`
-	Cost        *decimal.Decimal  `json:"cost,omitempty"`
-	Period      APIKeyQuotaPeriod `json:"period"`
+	Requests     *int64                   `json:"requests,omitempty"`
+	TotalTokens  *int64                   `json:"totalTokens,omitempty"`
+	Cost         *decimal.Decimal         `json:"cost,omitempty"`
+	Period       APIKeyQuotaPeriod        `json:"period"`
+	TokenWeights *APIKeyQuotaTokenWeights `json:"tokenWeights,omitempty"`
 }
 
 type APIKeyQuotaPeriod struct {
@@ -190,5 +311,6 @@ type APIKeyQuotaCalendarDurationUnit string
 
 const (
 	APIKeyQuotaCalendarDurationUnitDay   APIKeyQuotaCalendarDurationUnit = "day"
+	APIKeyQuotaCalendarDurationUnitWeek  APIKeyQuotaCalendarDurationUnit = "week"
 	APIKeyQuotaCalendarDurationUnitMonth APIKeyQuotaCalendarDurationUnit = "month"
 )

@@ -1,26 +1,36 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { QuotaWindowBars } from '@/components/quota-window-bars';
+import { useSharedMinuteNow } from '@/lib/quota-clock';
+import { formatQuotaAmount } from '@/lib/quota-format';
 import { cn } from '@/lib/utils';
-import type { PortalModel, PortalSeriesQuota } from './data';
+import type { PortalModel, PortalPersonalModelQuota, PortalSeriesQuota } from './data';
 import {
   deriveModelAccessPolicy,
   extractSeriesContextBadge,
+  formatPersonalQuotaBoostLabel,
+  formatPersonalQuotaResetLabel,
+  formatQuotaCompactNumber,
+  getPersonalQuotaDimensions,
   groupModelSeries,
+  matchPersonalQuotasForSeries,
   resolveSeriesRawApiFormats,
   resolveSeriesWireFormatLabels,
   toQuotaBarWindows,
   type ModelAccessPolicy,
   type ModelAccessTier,
   type ModelGroupMode,
+  type PersonalQuotaDimension,
   type PortalHarnessSurface,
 } from './portal-helpers';
 
 interface PoolQuotaLedgerProps {
   series: PortalSeriesQuota[];
   modelMap?: Map<string, PortalModel>;
+  personalQuotas?: PortalPersonalModelQuota[];
+  currencyCode?: string;
   groupMode?: ModelGroupMode;
   showSpecChips?: boolean;
   className?: string;
@@ -120,14 +130,167 @@ export function ModelSurfaceChips({ policy }: { policy: ModelAccessPolicy }) {
   );
 }
 
+export function PersonalModelQuotaList({
+  quotas,
+  nowMs,
+  showKeyName = false,
+  compact = false,
+  currencyCode,
+  testId,
+  className,
+}: {
+  quotas: PortalPersonalModelQuota[];
+  nowMs: number;
+  showKeyName?: boolean;
+  compact?: boolean;
+  currencyCode?: string;
+  testId?: string;
+  className?: string;
+}) {
+  const { t, i18n } = useTranslation();
+
+  if (!quotas.length) return null;
+
+  const formatDimText = (dim: PersonalQuotaDimension) => {
+    if (dim.kind === 'tokens') {
+      return `${formatQuotaCompactNumber(dim.used)} / ${formatQuotaCompactNumber(dim.limit)} ${t('portal.personalQuota.tokensUnit')}`;
+    }
+    if (dim.kind === 'requests') {
+      return `${formatQuotaCompactNumber(dim.used)} / ${formatQuotaCompactNumber(dim.limit)} ${t('portal.personalQuota.requestsUnit')}`;
+    }
+    const unit = currencyCode || 'USD';
+    return `${formatQuotaAmount(dim.used, unit, t, i18n.language)} / ${formatQuotaAmount(dim.limit, unit, t, i18n.language)}`;
+  };
+
+  return (
+    <div
+      data-testid={testId}
+      className={cn(
+        'w-full space-y-2 text-left',
+        compact ? 'mt-2 max-w-[280px]' : 'pt-0.5',
+        className
+      )}
+    >
+      {quotas.map((quota, idx) => {
+        const dims = getPersonalQuotaDimensions(quota);
+        if (!dims.length) return null;
+        const worstDim = dims.reduce((acc, cur) => (cur.ratio > acc.ratio ? cur : acc), dims[0]);
+        const isExhausted = dims.some((d) => d.exhausted);
+        const isWarning = !isExhausted && dims.some((d) => d.warning);
+        const topPct = Math.max(0, Math.round(worstDim.ratio * 100));
+        const pctDisplay = topPct > 999 ? '>999%' : `${topPct}%`;
+        const resetLabel = formatPersonalQuotaResetLabel(quota, nowMs, i18n.language, t);
+        const boostLabel = formatPersonalQuotaBoostLabel(quota.boostExpiresAt, nowMs, i18n.language, t);
+        const ruleTitle = quota.label?.trim() || t('portal.personalQuota.title');
+
+        return (
+          <div
+            key={`${quota.keyID}-${quota.label}-${quota.periodType}-${quota.periodUnit}-${idx}`}
+            data-testid='personal-quota-rule'
+            className={cn(
+              'rounded-lg border px-3 py-2 text-left transition-colors',
+              compact && 'px-2.5 py-1.5',
+              isExhausted
+                ? 'border-destructive/30 bg-destructive/5'
+                : isWarning
+                  ? 'border-amber-500/35 bg-amber-500/8'
+                  : 'border-border/65 bg-secondary/45'
+            )}
+          >
+            <div className='flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5'>
+              <div className='flex min-w-0 flex-wrap items-center gap-1.5'>
+                <span className='text-foreground truncate text-[11px] font-medium'>{ruleTitle}</span>
+                {showKeyName && quota.keyName && (
+                  <span className='border-border/75 bg-background/80 text-muted-foreground max-w-[110px] truncate rounded border px-1.5 py-0 font-mono text-[10px]'>
+                    {quota.keyName}
+                  </span>
+                )}
+              </div>
+              <span
+                className={cn(
+                  'shrink-0 font-mono text-[11px] tabular-nums',
+                  isExhausted
+                    ? 'text-destructive font-semibold'
+                    : isWarning
+                      ? 'font-medium text-amber-800 dark:text-amber-300'
+                      : 'text-muted-foreground font-medium'
+                )}
+              >
+                {pctDisplay}
+                {isExhausted ? ` · ${t('portal.personalQuota.exhausted')}` : ''}
+              </span>
+            </div>
+
+            <div className='mt-1.5 space-y-1.5'>
+              {dims.map((dim) => {
+                const fillPct = Math.max(0, Math.min(100, dim.ratio * 100));
+                const barClass = dim.exhausted
+                  ? 'bg-destructive'
+                  : dim.warning
+                    ? 'bg-amber-500'
+                    : 'bg-emerald-600 dark:bg-emerald-500';
+                const dimPct = Math.max(0, Math.round(dim.ratio * 100));
+                return (
+                  <div key={dim.kind} className='space-y-1'>
+                    <div className='flex items-baseline justify-between gap-2 font-mono text-xs tabular-nums'>
+                      <span
+                        className={cn(
+                          'truncate',
+                          dim.exhausted
+                            ? 'text-destructive font-semibold'
+                            : dim.warning
+                              ? 'font-medium text-amber-900 dark:text-amber-200'
+                              : 'text-foreground font-medium'
+                        )}
+                      >
+                        {formatDimText(dim)}
+                      </span>
+                      {dims.length > 1 && (
+                        <span className='text-muted-foreground shrink-0 text-[10px]'>
+                          {dimPct > 999 ? '>999%' : `${dimPct}%`}
+                        </span>
+                      )}
+                    </div>
+                    <div className='bg-background/85 dark:bg-muted/80 h-1.5 w-full overflow-hidden rounded-full'>
+                      <div
+                        className={cn('h-full rounded-full transition-all duration-300', barClass)}
+                        style={{ width: `${fillPct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className='text-muted-foreground mt-1.5 space-y-0.5 text-[11px] leading-snug tabular-nums'>
+              <div>{resetLabel}</div>
+              {boostLabel && (
+                <div className='text-primary/90 font-medium' data-testid='personal-quota-boost'>
+                  {boostLabel}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function SeriesRow({
   item,
   modelMap,
+  personalQuotas,
+  showKeyName,
+  currencyCode,
   nowMs,
   showSpecChips,
 }: {
   item: PortalSeriesQuota;
   modelMap?: Map<string, PortalModel>;
+  personalQuotas: PortalPersonalModelQuota[];
+  showKeyName: boolean;
+  currencyCode?: string;
   nowMs: number;
   showSpecChips: boolean;
 }) {
@@ -135,6 +298,10 @@ function SeriesRow({
   const [copiedID, setCopiedID] = useState<string | null>(null);
   const statusMeta = AVAILABILITY_META[item.availability] || AVAILABILITY_META.unknown;
   const barWindows = toQuotaBarWindows(item.windows, nowMs);
+  const matchedPersonalQuotas = useMemo(
+    () => matchPersonalQuotasForSeries(item.models, personalQuotas),
+    [item.models, personalQuotas]
+  );
   const rawApiFormats = resolveSeriesRawApiFormats(item, modelMap);
   const formatLabels = resolveSeriesWireFormatLabels(item, modelMap);
   const firstModelType = modelMap ? item.models.map((mid) => modelMap.get(mid)?.type).find(Boolean) : undefined;
@@ -155,7 +322,7 @@ function SeriesRow({
   return (
     <div
       data-testid={`series-row-${item.slug}`}
-      className='grid gap-4 py-4 transition-colors md:grid-cols-[minmax(0,1fr)_minmax(240px,310px)] md:items-start md:gap-8'
+      className='grid gap-4 py-4 transition-colors md:grid-cols-[minmax(0,1fr)_minmax(260px,340px)] md:items-start md:gap-8'
     >
       {/* Left / Main: Series Identity, Model IDs, Live AxonHub apiFormats & Access Policy Chips */}
       <div className='min-w-0 space-y-2'>
@@ -211,7 +378,7 @@ function SeriesRow({
         )}
       </div>
 
-      {/* Right: Cropped Availability, Expected Quota Note, Active Rolling Windows Only */}
+      {/* Right: Cropped Availability, Expected Quota Note, Active Rolling Windows & Personal Model Quotas */}
       <div className='flex min-w-0 flex-col gap-2 md:items-end md:text-right'>
         <div className='inline-flex items-center gap-1.5 text-xs font-medium'>
           <span className={cn('size-2 rounded-full', statusMeta.dotClass)} aria-hidden='true' />
@@ -229,6 +396,16 @@ function SeriesRow({
             <QuotaWindowBars windows={barWindows} mode='remaining' tone='single-hue' showReset nowMs={nowMs} />
           </div>
         )}
+
+        {matchedPersonalQuotas.length > 0 && (
+          <PersonalModelQuotaList
+            quotas={matchedPersonalQuotas}
+            nowMs={nowMs}
+            showKeyName={showKeyName}
+            currencyCode={currencyCode}
+            testId={`personal-model-quotas-${item.slug}`}
+          />
+        )}
       </div>
     </div>
   );
@@ -237,19 +414,20 @@ function SeriesRow({
 export function PoolQuotaLedger({
   series,
   modelMap,
+  personalQuotas = [],
+  currencyCode,
   groupMode = 'family',
   showSpecChips = true,
   className,
 }: PoolQuotaLedgerProps) {
   const { t } = useTranslation();
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
+  const nowMs = useSharedMinuteNow(true);
 
   const groups = useMemo(() => groupModelSeries(series, groupMode, modelMap), [series, groupMode, modelMap]);
+  const hasMultipleQuotaKeys = useMemo(() => {
+    const keyIds = new Set(personalQuotas.map((q) => q.keyID));
+    return keyIds.size > 1;
+  }, [personalQuotas]);
 
   if (!series.length) {
     return (
@@ -273,7 +451,16 @@ export function PoolQuotaLedger({
           )}
           <div className='border-border/70 divide-border/60 divide-y border-y'>
             {grp.items.map((item) => (
-              <SeriesRow key={item.slug} item={item} modelMap={modelMap} nowMs={nowMs} showSpecChips={showSpecChips} />
+              <SeriesRow
+                key={item.slug}
+                item={item}
+                modelMap={modelMap}
+                personalQuotas={personalQuotas}
+                showKeyName={hasMultipleQuotaKeys}
+                currencyCode={currencyCode}
+                nowMs={nowMs}
+                showSpecChips={showSpecChips}
+              />
             ))}
           </div>
         </section>

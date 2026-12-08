@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -85,17 +86,89 @@ func (s *QuotaService) CheckAPIKeyQuota(ctx context.Context, apiKeyID int, quota
 		return QuotaCheckResult{}, err
 	}
 
-	return s.checkAccountedQuota(ctx, apiKeyID, quota, window)
+	return s.checkAccountedQuotaForModels(ctx, apiKeyID, nil, "", quota, window, loc)
+}
+
+func (s *QuotaService) CheckAPIKeyModelQuota(ctx context.Context, apiKeyID int, modelIDs []string, quota *objects.APIKeyQuota) (QuotaCheckResult, error) {
+	return s.CheckAPIKeyModelQuotaWithLabel(ctx, apiKeyID, modelIDs, quota, "")
+}
+
+func (s *QuotaService) CheckAPIKeyModelQuotaWithLabel(ctx context.Context, apiKeyID int, modelIDs []string, quota *objects.APIKeyQuota, label string) (QuotaCheckResult, error) {
+	if quota == nil {
+		return QuotaCheckResult{Allowed: true}, nil
+	}
+	normalizedModels := normalizeQuotaModelPatterns(modelIDs)
+	loc := s.system.TimeLocation(ctx)
+
+	window, err := quotaWindow(xtime.UTCNow(), quota.Period, loc)
+	if err != nil {
+		return QuotaCheckResult{}, err
+	}
+
+	return s.checkAccountedQuotaForModels(ctx, apiKeyID, normalizedModels, strings.TrimSpace(label), quota, window, loc)
 }
 
 func quotaDecision(quota *objects.APIKeyQuota, window QuotaWindow, usage QuotaUsage) QuotaCheckResult {
+	return quotaDecisionForModels(quota, nil, "", window, time.UTC, usage)
+}
+
+func formatQuotaExceededMessage(metric, current, limit string, quota *objects.APIKeyQuota, modelIDs []string, label string, window QuotaWindow, loc *time.Location) string {
+	var prefix string
+	switch {
+	case label != "":
+		prefix = fmt.Sprintf("model quota %q ", label)
+	case len(modelIDs) == 1:
+		prefix = fmt.Sprintf("model %q ", modelIDs[0])
+	case len(modelIDs) > 1:
+		quoted := make([]string, len(modelIDs))
+		for i, m := range modelIDs {
+			quoted[i] = fmt.Sprintf("%q", m)
+		}
+		prefix = fmt.Sprintf("models [%s] ", strings.Join(quoted, ", "))
+	}
+
+	base := fmt.Sprintf("%s%s quota exceeded: %s/%s", prefix, metric, current, limit)
+	scoped := label != "" || len(modelIDs) > 0
+
+	switch quota.Period.Type {
+	case objects.APIKeyQuotaPeriodTypeCalendarDuration:
+		if quota.Period.CalendarDuration != nil {
+			resetLoc := loc
+			if resetLoc == nil {
+				resetLoc = time.UTC
+			}
+			if window.End != nil {
+				resetAt := window.End.In(resetLoc).Format(time.RFC3339)
+				if scoped {
+					return fmt.Sprintf("%s (calendar %s, resets at %s)", base, quota.Period.CalendarDuration.Unit, resetAt)
+				}
+				return fmt.Sprintf("%s (resets at %s)", base, resetAt)
+			}
+			if scoped {
+				return fmt.Sprintf("%s (calendar %s)", base, quota.Period.CalendarDuration.Unit)
+			}
+		}
+	case objects.APIKeyQuotaPeriodTypePastDuration:
+		if scoped && quota.Period.PastDuration != nil {
+			return fmt.Sprintf("%s (past %d %s)", base, quota.Period.PastDuration.Value, quota.Period.PastDuration.Unit)
+		}
+	case objects.APIKeyQuotaPeriodTypeAllTime:
+		if scoped {
+			return fmt.Sprintf("%s (all_time)", base)
+		}
+	}
+
+	return base
+}
+
+func quotaDecisionForModels(quota *objects.APIKeyQuota, modelIDs []string, label string, window QuotaWindow, loc *time.Location, usage QuotaUsage) QuotaCheckResult {
 	if quota.Requests != nil {
 		reqCount := usage.RequestCount
 
 		if reqCount >= *quota.Requests {
 			return QuotaCheckResult{
 				Allowed: false,
-				Message: fmt.Sprintf("requests quota exceeded: %d/%d", reqCount, *quota.Requests),
+				Message: formatQuotaExceededMessage("requests", fmt.Sprintf("%d", reqCount), fmt.Sprintf("%d", *quota.Requests), quota, modelIDs, label, window, loc),
 				Window:  window,
 			}
 		}
@@ -113,7 +186,7 @@ func quotaDecision(quota *objects.APIKeyQuota, window QuotaWindow, usage QuotaUs
 	if quota.TotalTokens != nil && usageAgg.TotalTokens >= *quota.TotalTokens {
 		return QuotaCheckResult{
 			Allowed: false,
-			Message: fmt.Sprintf("total_tokens quota exceeded: %d/%d", usageAgg.TotalTokens, *quota.TotalTokens),
+			Message: formatQuotaExceededMessage("total_tokens", fmt.Sprintf("%d", usageAgg.TotalTokens), fmt.Sprintf("%d", *quota.TotalTokens), quota, modelIDs, label, window, loc),
 			Window:  window,
 		}
 	}
@@ -121,7 +194,7 @@ func quotaDecision(quota *objects.APIKeyQuota, window QuotaWindow, usage QuotaUs
 	if quota.Cost != nil && usageAgg.TotalCost.GreaterThanOrEqual(*quota.Cost) {
 		return QuotaCheckResult{
 			Allowed: false,
-			Message: fmt.Sprintf("cost quota exceeded: %s/%s", usageAgg.TotalCost.String(), quota.Cost.String()),
+			Message: formatQuotaExceededMessage("cost", usageAgg.TotalCost.String(), quota.Cost.String(), quota, modelIDs, label, window, loc),
 			Window:  window,
 		}
 	}
@@ -145,21 +218,56 @@ func quotaDBUnavailable(err error) bool {
 	return errors.As(err, &netErr)
 }
 
-// checkAccountedQuota always reads live usage on healthy calls. While the
+func buildQuotaUsageCacheKey(apiKeyID int, modelIDs []string, quota *objects.APIKeyQuota) (string, error) {
+	periodJSON, err := json.Marshal(quota.Period)
+	if err != nil {
+		return "", fmt.Errorf("marshal quota period: %w", err)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d", apiKeyID)
+	if len(modelIDs) > 0 {
+		modelsJSON, err := json.Marshal(modelIDs)
+		if err != nil {
+			return "", fmt.Errorf("marshal quota models: %w", err)
+		}
+		b.WriteString(":models=")
+		b.Write(modelsJSON)
+	}
+	if quota.TokenWeights != nil {
+		weightsJSON, err := json.Marshal(quota.TokenWeights)
+		if err != nil {
+			return "", fmt.Errorf("marshal quota token weights: %w", err)
+		}
+		b.WriteString(":weights=")
+		b.Write(weightsJSON)
+	}
+	b.WriteByte(':')
+	b.Write(periodJSON)
+	return b.String(), nil
+}
+
+// checkAccountedQuotaForModels always reads live usage on healthy calls. While the
 // breaker is open, serialize local request reservations against the last
 // confirmed usage. Without a confirmed baseline this remains fail-open.
-func (s *QuotaService) checkAccountedQuota(ctx context.Context, apiKeyID int, quota *objects.APIKeyQuota, window QuotaWindow) (QuotaCheckResult, error) {
+func (s *QuotaService) checkAccountedQuotaForModels(
+	ctx context.Context,
+	apiKeyID int,
+	modelIDs []string,
+	label string,
+	quota *objects.APIKeyQuota,
+	window QuotaWindow,
+	loc *time.Location,
+) (QuotaCheckResult, error) {
 	if err := ctx.Err(); err != nil {
 		return QuotaCheckResult{}, err
 	}
-	periodJSON, err := json.Marshal(quota.Period)
+	key, err := buildQuotaUsageCacheKey(apiKeyID, modelIDs, quota)
 	if err != nil {
-		return QuotaCheckResult{}, fmt.Errorf("marshal quota period: %w", err)
+		return QuotaCheckResult{}, err
 	}
-	key := fmt.Sprintf("%d:%s", apiKeyID, periodJSON)
 	s.usageMu.Lock()
 	if time.Now().Before(s.dbDegradedUntil) {
-		decision, _ := s.degradedQuotaLocked(key, quota, window, time.Now())
+		decision, _ := s.degradedQuotaForModelsLocked(key, modelIDs, label, quota, window, loc, time.Now())
 		s.usageMu.Unlock()
 		return decision, nil
 	}
@@ -168,11 +276,11 @@ func (s *QuotaService) checkAccountedQuota(ctx context.Context, apiKeyID int, qu
 	queryCtx, cancel := context.WithTimeout(ctx, quotaUsageQueryTimeout)
 	defer cancel()
 	usage, err := authz.RunWithSystemBypass(queryCtx, "quota-accounted-usage", func(bypassCtx context.Context) (QuotaUsage, error) {
-		return s.accountedUsage(bypassCtx, apiKeyID, window)
+		return s.accountedUsageForModels(bypassCtx, apiKeyID, modelIDs, quota.TokenWeights, window)
 	})
 	if err == nil {
 		s.storeQuotaUsage(key, window, usage)
-		return quotaDecision(quota, window, usage), nil
+		return quotaDecisionForModels(quota, modelIDs, label, window, loc, usage), nil
 	}
 	if ctx.Err() != nil {
 		return QuotaCheckResult{}, ctx.Err()
@@ -186,15 +294,19 @@ func (s *QuotaService) checkAccountedQuota(ctx context.Context, apiKeyID int, qu
 	if tripped {
 		s.dbDegradedUntil = now.Add(quotaUsageDegradedBackoff)
 	}
-	decision, cached := s.degradedQuotaLocked(key, quota, window, now)
+	decision, cached := s.degradedQuotaForModelsLocked(key, modelIDs, label, quota, window, loc, now)
 	s.usageMu.Unlock()
 	if tripped {
-		log.Warn(ctx, "quota usage query degraded; serving cached usage", zap.Int("api_key_id", apiKeyID), zap.Bool("cached", cached), zap.Error(err))
+		log.Warn(ctx, "quota usage query degraded; serving cached usage", zap.Int("api_key_id", apiKeyID), zap.Strings("model_ids", modelIDs), zap.Bool("cached", cached), zap.Error(err))
 	}
 	return decision, nil
 }
 
 func (s *QuotaService) degradedQuotaLocked(key string, quota *objects.APIKeyQuota, window QuotaWindow, now time.Time) (QuotaCheckResult, bool) {
+	return s.degradedQuotaForModelsLocked(key, nil, "", quota, window, time.UTC, now)
+}
+
+func (s *QuotaService) degradedQuotaForModelsLocked(key string, modelIDs []string, label string, quota *objects.APIKeyQuota, window QuotaWindow, loc *time.Location, now time.Time) (QuotaCheckResult, bool) {
 	entry, ok := s.usageCache[key]
 	if !ok {
 		return QuotaCheckResult{Allowed: true, Window: window}, false
@@ -211,7 +323,7 @@ func (s *QuotaService) degradedQuotaLocked(key string, quota *objects.APIKeyQuot
 			usage.RequestCount += count
 		}
 	}
-	decision := quotaDecision(quota, window, usage)
+	decision := quotaDecisionForModels(quota, modelIDs, label, window, loc, usage)
 	if decision.Allowed && quota.Requests != nil {
 		bucket := now.Unix()
 		switch quota.Period.Type {
@@ -268,6 +380,7 @@ type ProfileQuotaUsage struct {
 	Quota       *objects.APIKeyQuota
 	Window      QuotaWindow
 	Usage       QuotaUsage
+	ModelQuotas []ModelQuotaUsage
 }
 
 // ProfileQuotaUsages returns the realtime quota usage for every profile on the
@@ -279,6 +392,7 @@ func (s *QuotaService) ProfileQuotaUsages(ctx context.Context, apiKey *ent.APIKe
 		return nil, nil
 	}
 
+	now := xtime.UTCNow()
 	out := make([]ProfileQuotaUsage, 0, len(apiKey.Profiles.Profiles))
 
 	for _, p := range apiKey.Profiles.Profiles {
@@ -291,11 +405,35 @@ func (s *QuotaService) ProfileQuotaUsages(ctx context.Context, apiKey *ent.APIKe
 			return nil, err
 		}
 
+		var modelUsages []ModelQuotaUsage
+		for _, mq := range p.ModelQuotas {
+			if mq.Unlimited || mq.Quota == nil {
+				continue
+			}
+			effectiveQuota, boostExpiresAt := EffectiveQuotaWithBoost(mq.Quota, mq.Boost, now)
+			mres, err := s.GetModelQuota(ctx, apiKey.ID, mq.ModelIDs, effectiveQuota)
+			if err != nil {
+				return nil, err
+			}
+			modelUsages = append(modelUsages, ModelQuotaUsage{
+				Source:         ModelQuotaSourceAPIKey,
+				ProfileName:    p.Name,
+				Label:          mq.Label,
+				Mode:           mq.Mode.OrDefault(),
+				ModelIDs:       slices.Clone(mq.ModelIDs),
+				Quota:          effectiveQuota,
+				Window:         mres.Window,
+				Usage:          mres.Usage,
+				BoostExpiresAt: boostExpiresAt,
+			})
+		}
+
 		out = append(out, ProfileQuotaUsage{
 			ProfileName: p.Name,
 			Quota:       p.Quota,
 			Window:      res.Window,
 			Usage:       res.Usage,
+			ModelQuotas: modelUsages,
 		})
 	}
 
@@ -303,10 +441,15 @@ func (s *QuotaService) ProfileQuotaUsages(ctx context.Context, apiKey *ent.APIKe
 }
 
 func (s *QuotaService) GetQuota(ctx context.Context, apiKeyID int, quota *objects.APIKeyQuota) (QuotaResult, error) {
+	return s.GetModelQuota(ctx, apiKeyID, nil, quota)
+}
+
+func (s *QuotaService) GetModelQuota(ctx context.Context, apiKeyID int, modelIDs []string, quota *objects.APIKeyQuota) (QuotaResult, error) {
 	if quota == nil {
 		return QuotaResult{}, nil
 	}
 
+	normalizedModels := normalizeQuotaModelPatterns(modelIDs)
 	loc := s.system.TimeLocation(ctx)
 
 	window, err := quotaWindow(xtime.UTCNow(), quota.Period, loc)
@@ -315,7 +458,7 @@ func (s *QuotaService) GetQuota(ctx context.Context, apiKeyID int, quota *object
 	}
 
 	usage, err := authz.RunWithSystemBypass(ctx, "quota-accounted-usage", func(bypassCtx context.Context) (QuotaUsage, error) {
-		return s.accountedUsage(bypassCtx, apiKeyID, window)
+		return s.accountedUsageForModels(bypassCtx, apiKeyID, normalizedModels, quota.TokenWeights, window)
 	})
 	if err != nil {
 		return QuotaResult{}, err
@@ -376,6 +519,15 @@ func quotaWindow(now time.Time, period objects.APIKeyQuotaPeriod, loc *time.Loca
 			end := endLocal.UTC()
 
 			return QuotaWindow{Start: &start, End: &end}, nil
+		case objects.APIKeyQuotaCalendarDurationUnitWeek:
+			nowLocal := now.In(loc)
+			daysSinceMonday := (int(nowLocal.Weekday()) + 6) % 7
+			startLocal := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, -daysSinceMonday)
+			endLocal := startLocal.AddDate(0, 0, 7)
+			start := startLocal.UTC()
+			end := endLocal.UTC()
+
+			return QuotaWindow{Start: &start, End: &end}, nil
 		case objects.APIKeyQuotaCalendarDurationUnitMonth:
 			nowLocal := now.In(loc)
 			startLocal := time.Date(nowLocal.Year(), nowLocal.Month(), 1, 0, 0, 0, 0, loc)
@@ -418,6 +570,181 @@ func (s *QuotaService) requestCount(ctx context.Context, apiKeyID int, window Qu
 type usageAggResult struct {
 	TotalTokens int64
 	TotalCost   decimal.Decimal
+	Breakdown   quotaTokenBreakdown
+}
+
+func (s *QuotaService) usageLogSummaryForModels(
+	ctx context.Context,
+	apiKeyID int,
+	modelIDs []string,
+	needBreakdown bool,
+	window QuotaWindow,
+) (int64, usageAggResult, error) {
+	q := s.ent.UsageLog.Query().Where(usagelog.APIKeyIDEQ(apiKeyID))
+	if window.Start != nil {
+		q = q.Where(usagelog.CreatedAtGTE(*window.Start))
+	}
+	if window.End != nil {
+		if window.EndInclusive {
+			q = q.Where(usagelog.CreatedAtLTE(*window.End))
+		} else {
+			q = q.Where(usagelog.CreatedAtLT(*window.End))
+		}
+	}
+
+	needGoFilter := len(modelIDs) > 0 && hasBracketGlob(modelIDs)
+	applyFilter := func(sel *sql.Selector) {
+		if len(modelIDs) > 0 && !needGoFilter {
+			applyModelPatternsSQL(sel, usagelog.FieldModelID, modelIDs)
+		}
+	}
+
+	uncachedExpr := func(sel *sql.Selector) string {
+		diff := fmt.Sprintf("%s - COALESCE(%s, 0) - COALESCE(%s, 0)",
+			sel.C(usagelog.FieldPromptTokens),
+			sel.C(usagelog.FieldPromptCachedTokens),
+			sel.C(usagelog.FieldPromptWriteCachedTokens),
+		)
+		return fmt.Sprintf("COALESCE(SUM(CASE WHEN %s > 0 THEN %s ELSE 0 END), 0)", diff, diff)
+	}
+
+	if needGoFilter {
+		if needBreakdown {
+			type row struct {
+				ModelID       string  `json:"model_id"`
+				RequestCount  int64   `json:"request_count"`
+				UncachedInput int64   `json:"uncached_input"`
+				OutputTokens  int64   `json:"output_tokens"`
+				CacheRead     int64   `json:"cache_read"`
+				CacheWrite    int64   `json:"cache_write"`
+				TotalCost     float64 `json:"total_cost"`
+			}
+			var rows []row
+			err := q.Modify(func(sel *sql.Selector) {
+				sel.Select(
+					sel.C(usagelog.FieldModelID),
+					sql.As(sql.Count("*"), "request_count"),
+					sql.As(uncachedExpr(sel), "uncached_input"),
+					sql.As(fmt.Sprintf("COALESCE(SUM(%s), 0)", sel.C(usagelog.FieldCompletionTokens)), "output_tokens"),
+					sql.As(fmt.Sprintf("COALESCE(SUM(COALESCE(%s, 0)), 0)", sel.C(usagelog.FieldPromptCachedTokens)), "cache_read"),
+					sql.As(fmt.Sprintf("COALESCE(SUM(COALESCE(%s, 0)), 0)", sel.C(usagelog.FieldPromptWriteCachedTokens)), "cache_write"),
+					sql.As(fmt.Sprintf("COALESCE(SUM(%s), 0)", sel.C(usagelog.FieldTotalCost)), "total_cost"),
+				).GroupBy(sel.C(usagelog.FieldModelID))
+			}).Scan(ctx, &rows)
+			if err != nil {
+				return 0, usageAggResult{}, err
+			}
+			var reqCount int64
+			agg := usageAggResult{TotalCost: decimal.Zero}
+			for _, r := range rows {
+				if !matchesModelQuotaPatterns(r.ModelID, modelIDs) {
+					continue
+				}
+				reqCount += r.RequestCount
+				agg.Breakdown.add(quotaTokenBreakdown{
+					uncachedInput: r.UncachedInput,
+					output:        r.OutputTokens,
+					cacheRead:     r.CacheRead,
+					cacheWrite:    r.CacheWrite,
+				})
+				agg.TotalCost = agg.TotalCost.Add(decimal.NewFromFloat(r.TotalCost))
+			}
+			return reqCount, agg, nil
+		}
+
+		type row struct {
+			ModelID      string  `json:"model_id"`
+			RequestCount int64   `json:"request_count"`
+			TotalTokens  int64   `json:"total_tokens"`
+			TotalCost    float64 `json:"total_cost"`
+		}
+		var rows []row
+		err := q.Modify(func(sel *sql.Selector) {
+			sel.Select(
+				sel.C(usagelog.FieldModelID),
+				sql.As(sql.Count("*"), "request_count"),
+				sql.As(fmt.Sprintf("COALESCE(SUM(%s), 0)", sel.C(usagelog.FieldTotalTokens)), "total_tokens"),
+				sql.As(fmt.Sprintf("COALESCE(SUM(%s), 0)", sel.C(usagelog.FieldTotalCost)), "total_cost"),
+			).GroupBy(sel.C(usagelog.FieldModelID))
+		}).Scan(ctx, &rows)
+		if err != nil {
+			return 0, usageAggResult{}, err
+		}
+		var reqCount int64
+		agg := usageAggResult{TotalCost: decimal.Zero}
+		for _, r := range rows {
+			if !matchesModelQuotaPatterns(r.ModelID, modelIDs) {
+				continue
+			}
+			reqCount += r.RequestCount
+			agg.TotalTokens += r.TotalTokens
+			agg.TotalCost = agg.TotalCost.Add(decimal.NewFromFloat(r.TotalCost))
+		}
+		return reqCount, agg, nil
+	}
+
+	if needBreakdown {
+		type row struct {
+			RequestCount  int64   `json:"request_count"`
+			UncachedInput int64   `json:"uncached_input"`
+			OutputTokens  int64   `json:"output_tokens"`
+			CacheRead     int64   `json:"cache_read"`
+			CacheWrite    int64   `json:"cache_write"`
+			TotalCost     float64 `json:"total_cost"`
+		}
+		var rows []row
+		err := q.Modify(func(sel *sql.Selector) {
+			applyFilter(sel)
+			sel.Select(
+				sql.As(sql.Count("*"), "request_count"),
+				sql.As(uncachedExpr(sel), "uncached_input"),
+				sql.As(fmt.Sprintf("COALESCE(SUM(%s), 0)", sel.C(usagelog.FieldCompletionTokens)), "output_tokens"),
+				sql.As(fmt.Sprintf("COALESCE(SUM(COALESCE(%s, 0)), 0)", sel.C(usagelog.FieldPromptCachedTokens)), "cache_read"),
+				sql.As(fmt.Sprintf("COALESCE(SUM(COALESCE(%s, 0)), 0)", sel.C(usagelog.FieldPromptWriteCachedTokens)), "cache_write"),
+				sql.As(fmt.Sprintf("COALESCE(SUM(%s), 0)", sel.C(usagelog.FieldTotalCost)), "total_cost"),
+			)
+		}).Scan(ctx, &rows)
+		if err != nil {
+			return 0, usageAggResult{}, err
+		}
+		if len(rows) == 0 {
+			return 0, usageAggResult{TotalCost: decimal.Zero}, nil
+		}
+		return rows[0].RequestCount, usageAggResult{
+			TotalCost: decimal.NewFromFloat(rows[0].TotalCost),
+			Breakdown: quotaTokenBreakdown{
+				uncachedInput: rows[0].UncachedInput,
+				output:        rows[0].OutputTokens,
+				cacheRead:     rows[0].CacheRead,
+				cacheWrite:    rows[0].CacheWrite,
+			},
+		}, nil
+	}
+
+	type row struct {
+		RequestCount int64   `json:"request_count"`
+		TotalTokens  int64   `json:"total_tokens"`
+		TotalCost    float64 `json:"total_cost"`
+	}
+	var rows []row
+	err := q.Modify(func(sel *sql.Selector) {
+		applyFilter(sel)
+		sel.Select(
+			sql.As(sql.Count("*"), "request_count"),
+			sql.As(fmt.Sprintf("COALESCE(SUM(%s), 0)", sel.C(usagelog.FieldTotalTokens)), "total_tokens"),
+			sql.As(fmt.Sprintf("COALESCE(SUM(%s), 0)", sel.C(usagelog.FieldTotalCost)), "total_cost"),
+		)
+	}).Scan(ctx, &rows)
+	if err != nil {
+		return 0, usageAggResult{}, err
+	}
+	if len(rows) == 0 {
+		return 0, usageAggResult{TotalCost: decimal.Zero}, nil
+	}
+	return rows[0].RequestCount, usageAggResult{
+		TotalTokens: rows[0].TotalTokens,
+		TotalCost:   decimal.NewFromFloat(rows[0].TotalCost),
+	}, nil
 }
 
 func (s *QuotaService) usageAgg(ctx context.Context, apiKeyID int, window QuotaWindow, needTokens bool, needCost bool) (usageAggResult, error) {

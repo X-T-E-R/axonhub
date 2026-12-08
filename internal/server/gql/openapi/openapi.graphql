@@ -29,7 +29,36 @@ type APIKeyProfile {
   channelTagsMatchMode: ChannelTagsMatchMode
   modelIDs: [String!]
   quota: APIKeyQuota
+  modelQuotas: [APIKeyModelQuota!]
   loadBalanceStrategy: String
+}
+
+enum APIKeyQuotaMode {
+  enforce
+  shadow
+}
+
+type APIKeyQuotaTokenWeights {
+  input: Float
+  output: Float
+  cacheRead: Float
+  cacheWrite: Float
+}
+
+type APIKeyQuotaBoost {
+  requests: Int
+  totalTokens: Int
+  cost: Decimal
+  expiresAt: Time
+}
+
+type APIKeyModelQuota {
+  label: String!
+  modelIDs: [String!]!
+  quota: APIKeyQuota
+  unlimited: Boolean!
+  mode: APIKeyQuotaMode
+  boost: APIKeyQuotaBoost
 }
 
 type APIKeyQuota {
@@ -37,6 +66,7 @@ type APIKeyQuota {
   totalTokens: Int
   cost: Decimal
   period: APIKeyQuotaPeriod!
+  tokenWeights: APIKeyQuotaTokenWeights
 }
 
 type APIKeyQuotaPeriod {
@@ -79,6 +109,7 @@ enum APIKeyQuotaPastDurationUnit {
 
 enum APIKeyQuotaCalendarDurationUnit {
   day
+  week
   month
 }
 
@@ -95,7 +126,31 @@ input APIKeyProfileInput {
   channelTagsMatchMode: ChannelTagsMatchMode
   modelIDs: [String!]
   quota: APIKeyQuotaInput
+  modelQuotas: [APIKeyModelQuotaInput!]
   loadBalanceStrategy: String
+}
+
+input APIKeyQuotaTokenWeightsInput {
+  input: Float
+  output: Float
+  cacheRead: Float
+  cacheWrite: Float
+}
+
+input APIKeyQuotaBoostInput {
+  requests: Int
+  totalTokens: Int
+  cost: DecimalInput
+  expiresAt: Time
+}
+
+input APIKeyModelQuotaInput {
+  label: String
+  modelIDs: [String!]!
+  quota: APIKeyQuotaInput
+  unlimited: Boolean
+  mode: APIKeyQuotaMode
+  boost: APIKeyQuotaBoostInput
 }
 
 input APIKeyQuotaInput {
@@ -103,6 +158,7 @@ input APIKeyQuotaInput {
   totalTokens: Int
   cost: DecimalInput
   period: APIKeyQuotaPeriodInput!
+  tokenWeights: APIKeyQuotaTokenWeightsInput
 }
 
 input APIKeyQuotaPeriodInput {
@@ -165,6 +221,25 @@ extend type Query {
   scope).
   """
   apiKeyQuotaUsages(apiKeyId: ID, key: String, name: String): [APIKeyProfileQuotaUsage!]!
+
+  """
+  Returns effective per-model quota usages (including key overrides and inherited project defaults)
+  for an API key. Provide exactly one of apiKeyId, key, or name.
+  """
+  apiKeyModelQuotaUsages(apiKeyId: ID, key: String, name: String): [APIKeyModelQuotaUsage!]!
+}
+
+type APIKeyModelQuotaUsage {
+  source: String!
+  profileName: String!
+  label: String!
+  mode: APIKeyQuotaMode!
+  modelIDs: [String!]!
+  excludedModelIDs: [String!]!
+  quota: APIKeyQuota!
+  window: APIKeyQuotaWindow!
+  usage: APIKeyQuotaUsage!
+  boostExpiresAt: Time
 }
 
 type APIKeyProfileQuotaUsage {
@@ -172,6 +247,7 @@ type APIKeyProfileQuotaUsage {
   quota: APIKeyQuota!
   window: APIKeyQuotaWindow!
   usage: APIKeyQuotaUsage!
+  modelQuotas: [APIKeyModelQuotaUsage!]!
 }
 
 type APIKeyQuotaUsage {

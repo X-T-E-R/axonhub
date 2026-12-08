@@ -12,6 +12,7 @@ type Query {
   content: PortalSettings!
   subscription(projectID: Int!): PortalSubscriptionView!
   poolQuotas(projectID: Int!): [PortalSeriesQuota!]!
+  personalModelQuotas(projectID: Int!): [PortalPersonalModelQuota!]!
   skills: [PortalSkillItem!]!
 }
 type Mutation {
@@ -32,6 +33,7 @@ input PortalKeyInput { name: String!, modelIDs: [String!]! = [], allowedIPs: [St
 type PortalKeyPage { items: [PortalKey!]!, totalCount: Int!, nextCursor: Int }
 type PortalKey { id: Int!, projectID: Int!, name: String!, maskedKey: String!, status: String!, modelIDs: [String!]!, allowedIPs: [String!]!, createdAt: Time!, quotas: [PortalQuota!]! }
 type PortalQuota { profileName: String!, active: Boolean!, requests: Int64, totalTokens: Int64, cost: String, usedRequests: Int64!, usedTokens: Int64!, usedCost: String!, start: Time, end: Time }
+type PortalPersonalModelQuota { keyID: Int!, keyName: String!, label: String!, mode: String!, modelIDs: [String!]!, excludedModelIDs: [String!]!, requests: Int64, totalTokens: Int64, cost: String, usedRequests: Int64!, usedTokens: Int64!, usedCost: String!, periodType: String!, periodUnit: String!, periodValue: Int64, windowStart: Time, resetAt: Time, boostExpiresAt: Time }
 type PortalModel { id: String!, name: String!, type: String!, developer: String!, icon: String!, remark: String, vision: Boolean!, toolCall: Boolean!, reasoning: Boolean!, contextLength: Int, maxOutputTokens: Int, inputPrice: Float, outputPrice: Float, apiFormats: [String!]! }
 type PortalModelChannel { id: String!, name: String!, models: [PortalModel!]! }
 type PortalModelSeriesRule { slug: String!, title: String!, subtitle: String!, badge: String!, modelPatterns: [String!]!, whenToUse: String!, expectedQuota: String!, statusOverride: String!, published: Boolean!, order: Int! }

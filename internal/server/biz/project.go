@@ -286,15 +286,15 @@ func (s *ProjectService) GetProjectByID(ctx context.Context, id int) (*ent.Proje
 
 // UpdateProjectProfiles updates the profiles of a project.
 func (s *ProjectService) UpdateProjectProfiles(ctx context.Context, id int, profiles objects.ProjectProfiles) (*ent.Project, error) {
-	// Validate profiles
-	if err := ValidateProjectProfiles(profiles); err != nil {
+	normalized, err := validateAndNormalizeProjectProfiles(profiles)
+	if err != nil {
 		return nil, err
 	}
 
 	client := s.entFromContext(ctx)
 
 	proj, err := client.Project.UpdateOneID(id).
-		SetProfiles(&profiles).
+		SetProfiles(normalized).
 		Save(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update project profiles: %w", err)
@@ -306,34 +306,52 @@ func (s *ProjectService) UpdateProjectProfiles(ctx context.Context, id int, prof
 	return proj, nil
 }
 
-// ValidateProjectProfiles validates that profile names are unique and the active profile exists.
+// ValidateProjectProfiles validates that profile names are unique, the active profile exists,
+// and profile filters and per-model quotas are valid.
 func ValidateProjectProfiles(profiles objects.ProjectProfiles) error {
+	_, err := validateAndNormalizeProjectProfiles(profiles)
+	return err
+}
+
+func validateAndNormalizeProjectProfiles(profiles objects.ProjectProfiles) (*objects.ProjectProfiles, error) {
+	normalized := profiles.Clone()
+	if normalized == nil {
+		normalized = &objects.ProjectProfiles{}
+	}
+
 	// Validate that profile names are unique (case-insensitive)
 	seen := make(map[string]bool)
 
-	for _, profile := range profiles.Profiles {
+	for i := range normalized.Profiles {
+		profile := &normalized.Profiles[i]
 		nameLower := strings.ToLower(strings.TrimSpace(profile.Name))
 		if nameLower == "" {
-			return fmt.Errorf("profile name cannot be empty")
+			return nil, fmt.Errorf("profile name cannot be empty")
 		}
 
 		if seen[nameLower] {
-			return fmt.Errorf("duplicate profile name: %s", profile.Name)
+			return nil, fmt.Errorf("duplicate profile name: %s", profile.Name)
 		}
 
 		seen[nameLower] = true
 
 		if !profile.ChannelTagsMatchMode.IsValid() {
-			return fmt.Errorf("profile '%s' channelTagsMatchMode is invalid", profile.Name)
+			return nil, fmt.Errorf("profile '%s' channelTagsMatchMode is invalid", profile.Name)
 		}
+
+		normalizedQuotas, err := normalizeAndValidateModelQuotas(profile.Name, profile.ModelQuotas, false)
+		if err != nil {
+			return nil, err
+		}
+		profile.ModelQuotas = normalizedQuotas
 	}
 
 	// Validate that active profile exists in the profiles list (if set)
-	if profiles.ActiveProfile != "" {
+	if normalized.ActiveProfile != "" {
 		found := false
 
-		for _, profile := range profiles.Profiles {
-			if profile.Name == profiles.ActiveProfile {
+		for _, profile := range normalized.Profiles {
+			if profile.Name == normalized.ActiveProfile {
 				found = true
 
 				break
@@ -341,11 +359,11 @@ func ValidateProjectProfiles(profiles objects.ProjectProfiles) error {
 		}
 
 		if !found {
-			return fmt.Errorf("active profile '%s' does not exist in the profiles list", profiles.ActiveProfile)
+			return nil, fmt.Errorf("active profile '%s' does not exist in the profiles list", normalized.ActiveProfile)
 		}
 	}
 
-	return nil
+	return normalized, nil
 }
 
 // UpdateProjectStatus updates the status of a project.

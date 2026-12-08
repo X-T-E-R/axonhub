@@ -18,11 +18,25 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+type APIKeyModelQuotaUsage struct {
+	Source           string                  `json:"source"`
+	ProfileName      string                  `json:"profileName"`
+	Label            string                  `json:"label"`
+	Mode             objects.APIKeyQuotaMode `json:"mode"`
+	ModelIDs         []string                `json:"modelIDs"`
+	ExcludedModelIDs []string                `json:"excludedModelIDs"`
+	Quota            *objects.APIKeyQuota    `json:"quota"`
+	Window           *APIKeyQuotaWindow      `json:"window"`
+	Usage            *APIKeyQuotaUsage       `json:"usage"`
+	BoostExpiresAt   *time.Time              `json:"boostExpiresAt,omitempty"`
+}
+
 type APIKeyProfileQuotaUsage struct {
-	ProfileName string               `json:"profileName"`
-	Quota       *objects.APIKeyQuota `json:"quota"`
-	Window      *APIKeyQuotaWindow   `json:"window"`
-	Usage       *APIKeyQuotaUsage    `json:"usage"`
+	ProfileName string                   `json:"profileName"`
+	Quota       *objects.APIKeyQuota     `json:"quota"`
+	Window      *APIKeyQuotaWindow       `json:"window"`
+	Usage       *APIKeyQuotaUsage        `json:"usage"`
+	ModelQuotas []*APIKeyModelQuotaUsage `json:"modelQuotas"`
 }
 
 type APIKeyQuotaUsage struct {

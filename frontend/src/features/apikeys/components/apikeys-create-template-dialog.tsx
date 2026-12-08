@@ -16,6 +16,7 @@ import { Switch } from '@/components/ui/switch';
 import { TagsAutocompleteInput } from '@/components/ui/tags-autocomplete-input';
 import { Textarea } from '@/components/ui/textarea';
 import { AutoComplete } from '@/components/auto-complete';
+import { ModelQuotasEditor } from '@/components/model-quotas-editor';
 import { useAllChannelSummarys } from '@/features/channels/data/channels';
 import { useApiKeyProfileTemplates, useCreateApiKeyProfileTemplate } from '../data/apikeys';
 import { formSchemaFactory, type FormValues } from '../data/template-form-schema';
@@ -59,6 +60,7 @@ export function ApiKeyCreateTemplateDialog({ open, onOpenChange }: ApiKeyCreateT
         modelIDs: [] as string[],
         loadBalanceStrategy: null as string | null,
         quota: null as FormValues['profile']['quota'],
+        modelQuotas: [] as NonNullable<FormValues['profile']['modelQuotas']>,
       },
     }),
     []
@@ -67,6 +69,7 @@ export function ApiKeyCreateTemplateDialog({ open, onOpenChange }: ApiKeyCreateT
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues,
+    mode: 'onChange',
   });
 
   const watchName = form.watch('name');
@@ -581,6 +584,7 @@ export function ApiKeyCreateTemplateDialog({ open, onOpenChange }: ApiKeyCreateT
                                     </SelectTrigger>
                                     <SelectContent>
                                       <SelectItem value='day'>{t('apikeys.profiles.quotaUnitDay')}</SelectItem>
+                                      <SelectItem value='week'>{t('apikeys.profiles.quotaUnitWeek')}</SelectItem>
                                       <SelectItem value='month'>{t('apikeys.profiles.quotaUnitMonth')}</SelectItem>
                                     </SelectContent>
                                   </Select>
@@ -594,6 +598,18 @@ export function ApiKeyCreateTemplateDialog({ open, onOpenChange }: ApiKeyCreateT
                     </div>
                   )}
                 </div>
+              </div>
+
+              <div className='border-t pt-6'>
+                <ModelQuotasEditor
+                  control={form.control}
+                  watch={form.watch}
+                  setValue={form.setValue}
+                  name='profile.modelQuotas'
+                  allowUnlimited={true}
+                  availableModels={availableModels?.map((model) => model.id) || []}
+                  portalContainer={dialogContent}
+                />
               </div>
             </form>
           </Form>

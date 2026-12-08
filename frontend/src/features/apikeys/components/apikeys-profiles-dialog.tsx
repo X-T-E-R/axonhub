@@ -19,11 +19,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { TagsAutocompleteInput } from '@/components/ui/tags-autocomplete-input';
 import { AutoComplete } from '@/components/auto-complete';
+import { ModelQuotaUsagesSummary, ModelQuotasEditor } from '@/components/model-quotas-editor';
 import { useAllChannelSummarys } from '@/features/channels/data/channels';
 import { useSelectedProjectId } from '@/stores/projectStore';
 import { useApiKeysContext } from '../context/apikeys-context';
-import { useApiKeyQuotaUsages } from '../data/apikeys';
-import { updateApiKeyProfilesInputSchemaFactory, type ApiKeyProfile, type ApiKeyProfileQuotaUsage, type UpdateApiKeyProfilesInput } from '../data/schema';
+import { useApiKeyModelQuotaUsages, useApiKeyQuotaUsages } from '../data/apikeys';
+import {
+  updateApiKeyProfilesInputSchemaFactory,
+  type ApiKeyModelQuotaUsage,
+  type ApiKeyProfile,
+  type ApiKeyProfileQuotaUsage,
+  type UpdateApiKeyProfilesInput,
+} from '../data/schema';
 
 type ApiKeyQuotaPeriod = NonNullable<NonNullable<ApiKeyProfile['quota']>['period']>;
 
@@ -38,6 +45,8 @@ function quotaPeriodLabel(period: ApiKeyQuotaPeriod | null | undefined, t: (key:
         return t('apikeys.profiles.quotaUnitHour');
       case 'day':
         return t('apikeys.profiles.quotaUnitDay');
+      case 'week':
+        return t('apikeys.profiles.quotaUnitWeek');
       case 'month':
         return t('apikeys.profiles.quotaUnitMonth');
       default:
@@ -89,6 +98,10 @@ export function ApiKeyProfilesDialog({ open, onOpenChange, onSubmit, loading = f
     enabled: open && !!apiKeyId,
     refetchInterval: open ? 10000 : undefined,
   });
+  const modelQuotaUsagesQuery = useApiKeyModelQuotaUsages(apiKeyId, {
+    enabled: open && !!apiKeyId,
+    refetchInterval: open ? 10000 : undefined,
+  });
   const quotaUsageByProfileName = useMemo(() => {
     const map = new Map<string, ApiKeyProfileQuotaUsage>();
     quotaUsagesQuery.data?.forEach((u) => {
@@ -96,6 +109,7 @@ export function ApiKeyProfilesDialog({ open, onOpenChange, onSubmit, loading = f
     });
     return map;
   }, [quotaUsagesQuery.data]);
+  const effectiveModelQuotaUsages = modelQuotaUsagesQuery.data ?? [];
 
   // Template save/load state
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
@@ -122,6 +136,7 @@ export function ApiKeyProfilesDialog({ open, onOpenChange, onSubmit, loading = f
   const form = useForm<UpdateApiKeyProfilesInput>({
     resolver: zodResolver(updateApiKeyProfilesInputSchemaFactory(t)),
     defaultValues,
+    mode: 'onChange',
   });
 
   const lastInitialDataRef = useRef<string | null>(null);
@@ -258,6 +273,7 @@ export function ApiKeyProfilesDialog({ open, onOpenChange, onSubmit, loading = f
       channelTagsMatchMode: 'any',
       modelIDs: [],
       loadBalanceStrategy: null,
+      modelQuotas: [],
     });
   }, [appendProfile, profileFields]);
 
@@ -333,8 +349,9 @@ export function ApiKeyProfilesDialog({ open, onOpenChange, onSubmit, loading = f
                   <div className='space-y-4'>
                     <div className='space-y-4'>
                       {profileFields.map((profile, profileIndex) => {
-                        const activeProfileName = form.getValues('activeProfile');
-                        const isActive = profile.name === activeProfileName;
+                        const activeProfileName = form.watch('activeProfile');
+                        const currentProfileName = watchedProfiles[profileIndex]?.name ?? profile.name;
+                        const isActive = currentProfileName === activeProfileName;
 
                         return (
                           <div
@@ -353,6 +370,7 @@ export function ApiKeyProfilesDialog({ open, onOpenChange, onSubmit, loading = f
                               t={t}
                               locale={locale}
                               quotaUsageByProfileName={quotaUsageByProfileName}
+                              effectiveModelQuotaUsages={isActive ? effectiveModelQuotaUsages : []}
                               defaultExpanded={isActive}
                               portalContainer={dialogContent}
                               selectedProjectId={selectedProjectId}
@@ -450,6 +468,7 @@ interface ProfileCardProps {
   t: (key: string) => string;
   locale: Locale;
   quotaUsageByProfileName: Map<string, ApiKeyProfileQuotaUsage>;
+  effectiveModelQuotaUsages: ApiKeyModelQuotaUsage[];
   defaultExpanded?: boolean;
   /** Popover Portal 容器元素，解决 Dialog 内无法滚动的问题 */
   portalContainer?: HTMLElement | null;
@@ -467,6 +486,7 @@ function ProfileCard({
   t,
   locale,
   quotaUsageByProfileName,
+  effectiveModelQuotaUsages,
   defaultExpanded = false,
   portalContainer,
   selectedProjectId,
@@ -814,6 +834,7 @@ function ProfileCard({
                               </SelectTrigger>
                               <SelectContent>
                                 <SelectItem value='day'>{t('apikeys.profiles.quotaUnitDay')}</SelectItem>
+                                <SelectItem value='week'>{t('apikeys.profiles.quotaUnitWeek')}</SelectItem>
                                 <SelectItem value='month'>{t('apikeys.profiles.quotaUnitMonth')}</SelectItem>
                               </SelectContent>
                             </Select>
@@ -864,6 +885,22 @@ function ProfileCard({
                   </div>
                 )}
               </div>
+            )}
+          </div>
+
+          {/* Per-Model Quotas Section */}
+          <div className='border-t pt-6 space-y-4'>
+            <ModelQuotasEditor
+              control={form.control}
+              watch={form.watch}
+              setValue={form.setValue}
+              name={`profiles.${profileIndex}.modelQuotas`}
+              allowUnlimited={true}
+              availableModels={availableModels}
+              portalContainer={portalContainer}
+            />
+            {effectiveModelQuotaUsages.length > 0 && (
+              <ModelQuotaUsagesSummary usages={effectiveModelQuotaUsages} locale={locale} />
             )}
           </div>
 

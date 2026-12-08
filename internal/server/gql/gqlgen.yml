@@ -594,6 +594,30 @@ models:
   ChannelTagsMatchMode:
     model:
       - github.com/looplj/axonhub/internal/objects.ChannelTagsMatchMode
+  APIKeyQuotaMode:
+    model:
+      - github.com/looplj/axonhub/internal/objects.APIKeyQuotaMode
+  APIKeyQuotaTokenWeights:
+    model:
+      - github.com/looplj/axonhub/internal/objects.APIKeyQuotaTokenWeights
+  APIKeyQuotaTokenWeightsInput:
+    model:
+      - github.com/looplj/axonhub/internal/objects.APIKeyQuotaTokenWeights
+  APIKeyQuotaBoost:
+    model:
+      - github.com/looplj/axonhub/internal/objects.APIKeyQuotaBoost
+  APIKeyQuotaBoostInput:
+    model:
+      - github.com/looplj/axonhub/internal/objects.APIKeyQuotaBoost
+  APIKeyModelQuota:
+    model:
+      - github.com/looplj/axonhub/internal/objects.APIKeyModelQuota
+    fields:
+      mode:
+        resolver: true
+  APIKeyModelQuotaInput:
+    model:
+      - github.com/looplj/axonhub/internal/objects.APIKeyModelQuota
   APIKeyQuotaInput:
     model:
       - github.com/looplj/axonhub/internal/objects.APIKeyQuota

@@ -12,6 +12,7 @@ import (
 
 	"github.com/looplj/axonhub/internal/ent/pendingusage"
 	"github.com/looplj/axonhub/internal/ent/usagelog"
+	"github.com/looplj/axonhub/internal/objects"
 )
 
 type (
@@ -19,20 +20,45 @@ type (
 	observationPendingUsage    struct {
 		usageID   string
 		apiKeyID  int
+		modelID   string
 		createdAt time.Time
 		tokens    int64
+		breakdown quotaTokenBreakdown
 		cost      *float64
 		requestID atomic.Int64
 	}
 )
 
+func (u *observationPendingUsage) effectiveBreakdown() quotaTokenBreakdown {
+	if u.breakdown.isZero() && u.tokens > 0 {
+		return quotaTokenBreakdown{uncachedInput: u.tokens}
+	}
+	return u.breakdown
+}
+
 func (s *QuotaService) accountedUsage(ctx context.Context, apiKeyID int, window QuotaWindow) (QuotaUsage, error) {
+	return s.accountedUsageForModels(ctx, apiKeyID, nil, nil, window)
+}
+
+func (s *QuotaService) accountedUsageForModels(
+	ctx context.Context,
+	apiKeyID int,
+	modelIDs []string,
+	weights *objects.APIKeyQuotaTokenWeights,
+	window QuotaWindow,
+) (QuotaUsage, error) {
 	var local []*observationPendingUsage
 	clustered := s.observation != nil && s.observation.node.Enabled
 	if s.observation != nil {
 		s.observation.mu.Lock()
 		for item := range s.observation.pendingRecords {
-			if item.apiKeyID != apiKeyID || window.Start != nil && item.createdAt.Before(*window.Start) ||
+			if item.apiKeyID != apiKeyID {
+				continue
+			}
+			if len(modelIDs) > 0 && !matchesModelQuotaPatterns(item.modelID, modelIDs) {
+				continue
+			}
+			if window.Start != nil && item.createdAt.Before(*window.Start) ||
 				window.End != nil && (item.createdAt.After(*window.End) || !window.EndInclusive && item.createdAt.Equal(*window.End)) {
 				continue
 			}
@@ -53,23 +79,23 @@ func (s *QuotaService) accountedUsage(ctx context.Context, apiKeyID int, window 
 		defer func() { _ = tx.Rollback() }()
 		reader = &QuotaService{ent: tx.Client(), system: s.system}
 	}
-	count, err := reader.requestCount(ctx, apiKeyID, window)
-	if err != nil {
-		return QuotaUsage{}, err
-	}
-	agg, err := reader.usageAgg(ctx, apiKeyID, window, true, true)
+
+	count, agg, err := reader.usageLogSummaryForModels(ctx, apiKeyID, modelIDs, weights != nil, window)
 	if err != nil {
 		return QuotaUsage{}, err
 	}
 	result := QuotaUsage{RequestCount: count, TotalTokens: agg.TotalTokens, TotalCost: agg.TotalCost}
+	totalBreakdown := agg.Breakdown
+
 	if clustered {
-		pending, err := reader.durablePendingUsage(ctx, apiKeyID, window)
+		pending, pendingBreakdown, err := reader.durablePendingUsageForModels(ctx, apiKeyID, modelIDs, weights, window)
 		if err != nil {
 			return QuotaUsage{}, err
 		}
 		result.RequestCount += pending.RequestCount
 		result.TotalTokens += pending.TotalTokens
 		result.TotalCost = result.TotalCost.Add(pending.TotalCost)
+		totalBreakdown.add(pendingBreakdown)
 	}
 	// Keep local facts captured before opening the SQL snapshot, even if their
 	// writer finishes meanwhile. Check both durable forms in that same snapshot
@@ -104,10 +130,17 @@ func (s *QuotaService) accountedUsage(ctx context.Context, apiKeyID int, window 
 			continue
 		}
 		result.RequestCount++
-		result.TotalTokens += fact.tokens
+		if weights != nil {
+			totalBreakdown.add(fact.effectiveBreakdown())
+		} else {
+			result.TotalTokens += fact.tokens
+		}
 		if fact.cost != nil {
 			result.TotalCost = result.TotalCost.Add(decimal.NewFromFloat(*fact.cost))
 		}
+	}
+	if weights != nil {
+		result.TotalTokens = applyTokenWeights(totalBreakdown, weights)
 	}
 	return result, nil
 }

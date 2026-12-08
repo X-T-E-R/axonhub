@@ -129,6 +129,11 @@ func (r *queryResolver) PoolQuotas(ctx context.Context, projectID int) ([]*objec
 	return r.Service.PoolQuotas(ctx, projectID)
 }
 
+// PersonalModelQuotas is the resolver for the personalModelQuotas field.
+func (r *queryResolver) PersonalModelQuotas(ctx context.Context, projectID int) ([]*objects.PortalPersonalModelQuota, error) {
+	return r.Service.PersonalModelQuotas(ctx, projectID)
+}
+
 // Skills is the resolver for the skills field.
 func (r *queryResolver) Skills(ctx context.Context) ([]*objects.PortalSkillItem, error) {
 	return r.Service.Skills(ctx)

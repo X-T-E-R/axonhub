@@ -1214,3 +1214,285 @@ test('Portal admin usage guards, self-key exclusion math, daily re-bucketing, an
   assert.match(authSource, /staleTime:\s*30_000/);
 });
 
+test('personal model quota glob matching, Monday reset formatting, multi-window, boost, and zero-render for unlimited models', () => {
+  const {
+    matchModelQuotaPattern,
+    matchPersonalQuotasForModel,
+    matchPersonalQuotasForSeries,
+    getPersonalQuotaDimensions,
+    formatQuotaCompactNumber,
+    formatPersonalQuotaResetLabel,
+    formatPersonalQuotaBoostLabel,
+  } = load('features/portal/portal-helpers.ts');
+  const {
+    apiKeyModelQuotaSchema,
+    apiKeyModelQuotaUsageSchema,
+    APIKEY_MODEL_QUOTA_USAGE_FIELDS,
+    sanitizeModelQuotasForSubmit,
+    formatAdminCompactTokens,
+  } = load('features/apikeys/data/model-quota-schema.ts');
+  const portalDataSource = readFileSync(join(sourceRoot, 'features/portal/data.ts'), 'utf8');
+  const zhPortal = JSON.parse(readFileSync(join(sourceRoot, 'locales/zh-CN/portal.json'), 'utf8'));
+  const enPortal = JSON.parse(readFileSync(join(sourceRoot, 'locales/en/portal.json'), 'utf8'));
+  const zhQuotas = JSON.parse(readFileSync(join(sourceRoot, 'locales/zh-CN/quotas.json'), 'utf8'));
+  const enQuotas = JSON.parse(readFileSync(join(sourceRoot, 'locales/en/quotas.json'), 'utf8'));
+
+  const makeT = (dict) => (key, vars = {}) => {
+    const raw = dict[key] ?? key;
+    return raw.replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k] ?? ''));
+  };
+  const tZh = makeT({ ...zhPortal, ...zhQuotas });
+  const tEn = makeT({ ...enPortal, ...enQuotas });
+
+  // 1. Exact, wildcard (* / ?), and path.Match bracket ([...]) matching align with backend rules
+  assert.equal(matchModelQuotaPattern('claude-opus-5-5', 'claude-opus-5-5'), true);
+  assert.equal(matchModelQuotaPattern('Claude-Opus-5-5', 'claude-opus-*'), true);
+  assert.equal(matchModelQuotaPattern('claude-opus-5-5', 'claude-opus-?-?'), true);
+  assert.equal(matchModelQuotaPattern('provider/claude-opus-5-5', '*claude-opus*'), true);
+  assert.equal(matchModelQuotaPattern('claude-opus-5-5', 'claude-opus-[45]-*'), true);
+  assert.equal(matchModelQuotaPattern('claude-opus-4-1', 'claude-opus-[45]-*'), true);
+  assert.equal(matchModelQuotaPattern('claude-opus-3-5', 'claude-opus-[45]-*'), false);
+  assert.equal(matchModelQuotaPattern('claude-opus-5-5', 'claude-opus-[^3]-*'), true);
+  assert.equal(matchModelQuotaPattern('claude-opus-3-5', 'claude-opus-[^3]-*'), false);
+  assert.equal(matchModelQuotaPattern('claude-opus-5-5', 'claude-opus-[1-5]-*'), true);
+  assert.equal(matchModelQuotaPattern('claude-opus-5-5', 'claude-opus-['), false);
+  assert.equal(matchModelQuotaPattern('claude-opus-5-5', 'claude-opus-[]-*'), false);
+  assert.equal(matchModelQuotaPattern('claude-opus-5-5', 'claude-opus-[5-4]-*'), false);
+  assert.equal(matchModelQuotaPattern('gemini-4-neon', 'claude-opus-*'), false);
+  assert.equal(matchModelQuotaPattern('swe-2.1', 'claude-opus-5-5'), false);
+
+  const nowMs = Date.parse('2026-12-09T12:00:00+08:00');
+  const quotas = [
+    {
+      keyID: 101,
+      keyName: 'Kiki 主力 Key',
+      label: 'Opus 每周限额',
+      mode: 'enforce',
+      modelIDs: ['claude-opus-*'],
+      requests: null,
+      totalTokens: 50_000_000,
+      cost: null,
+      usedRequests: 142,
+      usedTokens: 18_500_000,
+      usedCost: '0',
+      periodType: 'calendar_duration',
+      periodUnit: 'week',
+      periodValue: null,
+      windowStart: '2026-12-07T00:00:00+08:00',
+      resetAt: '2026-12-14T00:00:00+08:00',
+      boostExpiresAt: null,
+    },
+    {
+      keyID: 101,
+      keyName: 'Kiki 主力 Key',
+      label: 'Opus 每日爆发限额',
+      mode: 'enforce',
+      modelIDs: ['claude-opus-5-5'],
+      requests: 200,
+      totalTokens: 50_000_000,
+      cost: null,
+      usedRequests: 215,
+      usedTokens: 52_100_000,
+      usedCost: '0',
+      periodType: 'past_duration',
+      periodUnit: 'day',
+      periodValue: 7,
+      windowStart: '2026-12-02T12:00:00+08:00',
+      resetAt: null,
+      boostExpiresAt: '2026-12-15T23:59:00+08:00',
+    },
+    {
+      keyID: 102,
+      keyName: 'Shadow Key',
+      label: 'Shadow should be ignored',
+      mode: 'shadow',
+      modelIDs: ['gemini-4-neon'],
+      requests: 100,
+      totalTokens: null,
+      cost: null,
+      usedRequests: 10,
+      usedTokens: 0,
+      usedCost: '0',
+      periodType: 'all_time',
+      periodUnit: '',
+      periodValue: null,
+      windowStart: null,
+      resetAt: null,
+      boostExpiresAt: null,
+    },
+  ];
+
+  // 2. Bounded model returns both matching windows; unlimited models return zero matches
+  const opusMatched = matchPersonalQuotasForModel('claude-opus-5-5', quotas);
+  assert.equal(opusMatched.length, 2);
+  assert.deepEqual(matchPersonalQuotasForSeries(['gemini-4-neon'], quotas), []);
+  assert.deepEqual(matchPersonalQuotasForSeries(['swe-2.1'], quotas), []);
+  assert.deepEqual(matchPersonalQuotasForSeries(['claude-opus-5-5'], []), []);
+
+  // 2b. excludedModelIDs prevents overridden/exempted models from rendering inherited project wildcard caps
+  assert.match(portalDataSource, /PERSONAL_MODEL_QUOTA_FIELDS\s*=\s*`[^`]*\bexcludedModelIDs\b[^`]*`/);
+  assert.match(APIKEY_MODEL_QUOTA_USAGE_FIELDS, /\bexcludedModelIDs\b/);
+
+  const projectOpusWildcardWithExclusion = {
+    ...quotas[0],
+    label: 'Project Opus 50M',
+    modelIDs: ['claude-opus-*'],
+    excludedModelIDs: ['claude-opus-5-5'],
+    totalTokens: 50_000_000,
+  };
+  // Unlimited exemption scenario: only excluded project wildcard exists -> zero cards for claude-opus-5-5
+  assert.deepEqual(matchPersonalQuotasForModel('claude-opus-5-5', [projectOpusWildcardWithExclusion]), []);
+  assert.deepEqual(matchPersonalQuotasForSeries(['claude-opus-5-5'], [projectOpusWildcardWithExclusion]), []);
+  // Sibling non-excluded model still matches the project wildcard rule
+  assert.equal(matchPersonalQuotasForModel('claude-opus-4-1', [projectOpusWildcardWithExclusion]).length, 1);
+  assert.equal(matchPersonalQuotasForSeries(['claude-opus-5-5', 'claude-opus-4-1'], [projectOpusWildcardWithExclusion]).length, 1);
+
+  // Key override scenario: Project 50M (excludes claude-opus-5-5) + Key 200M (claude-opus-5-5)
+  const keyOpus200M = {
+    ...quotas[0],
+    label: 'Key Opus 200M',
+    modelIDs: ['claude-opus-5-5'],
+    excludedModelIDs: [],
+    totalTokens: 200_000_000,
+  };
+  const overrideMatches = matchPersonalQuotasForModel('claude-opus-5-5', [projectOpusWildcardWithExclusion, keyOpus200M]);
+  assert.equal(overrideMatches.length, 1);
+  assert.equal(overrideMatches[0].label, 'Key Opus 200M');
+  const overrideSeriesMatches = matchPersonalQuotasForSeries(['claude-opus-5-5'], [projectOpusWildcardWithExclusion, keyOpus200M]);
+  assert.equal(overrideSeriesMatches.length, 1);
+  assert.equal(overrideSeriesMatches[0].label, 'Key Opus 200M');
+
+  // 2c. Schema defensive compatibility for legacy mode: '' / null and decimal cost strings
+  const parsedEmptyMode = apiKeyModelQuotaSchema.parse({
+    modelIDs: ['claude-opus-5-5'],
+    unlimited: true,
+    mode: '',
+    quota: null,
+  });
+  assert.equal(parsedEmptyMode.unlimited, true);
+  assert.equal(parsedEmptyMode.mode, null);
+
+  const parsedNullMode = apiKeyModelQuotaSchema.parse({
+    modelIDs: ['claude-opus-5-5'],
+    unlimited: true,
+    mode: null,
+    quota: null,
+  });
+  assert.equal(parsedNullMode.unlimited, true);
+  assert.equal(parsedNullMode.mode, null);
+
+  const parsedDecimalRule = apiKeyModelQuotaSchema.parse({
+    modelIDs: ['gpt-6.2-sol'],
+    unlimited: false,
+    mode: 'enforce',
+    quota: {
+      requests: null,
+      totalTokens: null,
+      cost: '10.5',
+      period: { type: 'calendar_duration', calendarDuration: { unit: 'week' }, pastDuration: null },
+      tokenWeights: { input: '1', output: '5', cacheRead: '.1', cacheWrite: '' },
+    },
+    boost: { requests: null, totalTokens: null, cost: '.5', expiresAt: null },
+  });
+  assert.equal(parsedDecimalRule.quota.cost, 10.5);
+  assert.equal(parsedDecimalRule.quota.tokenWeights.cacheRead, 0.1);
+  assert.equal(parsedDecimalRule.quota.tokenWeights.cacheWrite, null);
+  assert.equal(parsedDecimalRule.boost.cost, 0.5);
+
+  const parsedUsage = apiKeyModelQuotaUsageSchema.parse({
+    source: 'project',
+    profileName: 'Default',
+    label: 'Project Opus 50M',
+    mode: 'enforce',
+    modelIDs: ['claude-opus-*'],
+    excludedModelIDs: ['claude-opus-5-5'],
+    quota: {
+      requests: null,
+      totalTokens: 50_000_000,
+      cost: null,
+      period: { type: 'calendar_duration', calendarDuration: { unit: 'week' }, pastDuration: null },
+      tokenWeights: null,
+    },
+    window: { start: '2026-12-07T00:00:00Z', end: '2026-12-14T00:00:00Z' },
+    usage: { requestCount: 10, totalTokens: 1000, totalCost: 0 },
+    boostExpiresAt: null,
+  });
+  assert.deepEqual(parsedUsage.excludedModelIDs, ['claude-opus-5-5']);
+
+  // 3. Compact token formatting and dimension status (normal vs exhausted)
+  assert.equal(formatQuotaCompactNumber(18_500_000), '18.5M');
+  assert.equal(formatQuotaCompactNumber(50_000_000), '50M');
+  assert.equal(formatQuotaCompactNumber(52_100_000), '52.1M');
+  assert.equal(formatAdminCompactTokens(50_000_000), '50M');
+
+  const weeklyDims = getPersonalQuotaDimensions(opusMatched[0]);
+  assert.equal(weeklyDims.length, 1);
+  assert.equal(weeklyDims[0].exhausted, false);
+  assert.equal(weeklyDims[0].warning, false);
+
+  const dualDims = getPersonalQuotaDimensions(opusMatched[1]);
+  assert.equal(dualDims.length, 2);
+  assert.equal(dualDims[0].exhausted, true);
+  assert.equal(dualDims[1].exhausted, true);
+
+  // 4. Reset schedule & temporary boost labels (Monday 00:00 & rolling 7d)
+  const zhWeeklyReset = formatPersonalQuotaResetLabel(opusMatched[0], nowMs, 'zh', tZh, 'Asia/Shanghai');
+  assert.match(zhWeeklyReset, /周一 00:00 重置/);
+  assert.match(zhWeeklyReset, /4天 12时后/);
+  const enWeeklyReset = formatPersonalQuotaResetLabel(opusMatched[0], nowMs, 'en', tEn, 'Asia/Shanghai');
+  assert.match(enWeeklyReset, /Resets Mon 00:00/);
+  assert.match(enWeeklyReset, /in 4d 12h/);
+
+  const zhRolling = formatPersonalQuotaResetLabel(opusMatched[1], nowMs, 'zh', tZh, 'Asia/Shanghai');
+  assert.equal(zhRolling, '近 7 天滚动');
+  const enRolling = formatPersonalQuotaResetLabel(opusMatched[1], nowMs, 'en', tEn, 'Asia/Shanghai');
+  assert.equal(enRolling, 'Rolling 7 d');
+
+  const activeBoostZh = formatPersonalQuotaBoostLabel(opusMatched[1].boostExpiresAt, nowMs, 'zh', tZh, 'Asia/Shanghai');
+  assert.equal(activeBoostZh, '含临时加额，至 12-15 23:59');
+  assert.equal(formatPersonalQuotaBoostLabel('2026-12-01T00:00:00+08:00', nowMs, 'zh', tZh, 'Asia/Shanghai'), null);
+
+  // 5. Admin payload sanitizer enforces unlimited mutual exclusion and strips empty boost/tokenWeights
+  const sanitizedKeyRules = sanitizeModelQuotasForSubmit(
+    [
+      {
+        label: '  Exempt Opus  ',
+        modelIDs: [' claude-opus-5-5 '],
+        unlimited: true,
+        mode: 'shadow',
+        quota: { requests: 10, totalTokens: null, cost: null, period: { type: 'all_time' } },
+        boost: { requests: 5, totalTokens: null, cost: null, expiresAt: null },
+      },
+      {
+        label: 'Weekly Cap',
+        modelIDs: ['claude-opus-*'],
+        unlimited: false,
+        mode: 'enforce',
+        quota: {
+          requests: null,
+          totalTokens: 50_000_000,
+          cost: null,
+          period: { type: 'calendar_duration', calendarDuration: { unit: 'week' }, pastDuration: null },
+          tokenWeights: { input: null, output: null, cacheRead: null, cacheWrite: null },
+        },
+        boost: { requests: null, totalTokens: null, cost: null, expiresAt: null },
+      },
+    ],
+    true
+  );
+  assert.equal(sanitizedKeyRules[0].unlimited, true);
+  assert.equal(sanitizedKeyRules[0].quota, null);
+  assert.equal(sanitizedKeyRules[0].boost, null);
+  assert.equal(sanitizedKeyRules[0].mode, 'enforce');
+  assert.equal(sanitizedKeyRules[1].quota.tokenWeights, null);
+  assert.equal(sanitizedKeyRules[1].boost, null);
+
+  // 6. Verify Admin locale parity for new apikeys keys
+  const zhApiKeys = JSON.parse(readFileSync(join(sourceRoot, 'locales/zh-CN/apikeys.json'), 'utf8'));
+  const enApiKeys = JSON.parse(readFileSync(join(sourceRoot, 'locales/en/apikeys.json'), 'utf8'));
+  assert.deepEqual(Object.keys(zhApiKeys).sort(), Object.keys(enApiKeys).sort(), 'apikeys.json zh-CN/en parity');
+  assert.ok(zhApiKeys['apikeys.profiles.quotaUnitWeek']);
+  assert.ok(enApiKeys['apikeys.profiles.quotaUnitWeek']);
+});
+
+

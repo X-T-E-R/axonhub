@@ -301,6 +301,7 @@ func (processor *ChatCompletionOrchestrator) process(
 		applyAutoReasoningEffort(processor.SystemService),
 		checkApiKeyModelAccess(inbound),
 		applyModelMapping(inbound),
+		enforceModelQuota(inbound, processor.QuotaService),
 		injectPrompts(inbound),
 		protectPrompts(inbound),
 		applyChannelKeyCacheAffinity(),

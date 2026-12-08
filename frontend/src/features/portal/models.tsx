@@ -11,23 +11,28 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
+import { useSharedMinuteNow } from '@/lib/quota-clock';
 import {
   KEYS_QUERY,
   MODEL_CHANNELS_QUERY,
   MODELS_QUERY,
+  PERSONAL_MODEL_QUOTAS_QUERY,
   POOL_QUOTAS_QUERY,
   type PortalKey,
   type PortalModel,
   type PortalModelChannel,
+  type PortalPersonalModelQuota,
   type PortalSeriesQuota,
+  usePortalCurrency,
   usePortalQuery,
 } from './data';
 import { PortalEmpty, PortalError, usePortalGroup } from './layout';
-import { PoolQuotaLedger } from './pool-quota-ledger';
+import { PersonalModelQuotaList, PoolQuotaLedger } from './pool-quota-ledger';
 import {
   annotatePortalSeries,
   classifySeriesFamily,
   deriveModelAccessPolicy,
+  matchPersonalQuotasForModel,
   modelSupportsSurface,
   resolveSeriesRawApiFormats,
   type ModelAccessFilter,
@@ -78,6 +83,21 @@ export default function PortalModels() {
     POOL_QUOTAS_QUERY,
     { projectID: group?.id },
     !!group?.member
+  );
+
+  const personalModelQuotas = usePortalQuery<{ personalModelQuotas: PortalPersonalModelQuota[] }>(
+    'personal-model-quotas',
+    PERSONAL_MODEL_QUOTAS_QUERY,
+    { projectID: group?.id },
+    !!group?.member
+  );
+
+  const currencyCode = usePortalCurrency();
+  const nowMs = useSharedMinuteNow(showRawModels);
+  const personalQuotasList = personalModelQuotas.data?.personalModelQuotas ?? [];
+  const hasMultipleQuotaKeys = useMemo(
+    () => new Set(personalQuotasList.map((q) => q.keyID)).size > 1,
+    [personalQuotasList]
   );
 
   // Fetch real live AxonHub model metadata (`apiFormats`, `type`, `developer`, `contextLength`)
@@ -329,7 +349,14 @@ export default function PortalModels() {
           ))}
         </div>
       ) : (
-        <PoolQuotaLedger series={filteredSeries} modelMap={modelMap} groupMode={groupMode} showSpecChips />
+        <PoolQuotaLedger
+          series={filteredSeries}
+          modelMap={modelMap}
+          personalQuotas={personalQuotasList}
+          currencyCode={currencyCode}
+          groupMode={groupMode}
+          showSpecChips
+        />
       )}
 
       {/* External Harness & API Setup (QuickStart on Models page) */}
@@ -367,28 +394,41 @@ export default function PortalModels() {
                     {
                       id: 'model',
                       header: t('portal.model'),
-                      cell: ({ row }) => (
-                        <div className='flex max-w-80 items-start gap-2.5'>
-                          <ModelIcon name={row.original.icon} />
-                          <div className='min-w-0'>
-                            <button
-                              type='button'
-                              className='text-left font-mono text-xs underline-offset-4 hover:underline'
-                              onClick={async () => {
-                                try {
-                                  await navigator.clipboard.writeText(row.original.id);
-                                  toast.success(t('portal.copied'));
-                                } catch {
-                                  toast.error(t('portal.copyFailed'));
-                                }
-                              }}
-                            >
-                              {row.original.id}
-                            </button>
-                            <p className='mt-0.5 text-sm font-medium'>{row.original.name}</p>
+                      cell: ({ row }) => {
+                        const matched = matchPersonalQuotasForModel(row.original.id, personalQuotasList);
+                        return (
+                          <div className='flex max-w-80 items-start gap-2.5'>
+                            <ModelIcon name={row.original.icon} />
+                            <div className='min-w-0 flex-1'>
+                              <button
+                                type='button'
+                                className='text-left font-mono text-xs underline-offset-4 hover:underline'
+                                onClick={async () => {
+                                  try {
+                                    await navigator.clipboard.writeText(row.original.id);
+                                    toast.success(t('portal.copied'));
+                                  } catch {
+                                    toast.error(t('portal.copyFailed'));
+                                  }
+                                }}
+                              >
+                                {row.original.id}
+                              </button>
+                              <p className='mt-0.5 text-sm font-medium'>{row.original.name}</p>
+                              {matched.length > 0 && (
+                                <PersonalModelQuotaList
+                                  quotas={matched}
+                                  nowMs={nowMs}
+                                  showKeyName={hasMultipleQuotaKeys}
+                                  currencyCode={currencyCode}
+                                  compact
+                                  testId={`raw-personal-model-quotas-${row.original.id}`}
+                                />
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ),
+                        );
+                      },
                     },
                     {
                       id: 'capabilities',

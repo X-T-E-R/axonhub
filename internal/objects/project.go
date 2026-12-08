@@ -12,6 +12,7 @@ type ProjectProfile struct {
 	ChannelIDs           []int                `json:"channelIDs,omitempty"`
 	ChannelTags          []string             `json:"channelTags,omitempty"`
 	ChannelTagsMatchMode ChannelTagsMatchMode `json:"channelTagsMatchMode,omitempty"`
+	ModelQuotas          []APIKeyModelQuota   `json:"modelQuotas,omitempty"`
 }
 
 func (p *ProjectProfile) MatchChannelTags(tags []string) bool {
@@ -20,4 +21,40 @@ func (p *ProjectProfile) MatchChannelTags(tags []string) bool {
 	}
 
 	return MatchChannelTags(p.ChannelTags, p.ChannelTagsMatchMode, tags)
+}
+
+func (p *ProjectProfile) Clone() *ProjectProfile {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	if p.ModelIDs != nil {
+		ids := make([]string, len(*p.ModelIDs))
+		copy(ids, *p.ModelIDs)
+		cp.ModelIDs = &ids
+	}
+	if len(p.ChannelIDs) > 0 {
+		cp.ChannelIDs = make([]int, len(p.ChannelIDs))
+		copy(cp.ChannelIDs, p.ChannelIDs)
+	}
+	if len(p.ChannelTags) > 0 {
+		cp.ChannelTags = make([]string, len(p.ChannelTags))
+		copy(cp.ChannelTags, p.ChannelTags)
+	}
+	cp.ModelQuotas = cloneModelQuotas(p.ModelQuotas)
+	return &cp
+}
+
+func (p *ProjectProfiles) Clone() *ProjectProfiles {
+	if p == nil {
+		return nil
+	}
+	out := &ProjectProfiles{
+		ActiveProfile: p.ActiveProfile,
+		Profiles:      make([]ProjectProfile, len(p.Profiles)),
+	}
+	for i := range p.Profiles {
+		out.Profiles[i] = *p.Profiles[i].Clone()
+	}
+	return out
 }

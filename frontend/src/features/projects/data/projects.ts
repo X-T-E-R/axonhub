@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useSelectedProjectId, useProjectStore } from '@/stores/projectStore';
 import i18n from '@/lib/i18n';
 import { useErrorHandler } from '@/hooks/use-error-handler';
+import { APIKEY_MODEL_QUOTA_FIELDS, sanitizeModelQuotasForSubmit } from '@/features/apikeys/data/model-quota-schema';
 import {
   Project,
   ProjectConnection,
@@ -35,6 +36,9 @@ const PROJECTS_QUERY = `
               channelIDs
               channelTags
               channelTagsMatchMode
+              modelQuotas {
+                ${APIKEY_MODEL_QUOTA_FIELDS}
+              }
             }
           }
         }
@@ -334,6 +338,9 @@ const UPDATE_PROJECT_PROFILES_MUTATION = `
           channelIDs
           channelTags
           channelTagsMatchMode
+          modelQuotas {
+            ${APIKEY_MODEL_QUOTA_FIELDS}
+          }
         }
       }
     }
@@ -347,7 +354,17 @@ export function useUpdateProjectProfiles() {
   return useMutation({
     mutationFn: async ({ id, input }: { id: string; input: UpdateProjectProfilesInput }) => {
       try {
-        const data = await graphqlRequest<{ updateProjectProfiles: Project }>(UPDATE_PROJECT_PROFILES_MUTATION, { id, input });
+        const sanitizedInput: UpdateProjectProfilesInput = {
+          ...input,
+          profiles: input.profiles.map((p) => ({
+            ...p,
+            modelQuotas: sanitizeModelQuotasForSubmit(p.modelQuotas, false),
+          })),
+        };
+        const data = await graphqlRequest<{ updateProjectProfiles: Project }>(UPDATE_PROJECT_PROFILES_MUTATION, {
+          id,
+          input: sanitizedInput,
+        });
         return data.updateProjectProfiles;
       } catch (error) {
         handleError(error, i18n.t('projects.profiles.errors.updateFailed'));

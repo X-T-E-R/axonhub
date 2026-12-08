@@ -16,7 +16,6 @@ import (
 	"github.com/looplj/axonhub/internal/ent/project"
 	"github.com/looplj/axonhub/internal/ent/user"
 	"github.com/looplj/axonhub/internal/log"
-	"github.com/looplj/axonhub/internal/objects"
 	"github.com/looplj/axonhub/internal/pkg/watcher"
 	"github.com/looplj/axonhub/internal/pkg/xcache"
 	"github.com/looplj/axonhub/internal/pkg/xcache/live"
@@ -254,19 +253,7 @@ func (snapshot *authAuthorizationSnapshot) lookup(secret string) (*ent.APIKey, e
 func cloneAuthorizationProject(proj *ent.Project) *ent.Project {
 	copy := *proj
 	if proj.Profiles != nil {
-		profiles := *proj.Profiles
-		profiles.Profiles = make([]objects.ProjectProfile, len(proj.Profiles.Profiles))
-		for i, source := range proj.Profiles.Profiles {
-			target := source
-			target.ChannelIDs = append([]int(nil), source.ChannelIDs...)
-			target.ChannelTags = append([]string(nil), source.ChannelTags...)
-			if source.ModelIDs != nil {
-				ids := append([]string(nil), (*source.ModelIDs)...)
-				target.ModelIDs = &ids
-			}
-			profiles.Profiles[i] = target
-		}
-		copy.Profiles = &profiles
+		copy.Profiles = proj.Profiles.Clone()
 	}
 	return &copy
 }

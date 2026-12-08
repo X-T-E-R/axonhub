@@ -196,6 +196,27 @@ type ComplexityRoot struct {
 		Title       func(childComplexity int) int
 	}
 
+	PortalPersonalModelQuota struct {
+		BoostExpiresAt   func(childComplexity int) int
+		Cost             func(childComplexity int) int
+		ExcludedModelIDs func(childComplexity int) int
+		KeyID            func(childComplexity int) int
+		KeyName          func(childComplexity int) int
+		Label            func(childComplexity int) int
+		Mode             func(childComplexity int) int
+		ModelIDs         func(childComplexity int) int
+		PeriodType       func(childComplexity int) int
+		PeriodUnit       func(childComplexity int) int
+		PeriodValue      func(childComplexity int) int
+		Requests         func(childComplexity int) int
+		ResetAt          func(childComplexity int) int
+		TotalTokens      func(childComplexity int) int
+		UsedCost         func(childComplexity int) int
+		UsedRequests     func(childComplexity int) int
+		UsedTokens       func(childComplexity int) int
+		WindowStart      func(childComplexity int) int
+	}
+
 	PortalQuota struct {
 		Active       func(childComplexity int) int
 		Cost         func(childComplexity int) int
@@ -275,17 +296,18 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		Content       func(childComplexity int) int
-		CurrencyCode  func(childComplexity int) int
-		Dashboard     func(childComplexity int, projectID *int, period string, keyID *int) int
-		Groups        func(childComplexity int) int
-		Keys          func(childComplexity int, projectID *int, first int, after *int) int
-		Me            func(childComplexity int) int
-		ModelChannels func(childComplexity int, projectID int, keyID *int, search *string, typeArg *string) int
-		Models        func(childComplexity int, projectID int, keyID *int, search *string, typeArg *string) int
-		PoolQuotas    func(childComplexity int, projectID int) int
-		Skills        func(childComplexity int) int
-		Subscription  func(childComplexity int, projectID int) int
+		Content             func(childComplexity int) int
+		CurrencyCode        func(childComplexity int) int
+		Dashboard           func(childComplexity int, projectID *int, period string, keyID *int) int
+		Groups              func(childComplexity int) int
+		Keys                func(childComplexity int, projectID *int, first int, after *int) int
+		Me                  func(childComplexity int) int
+		ModelChannels       func(childComplexity int, projectID int, keyID *int, search *string, typeArg *string) int
+		Models              func(childComplexity int, projectID int, keyID *int, search *string, typeArg *string) int
+		PersonalModelQuotas func(childComplexity int, projectID int) int
+		PoolQuotas          func(childComplexity int, projectID int) int
+		Skills              func(childComplexity int) int
+		Subscription        func(childComplexity int, projectID int) int
 	}
 }
 
@@ -312,6 +334,7 @@ type QueryResolver interface {
 	Content(ctx context.Context) (*objects.PortalSettings, error)
 	Subscription(ctx context.Context, projectID int) (*objects.PortalSubscriptionView, error)
 	PoolQuotas(ctx context.Context, projectID int) ([]*objects.PortalSeriesQuota, error)
+	PersonalModelQuotas(ctx context.Context, projectID int) ([]*objects.PortalPersonalModelQuota, error)
 	Skills(ctx context.Context) ([]*objects.PortalSkillItem, error)
 }
 
@@ -1017,6 +1040,115 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.PortalOnboardingStep.Title(childComplexity), true
 
+	case "PortalPersonalModelQuota.boostExpiresAt":
+		if e.complexity.PortalPersonalModelQuota.BoostExpiresAt == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.BoostExpiresAt(childComplexity), true
+	case "PortalPersonalModelQuota.cost":
+		if e.complexity.PortalPersonalModelQuota.Cost == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.Cost(childComplexity), true
+	case "PortalPersonalModelQuota.excludedModelIDs":
+		if e.complexity.PortalPersonalModelQuota.ExcludedModelIDs == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.ExcludedModelIDs(childComplexity), true
+	case "PortalPersonalModelQuota.keyID":
+		if e.complexity.PortalPersonalModelQuota.KeyID == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.KeyID(childComplexity), true
+	case "PortalPersonalModelQuota.keyName":
+		if e.complexity.PortalPersonalModelQuota.KeyName == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.KeyName(childComplexity), true
+	case "PortalPersonalModelQuota.label":
+		if e.complexity.PortalPersonalModelQuota.Label == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.Label(childComplexity), true
+	case "PortalPersonalModelQuota.mode":
+		if e.complexity.PortalPersonalModelQuota.Mode == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.Mode(childComplexity), true
+	case "PortalPersonalModelQuota.modelIDs":
+		if e.complexity.PortalPersonalModelQuota.ModelIDs == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.ModelIDs(childComplexity), true
+	case "PortalPersonalModelQuota.periodType":
+		if e.complexity.PortalPersonalModelQuota.PeriodType == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.PeriodType(childComplexity), true
+	case "PortalPersonalModelQuota.periodUnit":
+		if e.complexity.PortalPersonalModelQuota.PeriodUnit == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.PeriodUnit(childComplexity), true
+	case "PortalPersonalModelQuota.periodValue":
+		if e.complexity.PortalPersonalModelQuota.PeriodValue == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.PeriodValue(childComplexity), true
+	case "PortalPersonalModelQuota.requests":
+		if e.complexity.PortalPersonalModelQuota.Requests == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.Requests(childComplexity), true
+	case "PortalPersonalModelQuota.resetAt":
+		if e.complexity.PortalPersonalModelQuota.ResetAt == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.ResetAt(childComplexity), true
+	case "PortalPersonalModelQuota.totalTokens":
+		if e.complexity.PortalPersonalModelQuota.TotalTokens == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.TotalTokens(childComplexity), true
+	case "PortalPersonalModelQuota.usedCost":
+		if e.complexity.PortalPersonalModelQuota.UsedCost == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.UsedCost(childComplexity), true
+	case "PortalPersonalModelQuota.usedRequests":
+		if e.complexity.PortalPersonalModelQuota.UsedRequests == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.UsedRequests(childComplexity), true
+	case "PortalPersonalModelQuota.usedTokens":
+		if e.complexity.PortalPersonalModelQuota.UsedTokens == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.UsedTokens(childComplexity), true
+	case "PortalPersonalModelQuota.windowStart":
+		if e.complexity.PortalPersonalModelQuota.WindowStart == nil {
+			break
+		}
+
+		return e.complexity.PortalPersonalModelQuota.WindowStart(childComplexity), true
+
 	case "PortalQuota.active":
 		if e.complexity.PortalQuota.Active == nil {
 			break
@@ -1434,6 +1566,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.Models(childComplexity, args["projectID"].(int), args["keyID"].(*int), args["search"].(*string), args["type"].(*string)), true
+	case "Query.personalModelQuotas":
+		if e.complexity.Query.PersonalModelQuotas == nil {
+			break
+		}
+
+		args, err := ec.field_Query_personalModelQuotas_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.PersonalModelQuotas(childComplexity, args["projectID"].(int)), true
 	case "Query.poolQuotas":
 		if e.complexity.Query.PoolQuotas == nil {
 			break
@@ -1835,6 +1978,17 @@ func (ec *executionContext) field_Query_models_args(ctx context.Context, rawArgs
 		return nil, err
 	}
 	args["type"] = arg3
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_personalModelQuotas_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "projectID", ec.unmarshalNInt2int)
+	if err != nil {
+		return nil, err
+	}
+	args["projectID"] = arg0
 	return args, nil
 }
 
@@ -5293,6 +5447,528 @@ func (ec *executionContext) fieldContext_PortalOnboardingStep_code(_ context.Con
 	return fc, nil
 }
 
+func (ec *executionContext) _PortalPersonalModelQuota_keyID(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_keyID,
+		func(ctx context.Context) (any, error) {
+			return obj.KeyID, nil
+		},
+		nil,
+		ec.marshalNInt2int,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_keyID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_keyName(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_keyName,
+		func(ctx context.Context) (any, error) {
+			return obj.KeyName, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_keyName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_label(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_label,
+		func(ctx context.Context) (any, error) {
+			return obj.Label, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_label(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_mode(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_mode,
+		func(ctx context.Context) (any, error) {
+			return obj.Mode, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_mode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_modelIDs(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_modelIDs,
+		func(ctx context.Context) (any, error) {
+			return obj.ModelIDs, nil
+		},
+		nil,
+		ec.marshalNString2ᚕstringᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_modelIDs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_excludedModelIDs(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_excludedModelIDs,
+		func(ctx context.Context) (any, error) {
+			return obj.ExcludedModelIDs, nil
+		},
+		nil,
+		ec.marshalNString2ᚕstringᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_excludedModelIDs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_requests(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_requests,
+		func(ctx context.Context) (any, error) {
+			return obj.Requests, nil
+		},
+		nil,
+		ec.marshalOInt642ᚖint64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_requests(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int64 does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_totalTokens(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_totalTokens,
+		func(ctx context.Context) (any, error) {
+			return obj.TotalTokens, nil
+		},
+		nil,
+		ec.marshalOInt642ᚖint64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_totalTokens(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int64 does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_cost(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_cost,
+		func(ctx context.Context) (any, error) {
+			return obj.Cost, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_cost(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_usedRequests(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_usedRequests,
+		func(ctx context.Context) (any, error) {
+			return obj.UsedRequests, nil
+		},
+		nil,
+		ec.marshalNInt642int64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_usedRequests(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int64 does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_usedTokens(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_usedTokens,
+		func(ctx context.Context) (any, error) {
+			return obj.UsedTokens, nil
+		},
+		nil,
+		ec.marshalNInt642int64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_usedTokens(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int64 does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_usedCost(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_usedCost,
+		func(ctx context.Context) (any, error) {
+			return obj.UsedCost, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_usedCost(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_periodType(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_periodType,
+		func(ctx context.Context) (any, error) {
+			return obj.PeriodType, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_periodType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_periodUnit(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_periodUnit,
+		func(ctx context.Context) (any, error) {
+			return obj.PeriodUnit, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_periodUnit(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_periodValue(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_periodValue,
+		func(ctx context.Context) (any, error) {
+			return obj.PeriodValue, nil
+		},
+		nil,
+		ec.marshalOInt642ᚖint64,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_periodValue(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int64 does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_windowStart(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_windowStart,
+		func(ctx context.Context) (any, error) {
+			return obj.WindowStart, nil
+		},
+		nil,
+		ec.marshalOTime2ᚖtimeᚐTime,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_windowStart(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_resetAt(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_resetAt,
+		func(ctx context.Context) (any, error) {
+			return obj.ResetAt, nil
+		},
+		nil,
+		ec.marshalOTime2ᚖtimeᚐTime,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_resetAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _PortalPersonalModelQuota_boostExpiresAt(ctx context.Context, field graphql.CollectedField, obj *objects.PortalPersonalModelQuota) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_PortalPersonalModelQuota_boostExpiresAt,
+		func(ctx context.Context) (any, error) {
+			return obj.BoostExpiresAt, nil
+		},
+		nil,
+		ec.marshalOTime2ᚖtimeᚐTime,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_PortalPersonalModelQuota_boostExpiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "PortalPersonalModelQuota",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _PortalQuota_profileName(ctx context.Context, field graphql.CollectedField, obj *objects.PortalQuota) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -7536,6 +8212,85 @@ func (ec *executionContext) fieldContext_Query_poolQuotas(ctx context.Context, f
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_poolQuotas_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_personalModelQuotas(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Query_personalModelQuotas,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.resolvers.Query().PersonalModelQuotas(ctx, fc.Args["projectID"].(int))
+		},
+		nil,
+		ec.marshalNPortalPersonalModelQuota2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalPersonalModelQuotaᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Query_personalModelQuotas(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "keyID":
+				return ec.fieldContext_PortalPersonalModelQuota_keyID(ctx, field)
+			case "keyName":
+				return ec.fieldContext_PortalPersonalModelQuota_keyName(ctx, field)
+			case "label":
+				return ec.fieldContext_PortalPersonalModelQuota_label(ctx, field)
+			case "mode":
+				return ec.fieldContext_PortalPersonalModelQuota_mode(ctx, field)
+			case "modelIDs":
+				return ec.fieldContext_PortalPersonalModelQuota_modelIDs(ctx, field)
+			case "excludedModelIDs":
+				return ec.fieldContext_PortalPersonalModelQuota_excludedModelIDs(ctx, field)
+			case "requests":
+				return ec.fieldContext_PortalPersonalModelQuota_requests(ctx, field)
+			case "totalTokens":
+				return ec.fieldContext_PortalPersonalModelQuota_totalTokens(ctx, field)
+			case "cost":
+				return ec.fieldContext_PortalPersonalModelQuota_cost(ctx, field)
+			case "usedRequests":
+				return ec.fieldContext_PortalPersonalModelQuota_usedRequests(ctx, field)
+			case "usedTokens":
+				return ec.fieldContext_PortalPersonalModelQuota_usedTokens(ctx, field)
+			case "usedCost":
+				return ec.fieldContext_PortalPersonalModelQuota_usedCost(ctx, field)
+			case "periodType":
+				return ec.fieldContext_PortalPersonalModelQuota_periodType(ctx, field)
+			case "periodUnit":
+				return ec.fieldContext_PortalPersonalModelQuota_periodUnit(ctx, field)
+			case "periodValue":
+				return ec.fieldContext_PortalPersonalModelQuota_periodValue(ctx, field)
+			case "windowStart":
+				return ec.fieldContext_PortalPersonalModelQuota_windowStart(ctx, field)
+			case "resetAt":
+				return ec.fieldContext_PortalPersonalModelQuota_resetAt(ctx, field)
+			case "boostExpiresAt":
+				return ec.fieldContext_PortalPersonalModelQuota_boostExpiresAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PortalPersonalModelQuota", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_personalModelQuotas_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -10232,6 +10987,109 @@ func (ec *executionContext) _PortalOnboardingStep(ctx context.Context, sel ast.S
 	return out
 }
 
+var portalPersonalModelQuotaImplementors = []string{"PortalPersonalModelQuota"}
+
+func (ec *executionContext) _PortalPersonalModelQuota(ctx context.Context, sel ast.SelectionSet, obj *objects.PortalPersonalModelQuota) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, portalPersonalModelQuotaImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PortalPersonalModelQuota")
+		case "keyID":
+			out.Values[i] = ec._PortalPersonalModelQuota_keyID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "keyName":
+			out.Values[i] = ec._PortalPersonalModelQuota_keyName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "label":
+			out.Values[i] = ec._PortalPersonalModelQuota_label(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "mode":
+			out.Values[i] = ec._PortalPersonalModelQuota_mode(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "modelIDs":
+			out.Values[i] = ec._PortalPersonalModelQuota_modelIDs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "excludedModelIDs":
+			out.Values[i] = ec._PortalPersonalModelQuota_excludedModelIDs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "requests":
+			out.Values[i] = ec._PortalPersonalModelQuota_requests(ctx, field, obj)
+		case "totalTokens":
+			out.Values[i] = ec._PortalPersonalModelQuota_totalTokens(ctx, field, obj)
+		case "cost":
+			out.Values[i] = ec._PortalPersonalModelQuota_cost(ctx, field, obj)
+		case "usedRequests":
+			out.Values[i] = ec._PortalPersonalModelQuota_usedRequests(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "usedTokens":
+			out.Values[i] = ec._PortalPersonalModelQuota_usedTokens(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "usedCost":
+			out.Values[i] = ec._PortalPersonalModelQuota_usedCost(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "periodType":
+			out.Values[i] = ec._PortalPersonalModelQuota_periodType(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "periodUnit":
+			out.Values[i] = ec._PortalPersonalModelQuota_periodUnit(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "periodValue":
+			out.Values[i] = ec._PortalPersonalModelQuota_periodValue(ctx, field, obj)
+		case "windowStart":
+			out.Values[i] = ec._PortalPersonalModelQuota_windowStart(ctx, field, obj)
+		case "resetAt":
+			out.Values[i] = ec._PortalPersonalModelQuota_resetAt(ctx, field, obj)
+		case "boostExpiresAt":
+			out.Values[i] = ec._PortalPersonalModelQuota_boostExpiresAt(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var portalQuotaImplementors = []string{"PortalQuota"}
 
 func (ec *executionContext) _PortalQuota(ctx context.Context, sel ast.SelectionSet, obj *objects.PortalQuota) graphql.Marshaler {
@@ -10952,6 +11810,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_poolQuotas(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "personalModelQuotas":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_personalModelQuotas(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -12015,6 +12895,60 @@ func (ec *executionContext) marshalNPortalOnboardingStep2ᚖgithubᚗcomᚋloopl
 		return graphql.Null
 	}
 	return ec._PortalOnboardingStep(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPortalPersonalModelQuota2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalPersonalModelQuotaᚄ(ctx context.Context, sel ast.SelectionSet, v []*objects.PortalPersonalModelQuota) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNPortalPersonalModelQuota2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalPersonalModelQuota(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNPortalPersonalModelQuota2ᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalPersonalModelQuota(ctx context.Context, sel ast.SelectionSet, v *objects.PortalPersonalModelQuota) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._PortalPersonalModelQuota(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNPortalQuota2ᚕᚖgithubᚗcomᚋloopljᚋaxonhubᚋinternalᚋobjectsᚐPortalQuotaᚄ(ctx context.Context, sel ast.SelectionSet, v []*objects.PortalQuota) graphql.Marshaler {
